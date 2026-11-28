@@ -1,0 +1,11 @@
+# Pinned to the versions the recorded benchmarks and references were produced
+# with. msprime drives panel generation; scikit-allel provides the independent
+# iHS implementation used as a cross-check.
+msprime==1.4.4
+numpy==2.5.3
+scikit-allel==1.3.13
+# The simulation study (docs/research.md), from the devshell: SLiM 5.2 (built in
+# flake.nix) writes tree sequences that pyslim recapitates with msprime.
+pyslim==1.1.1
+tskit==1.0.3
+scipy==1.18.1

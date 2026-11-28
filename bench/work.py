@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Machine-agnostic regression gate: how much work the scan does.
+
+Wall time and peak RSS belong to a machine, not to houki, so `bench/baseline.json`
+can only be compared against itself on the same hardware. The work counters
+cannot drift that way: `pbwt_updates`, `core_site_evals` and `families_walked`
+are a deterministic function of the panel, the thread count and the parameters.
+The same binary gives the same integers on any machine, so they can be
+committed and gated on *exact equality* -- no margin, no noise, no baseline to
+re-record when the hardware changes.
+
+That makes this the gate for a refactor: the output stays byte-identical
+(`make golden`) and the work stays equal (this), so the only thing left to
+argue about is the clock.
+
+The cases use the committed fixtures, so this runs anywhere the repository is
+checked out, with no panel generation and no real data. Larger panels are
+included when they happen to be on disk.
+
+    make bench-work              compare against bench/work.json
+    bench/work.py check          the same
+    bench/work.py write          adopt current counts (explain why in the commit)
+
+Needs a counters build, which `make bench-work` produces in its own target
+directory so that switching features does not invalidate the default build's
+cache.
+"""
+
+import argparse
+import json
+import pathlib
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import houki_cli  # noqa: E402
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FIXTURES = ROOT / "tests" / "fixtures"
+PANELS = ROOT / "data" / "bench"
+BASELINE = ROOT / "bench" / "work.json"
+DEFAULT_BIN = ROOT / "target" / "counters" / "release" / "houki"
+
+# name: (panel, max_extend, [thread counts])
+#
+# The fixtures come first and are always present. Thread counts matter because
+# chunking changes the work: one thread is the irreducible cost, four shows the
+# overlap that threading pays for. Both are small counts on purpose -- the
+# numbers must be reproducible on a laptop, not just on an 88-thread Xeon.
+CASES = [
+    ("tiny", FIXTURES / "tiny.vcf", 200_000, [1, 4]),
+    ("twochrom", FIXTURES / "twochrom.vcf", 200_000, [1, 4]),
+    ("small", PANELS / "small.vcf", 1_000_000, [1, 4]),
+    ("dense", PANELS / "dense.vcf", 1_000_000, [1, 4]),
+]
+
+
+def counters(binary: pathlib.Path, panel: pathlib.Path, max_extend: int, threads: int) -> dict:
+    cmd = [
+        str(binary),
+        *houki_cli.ihs_flags(binary),
+        *houki_cli.vcf_args(binary, panel),
+        *houki_cli.no_norm_flags(binary),
+        "--out", "/dev/null",
+        "--max-extend", str(max_extend),
+        "--threads", str(threads),
+        "--timing",
+    ]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"command failed ({r.returncode}): {' '.join(cmd)}\n{r.stderr}")
+    for line in r.stderr.splitlines():
+        if line.startswith("COUNTERS "):
+            return {
+                k: int(v)
+                for k, _, v in (f.partition("=") for f in line.split()[1:])
+            }
+    sys.exit(
+        f"no COUNTERS line from {binary}.\n"
+        "Build it with: cargo build --release --features counters "
+        "--target-dir target/counters"
+    )
+
+
+def collect(binary: pathlib.Path) -> dict:
+    out: dict[str, dict] = {}
+    for name, panel, max_extend, threads in CASES:
+        if not panel.exists():
+            print(f"  {name}: skipped, no {panel}")
+            continue
+        out[name] = {}
+        for t in threads:
+            out[name][str(t)] = counters(binary, panel, max_extend, t)
+            counts = out[name][str(t)]
+            print(
+                f"  {name} t={t}: "
+                + " ".join(f"{k}={v}" for k, v in counts.items())
+            )
+    if not out:
+        sys.exit("no case ran")
+    return out
+
+
+def compare(old: dict, new: dict) -> int:
+    failures = []
+    for name, cases in sorted(new.items()):
+        ref = old.get(name)
+        if ref is None:
+            print(f"skipped: {name} is not in the baseline")
+            continue
+        for threads, counts in sorted(cases.items(), key=lambda kv: int(kv[0])):
+            want = ref.get(threads)
+            if want is None:
+                print(f"skipped: {name} t={threads} is not in the baseline")
+                continue
+            for key, value in counts.items():
+                expected = want.get(key)
+                if expected is None:
+                    print(f"skipped: {name} t={threads} {key} is not in the baseline")
+                elif expected != value:
+                    d = (value - expected) / max(expected, 1)
+                    failures.append(
+                        f"{name} t={threads}: {key} {expected} -> {value} ({d:+.2%})"
+                    )
+            if not failures:
+                print(f"  {name} t={threads}: unchanged")
+
+    if failures:
+        print(f"\nWORK CHANGED: {len(failures)} counter(s) differ")
+        for f in failures:
+            print(f"  - {f}")
+        print(
+            "\nThe scan is doing a different amount of work. For a refactor that\n"
+            "is a defect. For an intended change, adopt it with\n"
+            "`bench/work.py write` and say in the commit what moved and why."
+        )
+        return 1
+    print("\nwork unchanged")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("command", choices=("check", "write"), nargs="?", default="check")
+    ap.add_argument("--bin", type=pathlib.Path, default=DEFAULT_BIN)
+    ap.add_argument("--baseline", type=pathlib.Path, default=BASELINE)
+    a = ap.parse_args()
+
+    if not a.bin.exists():
+        sys.exit(
+            f"no {a.bin}; build it with: cargo build --release "
+            "--features counters --target-dir target/counters"
+        )
+
+    counts = collect(a.bin)
+
+    if a.command == "write":
+        a.baseline.write_text(json.dumps({"cases": counts}, indent=1, sort_keys=True) + "\n")
+        print(f"\nwrote {a.baseline}; review the diff before committing")
+        return 0
+
+    if not a.baseline.exists():
+        print(f"\nno baseline at {a.baseline}; create it with: bench/work.py write")
+        return 0
+
+    print()
+    return compare(json.loads(a.baseline.read_text())["cases"], counts)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

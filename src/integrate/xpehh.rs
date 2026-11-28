@@ -1,0 +1,557 @@
+//! selscan's XP-EHH rules (v3.0.1, the phased loop `calc_ehh_unidirection`,
+//! stats/xpihh.cpp:358-601, and `calc_xpihh`, :689-735).
+//!
+//! The panel holds two populations (`Panel::split`): the first is the one
+//! studied (selscan's query, `--pop`), the second the reference
+//! (`--ref-pop`). For each, the EHH of the site, not of one allele: the pairs
+//! of its haplotypes that agree from the core on, over all its pairs, so at
+//! the core itself the pairs within its alleles. Each population's EHH is
+//! integrated, without a freeze, as iHS's is (distance as `Distance`, gap
+//! scaling as selscan's); the pooled EHH of both decides when to stop.
+//!
+//! In order, from the core outwards (selscan's loop):
+//! - pooled EHH at or below the cutoff: stop, the locus is written (tested
+//!   at the top of the loop, so after the last site integrated);
+//! - the sequence end: the locus is not written (unless --trunc-ok);
+//! - a gap of more than `max_gap_bp` before the next site: the locus is not
+//!   written (`--max-gap`, which selscan's iHS loop does not apply);
+//! - integrate the site; physical distance from the core at or beyond
+//!   the reach (`XpParams::extend`): stop, written.
+//!
+//! A locus is also not written when either iHH is 0 (`Locus::reported`), as
+//! selscan skips it. XP-EHH is log10(iHH1 / iHH2) with 1 the first
+//! population: above 0, longer haplotypes in the population studied.
+//!
+//! XP-nSL (selscan --xpnsl, the same loop's `CALC_XPNSL` branches) is this
+//! integrator with nSL's step: one site, scaled by min(1, gap_scale / gap)
+//! (`SiteSteps`), and its curves end `--max-extend-nsl` sites out
+//! (`Reach::Sites`) instead of by distance; the pooled stop and --max-gap
+//! are the same.
+//!
+//! Unphased XP-EHH and XP-nSL (selscan 3.1.0 --unphased,
+//! `calc_ehh_unidirection_unphased`, stats/xpihh.cpp:76-358, and
+//! `calc_xpihh`, :689-742) are the same loop over individuals
+//! (`Individuals`): haplotypes 2i and 2i+1 are individual i, its genotype
+//! their alleles' sum. A population's EHH is the pairs of its individuals
+//! whose genotypes agree from the core on, over all its pairs, so at the
+//! core the pairs within its three genotypes (:150-176, `assign_groups` in
+//! xpihh.h:75-140 groups by genotype, and each step splits the groups by
+//! genotypes 1 and 2, :245-306). A core is not scored when every individual
+//! of both populations has one genotype (:697-707).
+//!
+//! In either, a population whose samples are all distinct is no longer
+//! integrated (:240-243; phased the same through `totgc != nhaps`): its
+//! binomial EHH is 0 then, its --alt EHH (squared group frequencies,
+//! `Norm`) 1/n.
+//!
+//! With --wagh (selscan 3.1.0, phased :428-432; unphased :140-144, which
+//! its command line refuses), each population's EHH is over the pairs within
+//! its core alleles instead of all its pairs, so it starts at 1 (Wagh et al.
+//! 2012). The pooled EHH, the stop, stays over all pairs (:496, "TODO:
+//! should i do for WAGH as well?"). selscan's --alt takes precedence over
+//! it; houki refuses the two together.
+
+use super::ihs::Distance;
+use super::{
+    Extent, Gaps, Homozygosity, LazyIntegrator, Norm, Reach, Steps, with_distance,
+    with_homozygosity,
+};
+use crate::engine::LazyEngine;
+use crate::families::choose2;
+use crate::incremental::{IncrementalGenoPops, IncrementalPops};
+use crate::panel::Panel;
+use crate::scan::{Half, Locus, Statistic, halves, pair_halves};
+use crate::schedule::Teams;
+
+/// selscan's --max-gap default, in bp.
+pub const DEFAULT_MAX_GAP_BP: u64 = 200_000;
+
+/// XP-EHH and XP-nSL scan parameters.
+#[derive(Clone, Copy, Debug)]
+pub struct XpParams {
+    /// Stop once the pooled EHH is at or below this.
+    pub cutoff: f64,
+    /// How far a curve may extend: `Reach::Bp` in bp (XP-EHH's
+    /// --max-extend), `Reach::Sites` (XP-nSL's --max-extend-nsl), or
+    /// `Reach::Unbounded`.
+    pub extend: Reach,
+    /// XP-nSL: steps of one site (`SiteSteps`); XP-EHH otherwise, by the
+    /// panel's distance. Not read off `extend`: XP-nSL may be unbounded.
+    pub nsl: bool,
+    /// `--gap-scale` and `--max-gap`.
+    pub gaps: Gaps,
+    /// Individuals' genotypes (`--unphased`) instead of haplotypes.
+    pub unphased: bool,
+    /// `--alt`: EHH from squared group frequencies (`Norm`).
+    pub alt: bool,
+    /// `--wagh`: each population's EHH over the pairs within its core
+    /// alleles (binomial only).
+    pub wagh: bool,
+}
+
+/// Evaluate `$body` with `$s` bound to the samples `$params` compares:
+/// `Haplotypes`, or `Genotypes` for `--unphased`, each compiled apart.
+macro_rules! with_samples {
+    ($params:expr, |$s:ident| $body:expr) => {
+        if $params.unphased {
+            let $s = Genotypes;
+            $body
+        } else {
+            let $s = Haplotypes;
+            $body
+        }
+    };
+}
+
+/// XP-EHH and XP-nSL: the panel's two populations (`Panel::split`).
+/// XP-nSL steps by sites; XP-EHH by the panel's distance, one compiled scan
+/// for each, as iHS.
+impl Statistic for XpParams {
+    type Out = Locus;
+    type Half = Half;
+    const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
+
+    fn reach(&self) -> Reach {
+        self.extend
+    }
+
+    fn side(&self, p: &Panel, order: &[usize], ncores: usize) -> Vec<Half> {
+        let params = *self;
+        with_homozygosity!(params.alt, |hom| {
+            with_samples!(params, |samples| {
+                if params.sites() {
+                    let xpnsl = XpEhh::new(params, SiteSteps, samples, hom);
+                    return halves(p, order, ncores, &xpnsl);
+                }
+                with_distance!(p, |distance| {
+                    halves(
+                        p,
+                        order,
+                        ncores,
+                        &XpEhh::new(params, distance, samples, hom),
+                    )
+                })
+            })
+        })
+    }
+}
+
+/// XP-EHH and XP-nSL in one pass, as `IhsNsl`: both count pairs within each
+/// population (`IncrementalPops`), on the same sites.
+#[derive(Clone, Copy, Debug)]
+pub struct XpJoint {
+    pub xpehh: XpParams,
+    pub xpnsl: XpParams,
+}
+
+impl Statistic for XpJoint {
+    type Out = (Locus, Locus);
+    type Half = (Half, Half);
+    const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
+
+    fn reach(&self) -> Reach {
+        self.xpehh.reach().union(self.xpnsl.reach())
+    }
+
+    fn side(&self, p: &Panel, order: &[usize], ncores: usize) -> Vec<(Half, Half)> {
+        debug_assert_eq!(self.xpehh.unphased, self.xpnsl.unphased);
+        debug_assert_eq!(self.xpehh.alt, self.xpnsl.alt);
+        debug_assert_eq!(self.xpehh.wagh, self.xpnsl.wagh);
+        debug_assert!(!self.xpehh.nsl && self.xpnsl.nsl);
+        let params = self.xpehh;
+        with_homozygosity!(params.alt, |hom| {
+            with_samples!(params, |samples| {
+                let xpnsl = XpEhh::new(self.xpnsl, SiteSteps, samples, hom);
+                with_distance!(p, |distance| {
+                    let xpehh = XpEhh::new(params, distance, samples, hom);
+                    pair_halves(p, order, ncores, &xpehh, &xpnsl)
+                })
+            })
+        })
+    }
+}
+
+impl XpParams {
+    /// XP-nSL: steps of one site.
+    pub fn sites(&self) -> bool {
+        self.nsl
+    }
+}
+
+/// XP-nSL's distance: a step is one site, scaled over long gaps
+/// (`Gaps::site`, as `Nsl::step`); no map.
+#[derive(Clone, Copy, Debug)]
+pub struct SiteSteps;
+
+impl Distance for SiteSteps {
+    type At = u64;
+
+    #[inline]
+    fn at(self, p: &Panel, site: usize) -> u64 {
+        p.pos[site]
+    }
+
+    #[inline]
+    fn step(self, prev: u64, cur: u64, gaps: &Gaps) -> f64 {
+        gaps.site(prev, cur)
+    }
+}
+
+/// What an XP scan compares within each population: haplotypes by allele,
+/// or individuals by genotype (`--unphased`).
+pub trait Samples: Copy {
+    /// The engine that counts the pairs that agree: [first, second, pooled].
+    type Engine: LazyEngine<Sums = [u64; 3]>;
+    /// At core `site`: the pairs that agree there, and the samples, [first,
+    /// second, pooled].
+    fn core(p: &Panel, site: usize) -> ([u64; 3], [u64; 3]);
+}
+
+/// Phased data: haplotypes `0..split` and the rest.
+#[derive(Clone, Copy, Debug)]
+pub struct Haplotypes;
+
+impl Samples for Haplotypes {
+    type Engine = IncrementalPops;
+    fn core(p: &Panel, site: usize) -> ([u64; 3], [u64; 3]) {
+        let split = p
+            .split
+            .expect("XP-EHH reads two populations (Panel::split)");
+        let (m, n1) = (p.m as u64, p.n1[site] as u64);
+        let (na, nb) = (split as u64, m - split as u64);
+        let n1a = p.ones_below(site, split) as u64;
+        let within = |n: u64, ones: u64| choose2(n - ones) + choose2(ones);
+        (
+            [within(na, n1a), within(nb, n1 - n1a), within(m, n1)],
+            [na, nb, m],
+        )
+    }
+}
+
+/// Unphased data: individuals (haplotypes 2i, 2i+1) `0..split / 2` and the
+/// rest, by genotype.
+#[derive(Clone, Copy, Debug)]
+pub struct Genotypes;
+
+impl Samples for Genotypes {
+    type Engine = IncrementalGenoPops;
+    /// By popcount, as the engine's column counts (a loop over the
+    /// individuals would run on a team's leader alone).
+    fn core(p: &Panel, site: usize) -> ([u64; 3], [u64; 3]) {
+        let split = p
+            .split
+            .expect("XP-EHH reads two populations (Panel::split)");
+        // Individuals of each genotype among `n` of them, with `ones`
+        // alleles 1 and `het` heterozygotes.
+        let genotypes = |n: u64, ones: u64, het: u64| {
+            let two = (ones - het) / 2;
+            [n - het - two, het, two]
+        };
+        let (ones, het) = (p.n1[site] as u64, p.hets(site) as u64);
+        let (ones_a, het_a) = (
+            p.ones_below(site, split) as u64,
+            p.hets_below(site, split) as u64,
+        );
+        let (na, nb) = ((split / 2) as u64, ((p.m - split) / 2) as u64);
+        let a = genotypes(na, ones_a, het_a);
+        let b = genotypes(nb, ones - ones_a, het - het_a);
+        let pooled = genotypes(na + nb, ones, het);
+        let within = |c: [u64; 3]| c.iter().map(|&x| choose2(x)).sum::<u64>();
+        ([within(a), within(b), within(pooled)], [na, nb, na + nb])
+    }
+}
+
+/// XP-EHH's integrator; `D` is what a step measures, as for iHS, and `S`
+/// what is compared, `H` how EHH is formed from pairs (`--alt`: `Squared`).
+pub struct XpEhh<D: Distance, S: Samples, H: Homozygosity> {
+    pub params: XpParams,
+    /// The max-extend test from the parameters, built once per scan.
+    pub extent: Extent,
+    pub distance: D,
+    pub samples: S,
+    pub hom: H,
+}
+
+impl<D: Distance, S: Samples, H: Homozygosity> XpEhh<D, S, H> {
+    pub fn new(params: XpParams, distance: D, samples: S, hom: H) -> XpEhh<D, S, H> {
+        XpEhh {
+            params,
+            extent: params.extend.extent(),
+            distance,
+            samples,
+            hom,
+        }
+    }
+}
+
+/// One core in one direction.
+pub struct XpCore {
+    /// iHH of the first and the second population so far.
+    pub ihh_a: f64,
+    pub ihh_b: f64,
+    /// Each population's EHH since the last change.
+    ehh_a: f64,
+    ehh_b: f64,
+    /// Whether some pair of each population still agrees: one whose samples
+    /// are all distinct is no longer integrated (xpihh.cpp:240-243 and the
+    /// phased loop's `totgc != nhaps`). Kept by `Squared` alone, where its
+    /// EHH is then 1/n; binomial it is 0 and the integral the same.
+    open_a: bool,
+    open_b: bool,
+    /// EHH from pairs (`Norm`) of each population and pooled.
+    norm_a: Norm,
+    norm_b: Norm,
+    norm_pooled: Norm,
+    /// The max-extend cap's base (`Extent`; unused for a reach in sites).
+    base: u64,
+    first: u32,
+    last: u32,
+    done: bool,
+    /// The range ended before a stop (without --trunc-ok), or a gap over
+    /// --max-gap was crossed.
+    pub truncated: bool,
+}
+
+impl<D: Distance, S: Samples, H: Homozygosity> XpEhh<D, S, H> {
+    #[inline]
+    fn run_to(&self, core: &mut XpCore, b: usize, steps: &Steps) {
+        let span = steps.span(core.last as usize, b);
+        if !H::SQUARED || core.open_a {
+            core.ihh_a += core.ehh_a * span;
+        }
+        if !H::SQUARED || core.open_b {
+            core.ihh_b += core.ehh_b * span;
+        }
+        core.last = b as u32;
+    }
+
+    /// Whether the core's curve has reached its end at `step` (panel `site`).
+    #[inline]
+    fn out_of_reach(&self, p: &Panel, core: &XpCore, step: usize, site: usize) -> bool {
+        match self.params.extend {
+            Reach::Bp(_) | Reach::Both(_, _) => self.extent.reached(p.pos[site], core.base),
+            Reach::Sites(k) => step - core.first as usize >= k,
+            Reach::Unbounded => false,
+        }
+    }
+
+    /// The core stops at `step`, after integrating it: written, unless it
+    /// crossed a gap over --max-gap on the way.
+    #[inline]
+    fn stop_at(&self, core: &mut XpCore, step: usize, steps: &Steps) {
+        core.done = true;
+        core.truncated = self
+            .params
+            .gaps
+            .cut(steps, core.first as usize, step, false);
+    }
+}
+
+impl<D: Distance, S: Samples, H: Homozygosity> LazyIntegrator for XpEhh<D, S, H> {
+    type Core = XpCore;
+    type Half = Half;
+    type Pairs = [u64; 3];
+    type Engine = S::Engine;
+    /// What the distance needs, and the position in bp for --max-gap.
+    type At = (D::At, u64);
+
+    #[inline]
+    fn at(&self, p: &Panel, site: usize) -> (D::At, u64) {
+        self.distance.point(p, site)
+    }
+
+    #[inline]
+    fn step(&self, prev: (D::At, u64), here: (D::At, u64)) -> f64 {
+        self.distance.step(prev.0, here.0, &self.params.gaps)
+    }
+
+    const BARRIERS: bool = true;
+
+    #[inline]
+    fn barrier(&self, prev: (D::At, u64), here: (D::At, u64)) -> bool {
+        self.params.gaps.crosses(prev.1, here.1)
+    }
+
+    #[inline]
+    fn done(&self, core: &XpCore) -> bool {
+        core.done
+    }
+
+    fn begin(&self, p: &Panel, site: usize, step: usize) -> XpCore {
+        let (agree, samples) = S::core(p, site);
+        let [mut norm_a, mut norm_b, norm_pooled] = samples.map(Norm::new::<H>);
+        // --wagh: over the pairs within the core's alleles. A population
+        // with none (every allele once) keeps its EHH 0 either way; selscan
+        // never integrates it (totgc == nhaps).
+        if self.params.wagh {
+            debug_assert!(!H::SQUARED, "--wagh is binomial");
+            if agree[0] > 0 {
+                norm_a = Norm::pairs(agree[0]);
+            }
+            if agree[1] > 0 {
+                norm_b = Norm::pairs(agree[1]);
+            }
+        }
+        let mut core = XpCore {
+            ihh_a: 0.0,
+            ihh_b: 0.0,
+            ehh_a: norm_a.ratio::<H>(agree[0]),
+            ehh_b: norm_b.ratio::<H>(agree[1]),
+            open_a: agree[0] > 0,
+            open_b: agree[1] > 0,
+            norm_a,
+            norm_b,
+            norm_pooled,
+            base: self.extent.base(p.pos[site]),
+            first: step as u32,
+            last: step as u32,
+            done: false,
+            truncated: true,
+        };
+        // selscan tests the pooled EHH before the first site too; then both
+        // iHH stay 0 and the locus is not written. So is a core where every
+        // sample of both populations agrees (no variation).
+        let pooled = norm_pooled.ratio::<H>(agree[2]);
+        if pooled <= self.params.cutoff || agree[2] == choose2(samples[2]) {
+            core.done = true;
+            core.truncated = false;
+        }
+        core
+    }
+
+    /// New pair counts at `step`: the constant stretch before it, then this
+    /// step's trapezoid for each population, then the stops.
+    #[inline(always)]
+    fn change(
+        &self,
+        p: &Panel,
+        core: &mut XpCore,
+        step: usize,
+        site: usize,
+        [sa, sb, sp]: [u64; 3],
+        steps: &Steps,
+    ) {
+        self.run_to(core, step - 1, steps);
+        let (ea, eb) = (core.norm_a.ratio::<H>(sa), core.norm_b.ratio::<H>(sb));
+        let dist = steps.step(step);
+        if !H::SQUARED || core.open_a {
+            core.ihh_a += 0.5 * (core.ehh_a + ea) * dist;
+        }
+        if !H::SQUARED || core.open_b {
+            core.ihh_b += 0.5 * (core.ehh_b + eb) * dist;
+        }
+        (core.ehh_a, core.ehh_b) = (ea, eb);
+        if H::SQUARED {
+            (core.open_a, core.open_b) = (sa > 0, sb > 0);
+        }
+        core.last = step as u32;
+        let pooled = core.norm_pooled.ratio::<H>(sp);
+        if pooled <= self.params.cutoff || self.out_of_reach(p, core, step, site) {
+            self.stop_at(core, step, steps);
+        }
+    }
+
+    #[inline]
+    fn reached(&self, p: &Panel, core: &XpCore, step: usize, site: usize) -> bool {
+        self.out_of_reach(p, core, step, site)
+    }
+
+    fn stop(&self, core: &mut XpCore, step: usize, steps: &Steps) {
+        self.run_to(core, step, steps);
+        self.stop_at(core, step, steps);
+    }
+
+    fn finish(&self, core: &mut XpCore, step: usize, steps: &Steps) {
+        self.run_to(core, step, steps);
+        core.truncated = self.params.gaps.cut(steps, core.first as usize, step, true);
+    }
+
+    #[inline]
+    fn result(&self, core: &XpCore) -> Half {
+        (core.ihh_a, core.ihh_b, core.truncated)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{brute_xpehh, close, random_panel};
+
+    #[test]
+    fn xpehh_scan_matches_brute_force() {
+        // Gaps are up to 50 kb: a 20 kb gap scale shortens many steps and a
+        // 48 kb --max-gap cuts some extensions (4% of steps are longer).
+        for ((seed, m), unphased) in [(1, 8), (2, 12), (3, 30), (4, 70)]
+            .into_iter()
+            .flat_map(|x| [(x, false), (x, true)])
+        {
+            let mut p = random_panel(seed, m, 80);
+            // Unphased: populations of at least two whole individuals.
+            let (edge, half) = if unphased { (4, m / 4 * 2) } else { (2, m / 2) };
+            for split in [edge, half, m - edge] {
+                p.split = Some(split);
+                // XP-EHH by Mb, XP-nSL by sites.
+                // The last two with --trunc-ok.
+                // XP-nSL unbounded too (--max-extend-nsl 0).
+                for ((extend, nsl, gap_scale_bp, max_gap_bp, trunc), alt, wagh) in [
+                    (Reach::Unbounded, false, f64::INFINITY, None, false),
+                    (Reach::Bp(300_000), false, 20_000.0, None, false),
+                    (Reach::Bp(2_000_000), false, 20_000.0, Some(48_000), false),
+                    (Reach::Sites(5), true, f64::INFINITY, None, false),
+                    (Reach::Sites(20), true, 20_000.0, Some(48_000), false),
+                    (Reach::Unbounded, true, 20_000.0, Some(48_000), false),
+                    (Reach::Unbounded, false, f64::INFINITY, None, true),
+                    (Reach::Bp(2_000_000), false, 20_000.0, Some(48_000), true),
+                ]
+                .into_iter()
+                .flat_map(|r| [(r, false, false), (r, true, false), (r, false, true)])
+                {
+                    let prm = XpParams {
+                        cutoff: 0.05,
+                        extend,
+                        nsl,
+                        gaps: Gaps::new(gap_scale_bp, max_gap_bp).with_trunc_ok(trunc),
+                        alt,
+                        wagh,
+                        unphased,
+                    };
+                    let n = p.nsites();
+                    let got = prm.scan_range(&p, 0, n, 0, n);
+                    let want = brute_xpehh(&p, &prm);
+                    for (s, (g, w)) in got.iter().zip(&want).enumerate() {
+                        // A locus not written may stop at a different
+                        // place (the brute force at the gap); only the
+                        // written ones' values matter.
+                        let ok = g.truncated == w.truncated
+                            && (g.truncated
+                                || close(g.ihh1_left, w.ihh1_left)
+                                    && close(g.ihh1_right, w.ihh1_right)
+                                    && close(g.ihh0_left, w.ihh0_left)
+                                    && close(g.ihh0_right, w.ihh0_right));
+                        assert!(
+                            ok,
+                            "seed {seed}, m {m}, unphased {unphased}, split {split}, extend {extend:?}, \
+                             trunc {trunc}, alt {alt}, wagh {wagh}, \
+                             max_gap {max_gap_bp:?}, site {s}: {:?} vs {:?}",
+                            (
+                                g.ihh1_left,
+                                g.ihh1_right,
+                                g.ihh0_left,
+                                g.ihh0_right,
+                                g.truncated
+                            ),
+                            (
+                                w.ihh1_left,
+                                w.ihh1_right,
+                                w.ihh0_left,
+                                w.ihh0_right,
+                                w.truncated
+                            )
+                        );
+                    }
+                    assert!(got.iter().any(|l| !l.truncated));
+                }
+            }
+        }
+    }
+}

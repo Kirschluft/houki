@@ -1,0 +1,427 @@
+# Algorithm
+
+EHH-based statistics follow, for every core site, how the haplotypes that
+share its allele break apart as the window grows away from it. Tools such
+as selscan, hapbin and rehh compute each core's curve on its own, extending
+outwards from that core, so neighbouring cores repeat much of the same
+work. selscan's dynamic-programming approach (since v2.1, Rahman et al.
+2025) updates a core's haplotype groups incrementally at each step instead
+of rebuilding them, but it still works core by core, with each core a
+separate task that walks its own sites.
+
+houki instead makes one pass over the sites in each direction with the
+positional Burrows–Wheeler transform (PBWT, Durbin 2014). At every site,
+the PBWT's sort order shows which haplotypes still match back to each
+core, for all active cores at once. houki updates every core's pair counts
+from the haplotype groups that split at that site. The result is the same
+EHH, computed exactly, at a cost that in practice grows linearly with the
+number of loci and of haplotypes.
+
+The first part of this page explains the idea. The second follows the code
+from the input to the output, one part at a time, with a link to where
+each part is defined.
+
+## The idea
+
+### What EHH needs is pair counts
+
+Take a core site *c* and one of its alleles. EHH at a site *k* further
+along is the share of pairs of haplotypes carrying that allele that are
+identical over the whole stretch from *c* to *k*. Group the haplotypes
+that are identical over that stretch, and call each group a **family**. A
+family of *n* haplotypes holds C(*n*, 2) = *n*(*n*−1)/2 identical pairs, so
+
+> EHH(*c*, *k*) = Σ C(*n*, 2) over the families of the allele ÷ the
+> number of pairs at the core.
+
+iHH is the area under this curve, and iHS, nSL, XP-EHH and the others are
+built from such areas. Everything therefore follows from one quantity, the
+number of identical pairs per allele for every core and every step away
+from it.
+
+### The PBWT gives every core's families at once
+
+The PBWT keeps the haplotypes sorted at each site *k*, by their allele at
+*k*, then at *k*−1, and so on backwards. In this order, haplotypes that
+agree over a long stretch ending at *k* sit next to each other. Two arrays
+describe the order at site *k*. `a_k` lists the haplotypes in sorted
+order. `d_k` is the divergence array, where `d_k[i]` is the first site
+from which the haplotype at position *i* and the one before it agree up to
+*k*. Everything rests on one fact.
+
+> `a_k[i]` and `a_k[i-1]` agree on every site from *c* to *k* if and only
+> if `d_k[i] <= c`.
+
+So the haplotypes that agree from *c* to *k*, the families of core *c*,
+are runs of neighbours in the sorted order, and the runs end wherever
+`d_k[i] > c`. One sorted order serves every core. A core further back only
+uses a different threshold on the same array.
+
+### What this buys
+
+Two properties of the order make this fast.
+
+1. **Each step changes little.** When the stretch grows by one site, a
+   family can only split, and into at most two parts, the haplotypes with
+   allele 0 at the new site and those with allele 1. A family of *n* that
+   splits into *z* and *o* loses *z* × *o* identical pairs. A core's pair
+   count therefore does not have to be recounted at each step. It is
+   updated by what the splits lose, and only families that split need any
+   work. A core starts with two families and can never have more than *M*,
+   the number of haplotypes, so it sees at most *M* − 2 splits over its
+   whole curve.
+2. **Each family has one core allele.** Every family includes the core
+   site, so all its haplotypes carry the same allele there. Counting pairs
+   separately for the derived and the ancestral allele costs one lookup
+   per family instead of one per haplotype.
+
+The pair counts are integers, so this gives exactly the EHH that a
+per-core computation gives. It is not an approximation.
+
+## From the idea to the code
+
+A run passes through these parts in order.
+
+1. **Load** the VCF into a panel of alleles.
+2. **Plan** chunks of each chromosome for the threads.
+3. **Scan** each chunk in both directions. At each site, update the PBWT,
+   update the pair counts of the active cores, and add to each core's
+   integral where its EHH changed.
+4. **Write** the results in order, then normalise them and summarise
+   windows.
+
+The pair counts per core and allele are the interface between the scan and
+the statistics. Everything below them (the panel, the PBWT and the pair
+counts) is shared. Each statistic only adds the rules that turn pair
+counts into its integral.
+
+### The panel
+
+[`Panel`](../src/panel.rs#L12) holds one chromosome after loading. For each
+site, it stores one bit per haplotype (allele 0 or 1), packed into 64-bit
+words, with all sites in one block of memory, site after site. The scan
+reads one site at a time, so this layout keeps each read in one place.
+Each site also keeps its position in base pairs and a coordinate in Mb
+(position ÷ 10⁶). The output prints the position, and `--max-extend` and
+the overlap between chunks compare it in whole bp. Integration steps and
+gap scaling use the coordinate. Sites below the MAF threshold are removed
+while loading.
+
+### The PBWT step
+
+[`Pbwt::update`](../src/pbwt.rs#L429) moves the sorted order and the
+divergence array from one site to the next, in one pass over the
+haplotypes (Durbin 2014, Algorithm 2). [`Pbwt`](../src/pbwt.rs#L403) holds
+both arrays. What it sorts is an [`Alphabet`](../src/pbwt.rs#L11), which
+is haplotypes by allele, haplotypes by allele with two populations (XP),
+or individuals by genotype (unphased, see below). The same pass also
+records the prefix counts that the pair-count engines read.
+
+### Counting pairs as families split
+
+The pair-count engines implement [`LazyEngine`](../src/engine.rs#L20). At
+each site, they update the pair counts of every active core and report
+which cores changed. One engine,
+[`Engine`](../src/incremental/mod.rs#L93), does this for every statistic,
+and a [`Rule`](../src/incremental/mod.rs#L70) says what a core keeps and
+what a split takes away. The rule for iHS and nSL,
+[`Alleles`](../src/incremental/alleles.rs#L14), keeps each core's pair
+count per allele and subtracts what each split loses. At each site, before
+the PBWT update, it works on the previous order (`a`, `d`).
+
+1. **Find where the new allele changes.** These are the positions *i*
+   where the haplotypes `a[i-1]` and `a[i]` differ at the new site. A
+   family splits exactly when it contains such a position. The same pass
+   counts the ones of the new allele along the order, so the zeros and ones
+   in any run can be read off directly.
+2. **Assign each split to one range of cores.** A change at *i* lies inside
+   a family of every core from `d[i]` on. Two neighbouring changes fall
+   into the same family once the threshold passes the largest `d` between
+   them, so each change is made responsible for the cores from `d[i]` up
+   to that point. This way every split is counted exactly once.
+3. **Apply the splits.** For each change and each core it is responsible
+   for, the family's ends are the nearest positions with `d > c` on either
+   side, and they move outwards as *c* grows. The core loses zeros × ones
+   pairs, in the class of the family's core allele.
+4. **Update the PBWT.** The new site becomes a core, starting with two
+   families, the haplotypes with allele 0 and those with allele 1.
+
+[`for_each_split`](../src/incremental/walk.rs#L23) finds the splits, in
+the same way for every rule.
+
+### Integrating only where EHH changes
+
+A core's EHH changes only at its first step and at the sites where its
+pair counts change. Between those sites it is constant, so each step adds
+EHH × the step's length to the area. The step's length (the distance
+between neighbouring sites, gap-scaled) is the same for every core. The
+scan therefore keeps one running sum of step lengths per direction, in
+double-double precision, and visits a core only in three cases.
+
+- Where its pair counts change, it adds EHH × the length since its last
+  change, then that step.
+- At the step where it reaches `--max-extend`. Cores reach it in position
+  order, so one pointer finds them.
+- At the end of the range.
+
+The rules of each statistic live in an integrator. The scan uses
+[`LazyIntegrator`](../src/integrate/mod.rs#L383). The trace build and the
+tests use [`Integrator`](../src/integrate/mod.rs#L243), which visits every
+core at every step. [`Steps`](../src/integrate/steps.rs#L9) holds the
+shared step lengths, and [`halves`](../src/scan/drive.rs#L58) runs one
+direction of a chunk. Each allele's curve stops at the EHH cutoff, the
+core stops when both have, and gap scaling, `--max-extend` and truncation
+at chromosome ends apply as in a step-by-step integration.
+
+[`Ihs`](../src/integrate/ihs.rs#L122) holds the iHS rules. The distance of
+a step comes from a [`Distance`](../src/integrate/ihs.rs#L43), which is
+[`Physical`](../src/integrate/ihs.rs#L61) in Mb, or
+[`Genetic`](../src/integrate/ihs.rs#L80) from `--map`. How far a curve may
+reach is always physical. [`Nsl`](../src/integrate/nsl.rs#L60) counts
+steps in sites. Every statistic shares one
+[`Gaps`](../src/integrate/mod.rs#L24). `--gap-scale` shortens a step
+across a long gap, with a formula that depends on what the step measures,
+and a curve that crosses a gap over `--max-gap` is not reported. A
+[`Homozygosity`](../src/integrate/mod.rs#L123) type forms EHH from the
+engines' pair counts, `Binomial` by default and `Squared` with `--alt`.
+Each integrator is compiled once for each type, so the default scan never
+tests the option. `--wagh` changes only XP's per-population normaliser,
+which is set once per core.
+
+Summing a constant stretch as one product instead of step by step changes
+iHH only in rounding, by at most 1e-14 relative on the benchmark panels. A
+printed six-decimal value moves by one unit where it sits exactly on a
+decimal tie. Such ties occur because positions are whole base pairs and
+EHH is a simple ratio, and they affect 3.8e-4 of the printed iHH values on
+the chicken panel. The trace build integrates step by step.
+
+### Several statistics in one pass
+
+iHS and nSL count the same pairs, by the core's allele, so
+`houki --ihs --nsl` scans once ([`IhsNsl`](../src/integrate/ihs.rs#L443)).
+One PBWT and one engine per direction ([`drive`](../src/scan/drive.rs#L1))
+hand each core's changed counts to both integrators
+([`Members`](../src/scan/drive.rs#L14), a pair of
+[`Lazy`](../src/scan/drive.rs#L37)), each with its own step lengths and
+stops. A core leaves the engine when both are done with it. The chunk
+overlap covers both reaches ([`Reach`](../src/integrate/mod.rs#L312)`::Both`,
+the reach in bp and in sites). The output is byte-identical to separate
+passes (`--separate-passes`).
+
+The shared pass saves the second PBWT pass and the engine work on cores
+that both statistics still need. It costs memory, because the totals of
+both statistics are kept for normalisation (16 bytes per site each) and
+each thread holds both integrators. On the chicken panel (11.28 million
+sites), that is 172 MiB plus about 3–7 MiB per thread.
+
+### Statistics with other needs
+
+- **XP-EHH and XP-nSL** count pairs within each of two populations and
+  pooled. The rule is [`Pops`](../src/incremental/pops.rs#L14), and the
+  statistic's rules are in [`XpEhh`](../src/integrate/xpehh.rs#L266).
+- **iHH12** needs, at each step of each core, its identical pairs over all
+  haplotypes and the sizes of its two largest families
+  ([`Ihh12`](../src/integrate/ihh12.rs#L80)). Its rule,
+  [`LargestFamilies`](../src/incremental/top.rs#L13), counts pairs over
+  all haplotypes, and each split also updates the core's
+  [`Top`](../src/incremental/top.rs#L163). `Top` knows the sizes of the
+  core's largest families exactly above a floor (at most six of them),
+  the number of families exactly at the floor, and that all others are
+  smaller. Families only shrink, so a split below the floor cannot change
+  the two largest and costs one comparison. When fewer than two families
+  are known, the core is recounted from the sorted order at its next
+  change, in one pass. This is exact and takes 36 bytes per core.
+- **Unphased iHS and nSL** run the PBWT over individuals, whose genotype
+  (0, 1 or 2 copies) is the sum of their two haplotypes. The alphabet
+  [`Individuals`](../src/pbwt.rs#L93) has three symbols, and the rule
+  [`Genotypes`](../src/incremental/geno.rs#L17) splits a family into up to
+  three parts. The statistic's rules are in
+  [`Unphased`](../src/integrate/unphased.rs#L163).
+- **H12** and its relatives (H1, H123, H2/H1) need the distinct haplotypes
+  of a window and their counts. After the PBWT update at a window's last
+  site *e*, the haplotypes that agree over the whole window from *s* are
+  the runs not broken by a `d[i] > s`. One pass over the order gives them,
+  without pair counts ([`GarudWindow`](../src/garud.rs#L38)). The values
+  are sums of integer counts, so they do not depend on the order of
+  summation. Windows are scanned in chunks of consecutive windows, each
+  from a fresh PBWT, so the output is the same at any thread count.
+
+### Running in parallel
+
+Chromosomes are independent. Each is split into chunks, and each chunk
+into two tasks, one per direction, because a core's rightward and leftward
+curves share nothing until its locus is joined. The tasks of all
+chromosomes share one queue in output order
+([`scan_panels`](../src/schedule.rs#L704)), so a thread moves on to another
+chromosome instead of waiting behind a short one. Of a chunk's two
+directions, the longer is taken first.
+
+Work per site varies along a chromosome, since more cores stay active near
+a sweep. Chunks therefore shrink as the remaining work shrinks. Each takes
+1/*T* of the sites still to plan over all chromosomes, for *T* threads.
+Large chunks come first and small ones fill the end, and since each chunk
+re-reads its overlap, a few large chunks cost least. No chunk is larger
+than an equal share of all sites, or smaller than half its overlap, unless
+the input is too short to give every thread a task at that size
+([`plan_panels`](../src/schedule.rs#L147)).
+
+A chunk must also read the sites its cores' curves can reach beyond its
+edges. A finite `--max-extend` bounds that reach, so the overlap is
+bounded too. Each statistic states its reach
+([`Statistic`](../src/scan/mod.rs#L1)), in bp for iHS and in sites for
+nSL, and [`extend_bounds`](../src/schedule.rs#L25) turns it into the sites
+to read. Each direction needs only its own side. A core's families depend
+only on the sites from the core on, so the rightward scan of a chunk can
+start at its first core. Overlap sites update the PBWT but start no cores,
+and a scan stops once all its cores have finished, so the overlap usually
+costs far less than its length suggests. `--max-extend 0` removes the
+bound and runs on one thread.
+
+A task works on about 20 bytes per haplotype, for the PBWT's columns and
+the prefix counts. No more tasks run at once than the last-level cache
+holds ([`Schedule`](../src/schedule.rs#L287)). Beyond that, they compete
+for memory bandwidth, and more threads would be slower. When this, or a
+short input, leaves at least a team's worth or half of the threads idle,
+and there are at least 100,000 haplotypes, a team of threads shares one
+task instead ([`choose_teams`](../src/schedule.rs#L528)). On 8 threads and
+a 36 MB cache, which holds one task of 1,000,000 haplotypes, that is one
+team of 8. The team splits the PBWT order into blocks, one per thread
+([`team.rs`](../src/team.rs)), and at each site every thread does three
+things.
+
+1. It reads its block's new alleles, counts them, finds where they change,
+   and summarises the divergence its block carries past its end.
+2. From the counts and carries of the blocks before it, it writes its
+   entries into the new order and its part of the prefix counts. This is
+   Durbin's update as a stable radix pass.
+3. It applies the splits of the change positions in its block to the
+   cores' pair counts, gathered per core and added once.
+
+The leader then integrates the cores whose counts changed, as on one
+thread. Teams have 11 threads. iHS and nSL gain more from fewer tasks at
+once, so they run as many as half the cache holds, on at least 12 threads
+each. iHH12's largest families are not a sum, so a split updates them under
+the core's lock, and a core whose two largest families became unknown is
+recounted by the whole team, each thread over its block. H12 runs on teams
+the same way, with its groups counted at each window's last site. A scan
+uses at most one thread per physical core.
+
+The output is byte-identical at any thread count. Pair counts are
+integers, so the order in which threads find them does not matter, and the
+output is written in order. Each thread formats its chunk's rows in pieces
+of 4,096 sites ([`PIECE`](../src/output.rs#L80)), and one writer thread
+([`Ordered`](../src/output.rs#L323)) writes the pieces of every output in
+order as they become available. Pieces waiting for an earlier one are
+capped at 64 MiB + 4 MiB per thread. Above the cap, a thread waits before
+taking its next chunk. A run keeps no per-site results except what
+normalisation and windows need, which is two totals per site, 16 bytes
+([`Ihh`](../src/scan/mod.rs#L146)).
+
+Reading is parallel too. A bgzip-compressed VCF is cut into batches of
+whole BGZF blocks and a plain one into byte ranges, and each thread
+inflates or reads a batch and parses its rows
+([`parse`](../src/input/pipeline.rs#L28)). A row split between two batches
+is parsed as soon as both pieces are there. Gzip that is not bgzip, and
+standard input, are read on one thread and parsed on all, in the same way.
+
+The filters that need neighbouring rows (duplicate positions, sort order,
+chromosome runs and MAF) then run in file order. When a row's neighbours in
+the same batch show that it is neither a duplicate nor out of order, the
+thread that parsed it also filters it. The rows at a batch's edges and
+around a rejected row go through the ordered filters one by one, and so
+does every row when a region is selected.
+
+### Cost
+
+Per site, the scan costs one pass over the haplotypes for the PBWT and the
+change positions, one update per split, and one integrator step per core
+whose pairs changed. On the 100-haplotype benchmark panel `dense`, the
+family walk (below) makes 3.42 × 10⁹ family visits and 1.94 × 10⁸
+integrator steps. The incremental scan makes 1.91 × 10⁷ split updates and
+1.67 × 10⁷ steps, in 5.5% of the processor cycles.
+
+## The family walk
+
+[`FamilyWalk`](../src/engine.rs#L83) lists every family of every active
+core at every site instead of updating counts. It is kept for the work
+trace and for statistics that need the family lists themselves, and it
+implements [`PairEngine`](../src/engine.rs#L56). At each site, it does
+five things.
+
+1. **Update the PBWT.**
+2. **Retire** finished cores by advancing a low-water mark.
+3. **Bucket** the positions by their `d`, keeping those above the
+   low-water mark.
+4. **Find each family's parent**, the family it was split from, in one
+   pass with a stack. The family split at position *i* runs from the
+   nearest *j* < *i* with `d[j] > d[i]` to the nearest *j* > *i* with
+   `d[j] >= d[i]`.
+5. **Lower the threshold** one core at a time, splitting families as it
+   goes, and count each active core's pairs per allele.
+
+It walks the threshold downwards because lowering it only splits families,
+and a split replaces one entry of the family list by at most two. Families
+of one haplotype hold no pairs, so they are kept off the list. The pair
+sums visit only families of two or more, whose number grows more slowly
+than *M*.
+
+## Code layout
+
+The modules, in the order data flows through them:
+
+- `input/vcf.rs` reads plain, gzip or bgzip VCF, the header and the rows
+  of a block.
+- `input/pipeline.rs` parses rows on several threads and merges them in
+  file order, for every kind of input.
+- `input/filter.rs` drops duplicate positions, checks sort order and
+  chromosome runs, and applies the MAF filter and the region.
+- `input/index.rs` reads a `.tbi` or `.csi` index, so that `--chrom` and
+  `--region` start at the region's first row.
+- `input/ancestral.rs` polarises sites by `INFO/AA` (`--ancestral`).
+- `input/report.rs` counts what the input filters dropped, per chromosome.
+- `input/region.rs` handles `--chrom` and `--region`, meaning which
+  chromosomes are read and which of their sites are scored.
+- `input/map.rs` reads a genetic map (`--map`) and places each site on it.
+- `panel.rs` has `Panel`, one chromosome's alleles, positions and
+  coordinates.
+- `pbwt.rs` has the PBWT update over an `Alphabet` (alleles, alleles with
+  two populations, or genotypes), for one thread and for a team's blocks.
+- `engine.rs` has the `LazyEngine` and `PairEngine` traits and
+  `FamilyWalk`.
+- `incremental/` has the pair-count engine `Engine` and its rules, one
+  file each: `Alleles` (iHS, nSL), `Pops` (XP), `LargestFamilies` (iHH12),
+  `Genotypes` (unphased iHS, nSL) and `GenotypePops` (unphased XP). It also has the split walk.
+- `families.rs` has the family walk's descent, used by the trace build.
+- `integrate/` has the `Integrator` and `LazyIntegrator` traits, the
+  shared step lengths, and one file per statistic with its rules and its
+  `Statistic` impl, which says how it is scanned.
+- `scan/` has the `Statistic` trait that the scheduler uses and the code
+  that joins both directions into a locus (`mod.rs`), the lazy scan of one
+  direction (`drive.rs`), and the eager scan of the trace build and the
+  tests (`eager.rs`).
+- `cores.rs` counts the physical cores a run may use, the default for
+  `--threads`.
+- `schedule.rs` plans the chunks, decides how many tasks run at once and
+  on which teams, and holds the shared queue.
+- `team.rs` runs one direction's scan, or H12's columns, on a team of
+  threads that split the haplotypes.
+- `garud.rs` computes H1, H12, H123 and H2/H1 in windows of sites.
+- `output.rs` has the output names, the row formatting and the ordered
+  writer.
+- `post/` has the normalisation, `houki norm` over files, and the windows.
+- `run.rs` runs a run's stages in order.
+- `textio.rs` opens input in batches for the parsing threads, and writes
+  plain or BGZF output.
+- `runlog.rs` writes the run report on stderr and in `<PREFIX>.log`.
+- `counters.rs` and `trace.rs` hold the work counters and the work trace,
+  compiled in only with `--features counters` and `--features trace`.
+
+## References
+
+Durbin R (2014). Efficient haplotype matching and storage using the
+positional Burrows–Wheeler transform (PBWT). *Bioinformatics*
+30:1266–1272. doi:10.1093/bioinformatics/btu014
+
+Rahman A, Smith TQ, Szpiech ZA (2025). Fast and memory-efficient dynamic
+programming approach for large-scale EHH-based selection scans.
+*Molecular Biology and Evolution* 42:msaf275. doi:10.1093/molbev/msaf275

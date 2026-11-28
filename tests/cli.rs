@@ -1,0 +1,1863 @@
+//! The command line: statistic flags, output names and the invocations that
+//! must keep working. What the numbers are is the job of tests/golden.rs.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// `text` with every run of whitespace as one space: the report aligns its
+/// columns, so tests compare words, not widths.
+fn squash(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny.vcf")
+}
+
+/// A fresh, empty directory for one test.
+fn dir(name: &str) -> PathBuf {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("cli_{name}"));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Run houki in `cwd` with `args`, returning its exit code and stderr.
+/// Where a test sends output it does not read: the null device on Unix,
+/// a prefix in the test's directory elsewhere.
+const DISCARD: &str = if cfg!(unix) { "/dev/null" } else { "discard" };
+
+fn run(cwd: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let r = Command::new(env!("CARGO_BIN_EXE_houki"))
+        .current_dir(cwd)
+        .args(args)
+        .output()
+        .unwrap();
+    (
+        r.status.code(),
+        String::from_utf8_lossy(&r.stderr).into_owned(),
+    )
+}
+
+/// Run houki in `cwd` on the fixture with `args`; panic unless it succeeds.
+fn houki(cwd: &Path, args: &[&str]) {
+    let vcf = fixture();
+    let mut all = vec![vcf.to_str().unwrap()];
+    all.extend_from_slice(args);
+    let (code, err) = run(cwd, &all);
+    assert_eq!(code, Some(0), "houki {args:?}: {err}");
+}
+
+fn files(d: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(d)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        // A --features trace build also writes its work trace.
+        .filter(|f| !(cfg!(feature = "trace") && f.ends_with(".trace.tsv")))
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn no_statistic_prints_help_and_computes_nothing() {
+    let d = dir("nostat");
+    let vcf = fixture();
+    for args in [&[vcf.to_str().unwrap()][..], &[]] {
+        let (code, err) = run(&d, args);
+        assert_eq!(code, Some(2), "{args:?}");
+        assert!(err.contains("--ihs"), "help lists the statistics: {err}");
+        assert!(err.contains("--nsl"), "help lists the statistics: {err}");
+        assert!(err.contains("--xpehh"), "help lists the statistics: {err}");
+        assert!(err.contains("EHH options:"), "full help: {err}");
+    }
+    assert!(files(&d).is_empty());
+}
+
+/// The line on how the loci are spaced names only the bounds the run's
+/// statistics use.
+#[test]
+fn spacing_line_names_the_bounds_in_use() {
+    let d = dir("spacing");
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    // The Input section's rows from "spacing" on.
+    let rows = |args: &[&str]| -> Option<String> {
+        let mut all = vec![vcf, "--no-norm", "--out", "x"];
+        all.extend_from_slice(args);
+        let (code, stderr) = run(&d, &all);
+        assert_eq!(code, Some(0), "{stderr}");
+        let from = stderr.find("  spacing ")?;
+        let rest = &stderr[from..];
+        Some(rest[..rest.find("\n\n").unwrap_or(rest.len())].to_string())
+    };
+    let ihs = rows(&["--ihs"]).unwrap();
+    assert!(ihs.contains("gaps over 20 kb"), "{ihs}");
+    assert!(ihs.contains("(--gap-scale)"), "{ihs}");
+    // iHS honours --max-gap too (selscan 3.1.0); only nSL has a site limit.
+    assert!(ihs.contains("(--max-gap)"), "{ihs}");
+    assert!(!ihs.contains("--max-extend-nsl"), "{ihs}");
+    let both = rows(&["--ihh12", "--nsl", "--max-extend-nsl", "50"]).unwrap();
+    assert!(both.contains("gaps over 200 kb"), "{both}");
+    assert!(both.contains("(--max-gap)"), "{both}");
+    assert!(
+        both.contains("nSL reach") && both.contains("--max-extend-nsl 50 sites at this spacing"),
+        "{both}"
+    );
+    assert_eq!(rows(&["--ihs", "--gap-scale", "0", "--max-gap", "0"]), None);
+    assert_eq!(rows(&["--h12"]), None);
+}
+
+#[test]
+fn default_prefix_is_houki() {
+    let d = dir("default");
+    houki(&d, &["--ihs"]);
+    assert_eq!(
+        files(&d),
+        [
+            "houki.ihs.out",
+            "houki.ihs.out.100bins.norm",
+            "houki.ihs.out.100bins.norm.100kb.windows",
+            "houki.log"
+        ]
+    );
+}
+
+#[test]
+fn out_is_a_prefix_unless_it_names_a_file() {
+    let d = dir("prefix");
+    houki(&d, &["--ihs", "--no-norm", "--out", "panel"]);
+    houki(&d, &["--ihs", "--no-norm", "--out", "named.ihs.out"]);
+    houki(&d, &["--ihs", "--no-norm", "--out", "x.t4.houki.out"]);
+    // The log takes the prefix, or the file name with .log for .out.
+    assert_eq!(
+        files(&d),
+        [
+            "named.ihs.log",
+            "named.ihs.out",
+            "panel.ihs.out",
+            "panel.log",
+            "x.t4.houki.log",
+            "x.t4.houki.out"
+        ]
+    );
+    let a = std::fs::read(d.join("panel.ihs.out")).unwrap();
+    assert_eq!(a, std::fs::read(d.join("named.ihs.out")).unwrap());
+    assert_eq!(a, std::fs::read(d.join("x.t4.houki.out")).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn out_can_be_dev_null() {
+    let d = dir("devnull");
+    houki(&d, &["--ihs", "--out", "/dev/null"]);
+    assert!(files(&d).is_empty());
+}
+
+#[test]
+fn help_separates_shared_and_ihs_options() {
+    let r = Command::new(env!("CARGO_BIN_EXE_houki"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    let help = String::from_utf8(r.stdout).unwrap();
+    let ehh = help.find("EHH options:").expect("an EHH options section");
+    // Where each option is defined, not where another's text mentions it.
+    for shared in [
+        "<VCF>",
+        "--out <PREFIX>",
+        "--maf <MAF>",
+        "--pop <FILE>",
+        "--ref-pop <FILE>",
+        "--threads <N>",
+    ] {
+        assert!(help.find(shared).unwrap() < ehh, "{shared} is shared");
+    }
+    for own in [
+        "--cutoff <CUTOFF>",
+        "--max-extend <BP>",
+        "--gap-scale <BP>",
+        "--max-extend-nsl <SITES>",
+        "--max-gap <BP>",
+    ] {
+        assert!(
+            help.find(own).unwrap() > ehh,
+            "{own} belongs to the EHH options"
+        );
+    }
+}
+
+#[test]
+fn population_options_are_checked_by_the_parser() {
+    // Each rule as clap states it: exit 2, naming what is missing or wrong.
+    let d = dir("pop_rules");
+    std::fs::write(d.join("a.txt"), "tsk_0\ntsk_1\n").unwrap();
+    std::fs::write(d.join("b.txt"), "tsk_2\ntsk_3\n").unwrap();
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    let xp = ["--xpehh", "--pop", "a.txt", "--ref-pop", "b.txt"];
+    for (args, says) in [
+        (&["--xpehh"][..], "--pop <FILE>"),
+        (&["--xpehh", "--pop", "a.txt"], "--ref-pop <FILE>"),
+        (&["--ihs", "--ref-pop", "b.txt"], "--xpehh"),
+        (&[&xp[..], &["--maf", "0.1"]].concat(), "--ihs"),
+        (&["--h12", "--max-gap", "1000"], "--ihs"),
+        (&["--ihs", "--max-extend-nsl", "50"], "--nsl"),
+        (&["--ihs", "--maf", "0.7"], "0.7 is not between 0 and 0.5"),
+        (&["--ihs", "--threads", "0"], "--threads"),
+        (&["--ihs", "--h12-window", "50"], "--h12"),
+        (&["--h12", "--h12-step", "0"], "--h12-step"),
+        (&["--unphased", "--h12"], "--h12"),
+        (&["--unphased", "--ihs", "--ihh12"], "--ihh12"),
+        (&["--h12", "--trunc-ok"], "--ihs"),
+        (&["--ihs", "--wagh"], "--xpehh"),
+        (&[&xp[..], &["--wagh", "--alt"]].concat(), "--alt"),
+        (&[&xp[..], &["--wagh", "--unphased"]].concat(), "--unphased"),
+    ] {
+        let (code, err) = run(&d, &[&[vcf][..], args].concat());
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(err.contains(says), "{args:?} should name {says}: {err}");
+    }
+    // Defaults do not count: --max-extend-nsl and --max-gap have defaults,
+    // and --ihs alone runs.
+    houki(&d, &["--ihs", "--out", DISCARD]);
+    // --max-gap is iHH12's too, which needs no population.
+    houki(&d, &["--ihh12", "--max-gap", "1000", "--out", DISCARD]);
+    // A sample in both populations is caught when the samples are matched.
+    let (code, err) = run(
+        &d,
+        &[vcf, "--xpehh", "--pop", "a.txt", "--ref-pop", "a.txt"],
+    );
+    assert_eq!(code, Some(1));
+    assert!(err.contains("sample tsk_0 is listed twice"), "{err}");
+}
+
+#[test]
+fn ihs_and_xpehh_in_one_run_match_separate_runs() {
+    // iHS on --pop alone, XP-EHH on --pop against --ref-pop: two reads in one
+    // run, each as on its own.
+    let d = dir("ihs_xpehh");
+    let a: String = (0..10).map(|i| format!("tsk_{i}\n")).collect();
+    let b: String = (10..20).map(|i| format!("tsk_{i}\n")).collect();
+    std::fs::write(d.join("a.txt"), a).unwrap();
+    std::fs::write(d.join("b.txt"), b).unwrap();
+    let pops = ["--pop", "a.txt", "--ref-pop", "b.txt"];
+    for threads in ["1", "4"] {
+        let t = ["--threads", threads];
+        houki(
+            &d,
+            &[&["--ihs", "--xpehh", "--out", "both"][..], &pops, &t].concat(),
+        );
+        houki(
+            &d,
+            &[&["--ihs", "--pop", "a.txt", "--out", "ihs"][..], &t].concat(),
+        );
+        houki(&d, &[&["--xpehh", "--out", "xp"][..], &pops, &t].concat());
+        let read = |f: &str| std::fs::read(d.join(f)).unwrap();
+        assert!(read("both.ihs.out") == read("ihs.ihs.out"), "{threads}");
+        assert!(read("both.xpehh.out") == read("xp.xpehh.out"), "{threads}");
+    }
+    let xp = std::fs::read_to_string(d.join("xp.xpehh.out")).unwrap();
+    assert!(xp.starts_with("chr\tid\tpos\tgpos\tp1\tihh1\tp2\tihh2\txpehh\tihh1_left"));
+    let vcf = fixture();
+    let args = [
+        &[vcf.to_str().unwrap(), "--xpehh", "--out", "x2"][..],
+        &pops,
+    ]
+    .concat();
+    let (code, err) = run(&d, &args);
+    assert_eq!(code, Some(0));
+    assert!(
+        err.contains("XP-EHH above 0 means longer haplotypes in --pop"),
+        "{err}"
+    );
+    assert!(
+        squash(&err).contains("samples 20 of 20 read (--pop 10, --ref-pop 10)"),
+        "{err}"
+    );
+}
+
+#[test]
+fn ihs_and_nsl_in_one_run_match_separate_runs() {
+    let d = dir("ihs_nsl");
+    for threads in ["1", "4"] {
+        let t = ["--threads", threads];
+        houki(&d, &[&["--ihs", "--nsl", "--out", "both"][..], &t].concat());
+        let apart = ["--ihs", "--nsl", "--separate-passes", "--out", "apart"];
+        houki(&d, &[&apart[..], &t].concat());
+        houki(&d, &[&["--ihs", "--out", "ihs"][..], &t].concat());
+        houki(&d, &[&["--nsl", "--out", "nsl"][..], &t].concat());
+        let read = |f: &str| std::fs::read(d.join(f)).unwrap();
+        assert_eq!(
+            read("both.ihs.out"),
+            read("ihs.ihs.out"),
+            "{threads} threads"
+        );
+        assert_eq!(
+            read("both.nsl.out"),
+            read("nsl.nsl.out"),
+            "{threads} threads"
+        );
+        assert_eq!(
+            read("both.ihs.out.100bins.norm"),
+            read("ihs.ihs.out.100bins.norm")
+        );
+        for f in ["ihs.out", "nsl.out", "ihs.out.100bins.norm"] {
+            let one = read(&format!("both.{f}"));
+            assert_eq!(read(&format!("apart.{f}")), one, "{f}, {threads} threads");
+        }
+    }
+    let nsl = std::fs::read_to_string(d.join("nsl.nsl.out")).unwrap();
+    assert!(nsl.starts_with("chr\tid\tpos\tfreq\tihh1\tihh0\tnsl\tihh1_left"));
+    // nSL is normalised as iHS is, with its own names, one pass or two.
+    for f in ["both", "apart", "nsl"] {
+        let norm = std::fs::read_to_string(d.join(format!("{f}.nsl.out.100bins.norm"))).unwrap();
+        assert!(norm.starts_with("chr\tid\tpos\tfreq\tihh1\tihh0\tnsl\tnorm_nsl\tcrit\n"));
+        assert!(
+            d.join(format!("{f}.nsl.out.100bins.norm.100kb.windows"))
+                .exists()
+        );
+    }
+    assert_eq!(
+        std::fs::read(d.join("both.nsl.out.100bins.norm")).unwrap(),
+        std::fs::read(d.join("nsl.nsl.out.100bins.norm")).unwrap()
+    );
+    let (code, err) = run(
+        &d,
+        &[fixture().to_str().unwrap(), "--ihs", "--nsl", "--out", "n2"],
+    );
+    assert_eq!(code, Some(0));
+    assert!(
+        err.contains("Sign: iHS and nSL above 0 mean the derived allele (1)"),
+        "{err}"
+    );
+    assert!(
+        err.lines()
+            .any(|l| l.starts_with("    nSL ") && l.contains("loci beyond")),
+        "the nSL windows say so: {err}"
+    );
+    // Both to one special file.
+    #[cfg(unix)]
+    houki(&d, &["--ihs", "--nsl", "--out", "/dev/null"]);
+    // But a named file holds one statistic.
+    let (code, err) = run(
+        &d,
+        &[
+            fixture().to_str().unwrap(),
+            "--ihs",
+            "--nsl",
+            "--out",
+            "x.out",
+        ],
+    );
+    assert_eq!(code, Some(2), "{err}");
+}
+
+#[test]
+fn pop_reads_as_a_vcf_cut_down_to_its_samples() {
+    // Seven of tiny.vcf's 20 samples, listed out of file order, against the
+    // VCF cut to those columns (as bcftools view -S would): the same output.
+    let d = dir("pop");
+    let text = std::fs::read_to_string(fixture()).unwrap();
+    let header = text.lines().find(|l| l.starts_with("#CHROM")).unwrap();
+    let names: Vec<&str> = header.split('\t').skip(9).collect();
+    let pick = [12, 1, 6, 18, 3, 10, 15];
+    let list: String = pick.iter().map(|&i| format!("{}\n", names[i])).collect();
+    std::fs::write(d.join("pick.txt"), format!("# seven\n{list}\n")).unwrap();
+    let keep: Vec<usize> = (0..9)
+        .chain((0..names.len()).filter(|i| pick.contains(i)).map(|i| i + 9))
+        .collect();
+    let cut: String = text
+        .lines()
+        .filter(|l| !l.starts_with("##"))
+        .map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            keep.iter().map(|&i| f[i]).collect::<Vec<_>>().join("\t") + "\n"
+        })
+        .collect();
+    std::fs::write(d.join("cut.vcf"), cut).unwrap();
+    for threads in ["1", "4"] {
+        houki(
+            &d,
+            &[
+                "--ihs",
+                "--nsl",
+                "--pop",
+                "pick.txt",
+                "--threads",
+                threads,
+                "--out",
+                "a",
+            ],
+        );
+        let (code, err) = run(
+            &d,
+            &[
+                "--ihs",
+                "--nsl",
+                "cut.vcf",
+                "--threads",
+                threads,
+                "--out",
+                "b",
+            ],
+        );
+        assert_eq!(code, Some(0), "{err}");
+        for f in [
+            "ihs.out",
+            "nsl.out",
+            "ihs.out.100bins.norm",
+            "nsl.out.100bins.norm",
+        ] {
+            let read = |p: &str| std::fs::read(d.join(format!("{p}.{f}"))).unwrap();
+            assert!(read("a") == read("b"), "{f} at {threads} threads");
+        }
+    }
+    let (code, err) = run(
+        &d,
+        &[fixture().to_str().unwrap(), "--ihs", "--pop", "pick.txt"],
+    );
+    assert_eq!(code, Some(0));
+    assert!(
+        squash(&err).contains("samples 7 of 20 read (--pop)"),
+        "{err}"
+    );
+    std::fs::write(d.join("bad.txt"), "nobody\n").unwrap();
+    let (code, err) = run(
+        &d,
+        &[fixture().to_str().unwrap(), "--ihs", "--pop", "bad.txt"],
+    );
+    assert_eq!(code, Some(1));
+    assert!(
+        err.contains("1 sample of --pop is not in the VCF's header (first: nobody)"),
+        "{err}"
+    );
+}
+
+#[test]
+fn output_is_the_same_at_any_thread_count() {
+    // Rows are written as chunks finish, in order. tiny.vcf has fewer sites
+    // than one output piece, so at many threads every chunk adds a fragment
+    // to the same piece: the joining must give the same bytes, BGZF too.
+    let d = dir("threads_same");
+    let mut first: Option<Vec<Vec<u8>>> = None;
+    for threads in ["1", "3", "8", "16"] {
+        let out = format!("t{threads}");
+        houki(
+            &d,
+            &[
+                "--ihs",
+                "--nsl",
+                "--gzip",
+                "--threads",
+                threads,
+                "--out",
+                &out,
+            ],
+        );
+        let plain = format!("p{threads}");
+        houki(&d, &["--ihs", "--threads", threads, "--out", &plain]);
+        let read = |f: String| std::fs::read(d.join(f)).unwrap();
+        let got = vec![
+            read(format!("{out}.ihs.out.gz")),
+            read(format!("{out}.nsl.out.gz")),
+            read(format!("{out}.ihs.out.100bins.norm.gz")),
+            read(format!("{plain}.ihs.out")),
+        ];
+        match &first {
+            None => first = Some(got),
+            Some(want) => assert!(&got == want, "{threads} threads differ from 1"),
+        }
+    }
+}
+
+#[test]
+fn a_region_gives_exactly_the_whole_runs_nsl_loci() {
+    // nSL's reach is in sites, so a region reads its whole chromosome; the
+    // region's loci are those of the whole run.
+    let d = dir("region_nsl");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let vcf = fixtures.join("tiny.vcf");
+    let vcf = vcf.to_str().unwrap();
+    let (code, err) = run(&d, &["--nsl", vcf, "--out", "all"]);
+    assert_eq!(code, Some(0), "{err}");
+    for (region, lo, hi) in [
+        ("1:600000-900000", 600_000, 900_000),
+        ("1:1,900,000-", 1_900_000, u64::MAX),
+    ] {
+        let want = rows_in(&d.join("all.nsl.out"), "1", lo, hi);
+        assert!(want.len() > 10, "{region}: too few loci to test");
+        for threads in ["1", "4"] {
+            let args = [
+                "--nsl",
+                vcf,
+                "--region",
+                region,
+                "--threads",
+                threads,
+                "--out",
+                "part",
+            ];
+            let (code, err) = run(&d, &args);
+            assert_eq!(code, Some(0), "{err}");
+            let got = std::fs::read_to_string(d.join("part.nsl.out")).unwrap();
+            let got: Vec<&str> = got.lines().collect();
+            assert_eq!(got, want, "{region} at {threads} threads");
+        }
+    }
+}
+
+#[test]
+fn bad_genotypes_are_reported_or_stop_the_run_under_strict() {
+    let d = dir("strict");
+    let vcf = d.join("bad.vcf");
+    std::fs::write(
+        &vcf,
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ta\tb\n\
+         1\t1000\t.\tA\tC\t.\tPASS\t.\tGT\t1|0\t0|1\n\
+         1\t2000\t.\tA\tC\t.\tPASS\t.\tGT\t1|0\t0/1\n\
+         1\t3000\t.\tA\tC\t.\tPASS\t.\tGT\t0|1\t1|0\n",
+    )
+    .unwrap();
+    let vcf = vcf.to_str().unwrap();
+    let (code, err) = run(&d, &["--ihs", vcf]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        squash(&err).contains("rows read 3 duplicate position 0 dropped bad genotype 1 dropped"),
+        "{err}"
+    );
+    assert!(
+        squash(&err).contains("unphased genotype 1 first at 1:2000, sample b: 0/1"),
+        "{err}"
+    );
+    let (code, err) = run(&d, &["--ihs", "--strict", vcf, "--out", "strict"]);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(
+        err.contains("1:2000, sample b: 0/1: unphased genotype"),
+        "{err}"
+    );
+    // No output, but a log that says why.
+    assert_eq!(
+        files(&d)
+            .iter()
+            .filter(|f| f.starts_with("strict"))
+            .collect::<Vec<_>>(),
+        ["strict.log"]
+    );
+    let log = std::fs::read_to_string(d.join("strict.log")).unwrap();
+    assert!(
+        log.contains("error: ") && log.contains("unphased genotype"),
+        "{log}"
+    );
+    // Clean input says so.
+    let (code, err) = run(&d, &["--ihs", fixture().to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.lines()
+            .any(|l| l.contains("bad genotype") && l.contains(" 0  dropped")),
+        "{err}"
+    );
+}
+
+#[test]
+fn threads_default_to_the_physical_cores() {
+    // The physical cores where Linux reports them, else half the logical
+    // CPUs (src/cores.rs); a CI runner's vCPUs are each a core of their own.
+    let d = dir("threads");
+    let vcf = fixture();
+    let cores = houki::cores::Cores::detect().default_threads();
+    let (code, err) = run(&d, &["--ihs", vcf.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        squash(&err).contains(&format!("threads {cores} (default")),
+        "{err}"
+    );
+    let (code, err) = run(&d, &["--ihs", vcf.to_str().unwrap(), "--threads", "1"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(squash(&err).contains("threads 1 Input"), "{err}");
+    // The same output either way.
+    houki(&d, &["--ihs", "--out", "all"]);
+    houki(&d, &["--ihs", "--out", "one", "--threads", "1"]);
+    let read = |f: &str| std::fs::read(d.join(f)).unwrap();
+    assert_eq!(read("all.ihs.out"), read("one.ihs.out"));
+}
+
+#[test]
+fn the_log_records_the_run() {
+    let d = dir("log");
+    houki(
+        &d,
+        &["--ihs", "--out", "run", "--threads", "2", "--maf", "0.1"],
+    );
+    let log = std::fs::read_to_string(d.join("run.log")).unwrap();
+    for want in [
+        concat!("houki ", env!("CARGO_PKG_VERSION")),
+        "command: ",
+        "--maf 0.1",
+        "started: ",
+        "  maf         0.1\n",
+        "  threads     2\n",
+        "  cutoff      0.05\n",
+        "chrom\trows\tduplicate\tfield_count",
+        "\ntotal\t",
+        "chrom\tsites\twritten\tat_sequence_end\tzero_ihh\n",
+        "timings: load ",
+        "Time and memory\n",
+        "finished: ",
+    ] {
+        assert!(log.contains(want), "no {want:?} in the log:\n{log}");
+    }
+    // Every stderr line is in the log too.
+    let vcf = fixture();
+    let (_, err) = run(&d, &["--ihs", vcf.to_str().unwrap(), "--out", "again"]);
+    let log = std::fs::read_to_string(d.join("again.log")).unwrap();
+    for line in err.lines() {
+        // Times and memory differ between runs; compare the label only.
+        let stem = if line.contains(" s ") || line.ends_with(" s") || line.contains("MiB") {
+            line.split_whitespace().next().unwrap_or("")
+        } else {
+            line
+        };
+        assert!(log.contains(stem), "stderr {line:?} not in the log:\n{log}");
+    }
+}
+
+#[test]
+fn the_vcf_is_a_required_positional_argument() {
+    let d = dir("positional");
+    let (code, err) = run(&d, &["--ihs"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("<VCF>"), "{err}");
+    let vcf = fixture();
+    let (code, err) = run(&d, &["--ihs", "--vcf", vcf.to_str().unwrap()]);
+    assert_eq!(code, Some(2), "--vcf is not an option: {err}");
+    // Short help is one line per option; the long help has the detail.
+    let (_, short) = run_stdout(&d, &["-h"]);
+    let (_, long) = run_stdout(&d, &["--help"]);
+    assert!(short.contains("Output prefix [default: houki]"), "{short}");
+    assert!(!short.contains("special file"), "{short}");
+    assert!(long.contains("special file"), "{long}");
+}
+
+/// Run houki in `cwd` with `args`, returning its exit code and stdout.
+fn run_stdout(cwd: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let r = Command::new(env!("CARGO_BIN_EXE_houki"))
+        .current_dir(cwd)
+        .args(args)
+        .output()
+        .unwrap();
+    (
+        r.status.code(),
+        String::from_utf8_lossy(&r.stdout).into_owned(),
+    )
+}
+
+/// The data rows of an output file whose chrom is `chrom` and position is
+/// in `lo..=hi`, with the header.
+fn rows_in(path: &Path, chrom: &str, lo: u64, hi: u64) -> Vec<String> {
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut lines = text.lines();
+    let mut out = vec![lines.next().unwrap().to_string()];
+    for line in lines {
+        let f: Vec<&str> = line.split('\t').collect();
+        let pos: u64 = f[2].parse().unwrap();
+        if f[0] == chrom && (lo..=hi).contains(&pos) {
+            out.push(line.to_string());
+        }
+    }
+    out
+}
+
+#[test]
+fn a_region_gives_exactly_the_whole_runs_loci() {
+    // Every locus in the region, id included, as in a run over everything:
+    // the flank read around the region is what a chunk boundary reads.
+    let d = dir("region");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (vcf, region, chrom, lo, hi) in [
+        ("tiny.vcf", "1:600000-900000", "1", 600_000, 900_000),
+        ("tiny.vcf", "1:150000-400000", "1", 150_000, 400_000),
+        ("tiny.vcf", "1:1,800,000-", "1", 1_800_000, u64::MAX),
+        (
+            "twochrom.vcf",
+            "chrB:200000-400000",
+            "chrB",
+            200_000,
+            400_000,
+        ),
+    ] {
+        let vcf = fixtures.join(vcf);
+        let vcf = vcf.to_str().unwrap();
+        let common = ["--ihs", vcf, "--max-extend", "200000"];
+        let (code, err) = run(&d, &[&common[..], &["--out", "all"]].concat());
+        assert_eq!(code, Some(0), "{err}");
+        let want = rows_in(&d.join("all.ihs.out"), chrom, lo, hi);
+        assert!(want.len() > 10, "{region}: too few loci to test");
+        for threads in ["1", "4"] {
+            let args = ["--region", region, "--threads", threads, "--out", "part"];
+            let (code, err) = run(&d, &[&common[..], &args].concat());
+            assert_eq!(code, Some(0), "{err}");
+            let got = std::fs::read_to_string(d.join("part.ihs.out")).unwrap();
+            let got: Vec<&str> = got.lines().collect();
+            assert_eq!(got, want, "{region} at {threads} threads");
+        }
+    }
+}
+
+#[test]
+fn chrom_selects_and_names_what_is_missing() {
+    let d = dir("chrom");
+    let vcf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/twochrom.vcf");
+    let vcf = vcf.to_str().unwrap();
+    let (code, err) = run(&d, &["--ihs", vcf, "--out", "all"]);
+    assert_eq!(code, Some(0), "{err}");
+    let (code, err) = run(&d, &["--ihs", vcf, "--chrom", "chrA", "--out", "a"]);
+    assert_eq!(code, Some(0), "{err}");
+    let a = std::fs::read_to_string(d.join("a.ihs.out")).unwrap();
+    assert_eq!(
+        a.lines().collect::<Vec<_>>(),
+        rows_in(&d.join("all.ihs.out"), "chrA", 0, u64::MAX)
+    );
+    assert!(
+        err.contains("stopped at") && err.contains("the start of chrB, past everything selected"),
+        "{err}"
+    );
+    // A name the file does not have: say what it has.
+    let (code, err) = run(&d, &["--ihs", vcf, "--chrom", "chrA,A", "--out", "b"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.contains("! not in the VCF: A; it has chrA, chrB"),
+        "{err}"
+    );
+    // One region per chromosome.
+    let (code, _) = run(
+        &d,
+        &["--ihs", vcf, "--chrom", "chrA", "--region", "chrA:1-5"],
+    );
+    assert_eq!(code, Some(2));
+}
+
+#[test]
+fn dash_reads_standard_input() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let d = dir("stdin");
+    houki(&d, &["--ihs", "--out", "file"]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_houki"))
+        .current_dir(&d)
+        .args(["--ihs", "-", "--out", "piped"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let text = std::fs::read(fixture()).unwrap();
+    child.stdin.take().unwrap().write_all(&text).unwrap();
+    assert!(child.wait().unwrap().success());
+    let read = |f: &str| std::fs::read(d.join(f)).unwrap();
+    assert_eq!(read("file.ihs.out"), read("piped.ihs.out"));
+}
+
+#[test]
+fn gzip_and_plain_layout() {
+    use flate2::read::MultiGzDecoder;
+    use std::io::Read;
+    let d = dir("gzip");
+    houki(&d, &["--ihs", "--out", "p"]);
+    houki(&d, &["--ihs", "--out", "g", "--gzip"]);
+    houki(&d, &["--ihs", "--out", "named.ihs.out.gz"]);
+    houki(&d, &["--ihs", "--out", "plain", "--layout", "plain"]);
+    let plain = std::fs::read_to_string(d.join("p.ihs.out")).unwrap();
+    for gz in ["g.ihs.out.gz", "named.ihs.out.gz"] {
+        let mut text = String::new();
+        let bytes = std::fs::read(d.join(gz)).unwrap();
+        MultiGzDecoder::new(&bytes[..])
+            .read_to_string(&mut text)
+            .unwrap();
+        assert_eq!(text, plain, "{gz}");
+    }
+    for log in ["g.log", "named.ihs.log"] {
+        assert!(d.join(log).exists(), "{log}");
+    }
+    // plain is the first seven columns of detail.
+    let seven: Vec<String> = plain
+        .lines()
+        .map(|l| l.split('\t').take(7).collect::<Vec<_>>().join("\t"))
+        .collect();
+    let got = std::fs::read_to_string(d.join("plain.ihs.out")).unwrap();
+    assert_eq!(got.lines().collect::<Vec<_>>(), seven);
+    assert_eq!(seven[0], "chr\tid\tpos\tfreq\tihh1\tihh0\tihs");
+    // --gzip with a plain file name is a contradiction.
+    let vcf = fixture();
+    let (code, _) = run(
+        &d,
+        &[
+            "--ihs",
+            vcf.to_str().unwrap(),
+            "--gzip",
+            "--out",
+            "x.ihs.out",
+        ],
+    );
+    assert_eq!(code, Some(2));
+}
+
+#[test]
+fn ancestral_flips_exactly_the_sites_whose_aa_is_alt() {
+    // Swapping a site's alleles changes no haplotype match, so no EHH curve
+    // changes: a flipped core's row is its own row with the alleles swapped
+    // (freq 1 - freq, ihh1 and ihh0 exchanged, iHS negated), every other row
+    // is unchanged.
+    let d = dir("ancestral");
+    let text = std::fs::read_to_string(fixture()).unwrap();
+    let (mut vcf, mut flipped) = (String::new(), std::collections::HashSet::new());
+    let mut n = 0;
+    for line in text.lines() {
+        if line.starts_with('#') {
+            if line.starts_with("#CHROM") {
+                vcf += "##INFO=<ID=AA,Number=1,Type=String,Description=\"Ancestral allele\">\n";
+            }
+            vcf += line;
+        } else {
+            n += 1;
+            let mut f: Vec<&str> = line.split('\t').collect();
+            let aa = if n % 3 == 0 { f[4] } else { f[3] };
+            if n % 3 == 0 {
+                flipped.insert(f[1].to_string());
+            }
+            let info = format!("AA={aa}");
+            f[7] = &info;
+            vcf += &f.join("\t");
+        }
+        vcf.push('\n');
+    }
+    std::fs::write(d.join("aa.vcf"), &vcf).unwrap();
+    houki(&d, &["--ihs", "--out", "base"]);
+    let (code, err) = run(&d, &["--ihs", "aa.vcf", "--ancestral", "--out", "pol"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.lines()
+            .any(|l| l.starts_with("  polarised") && l.contains("flipped by INFO/AA")),
+        "{err}"
+    );
+    let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    let (base, pol) = (read("base.ihs.out"), read("pol.ihs.out"));
+    assert_eq!(base.lines().count(), pol.lines().count());
+    let mut swapped = 0;
+    for (a, b) in base.lines().zip(pol.lines()).skip(1) {
+        let r: Vec<&str> = a.split('\t').collect();
+        let want = if flipped.contains(r[2]) {
+            swapped += 1;
+            let freq = format!("{:.6}", 1.0 - r[3].parse::<f64>().unwrap());
+            let ihs = format!("{:.6}", -r[6].parse::<f64>().unwrap());
+            let row = [
+                r[0], r[1], r[2], &freq, r[5], r[4], &ihs, r[9], r[10], r[7], r[8],
+            ];
+            row.join("\t")
+        } else {
+            a.to_string()
+        };
+        assert_eq!(b, want);
+    }
+    assert!(swapped > 100, "{swapped} flipped loci");
+    // The header declares AA: without --ancestral, a hint says so.
+    let (_, err) = run(&d, &["--ihs", "aa.vcf", "--out", DISCARD]);
+    assert!(
+        squash(&err).contains("· the VCF has ancestral alleles (INFO/AA) but they are not used"),
+        "{err}"
+    );
+    // No AA at all: every site skipped, and a warning.
+    let vcf = fixture();
+    let (_, err) = run(
+        &d,
+        &[
+            "--ihs",
+            vcf.to_str().unwrap(),
+            "--ancestral",
+            "--out",
+            "none",
+        ],
+    );
+    assert!(err.contains("! --ancestral skipped"), "{err}");
+    assert!(err.contains("does not declare INFO/AA"), "{err}");
+}
+
+#[test]
+fn houki_norm_names_a_file_it_cannot_read() {
+    let d = dir("norm_missing");
+    let (code, err) = run(&d, &["norm", "--ihs", "--files", "nowhere.ihs.out"]);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("nowhere.ihs.out: "), "{err}");
+}
+
+#[test]
+fn norm_files_and_options() {
+    // Normalised by default; --bins or --bin-width name the file; --no-norm
+    // writes none.
+    let d = dir("norm");
+    houki(&d, &["--ihs", "--out", "p", "--bins", "10"]);
+    houki(&d, &["--ihs", "--out", "g", "--gzip"]);
+    houki(&d, &["--ihs", "--out", "w", "--bin-width", "0.025"]);
+    houki(&d, &["--ihs", "--out", "n", "--no-norm"]);
+    let f = files(&d);
+    for want in [
+        "p.ihs.out.10bins.norm",
+        "g.ihs.out.100bins.norm.gz",
+        "w.ihs.out.40bins.norm",
+    ] {
+        assert!(f.iter().any(|x| x == want), "{want} in {f:?}");
+    }
+    assert!(
+        !f.iter().any(|x| x.starts_with("n.") && x.contains("norm")),
+        "{f:?}"
+    );
+    let text = std::fs::read_to_string(d.join("p.ihs.out.10bins.norm")).unwrap();
+    assert!(text.starts_with("chr\tid\tpos\tfreq\tihh1\tihh0\tihs\tnorm_ihs\tcrit\n"));
+    let log = std::fs::read_to_string(d.join("p.log")).unwrap();
+    assert!(
+        log.contains("normalisation bins:\nbin\tnum\tmean\tvariance\n"),
+        "{log}"
+    );
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    for bad in [
+        &["--crit-percent", "1.5"][..],
+        &["--bins", "0"],
+        &["--bin-width", "0"],
+        &["--bins", "10", "--bin-width", "0.1"],
+    ] {
+        let (code, _) = run(&d, &[&["--ihs", vcf][..], bad].concat());
+        assert_eq!(code, Some(2), "{bad:?}");
+    }
+}
+
+#[test]
+fn the_sign_convention_is_stated() {
+    let d = dir("sign");
+    for extra in [&[][..], &["--no-norm"]] {
+        let vcf = fixture();
+        let (code, err) = run(&d, &[&["--ihs", vcf.to_str().unwrap()][..], extra].concat());
+        assert_eq!(code, Some(0), "{err}");
+        assert!(
+            err.contains("Sign: iHS above 0 means the derived allele (1)"),
+            "{err}"
+        );
+    }
+    let log = std::fs::read_to_string(d.join("houki.log")).unwrap();
+    let words = log.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("rehh and Voight et al. (2006) use the opposite sign"));
+}
+
+#[test]
+fn split_runs_normalised_together_match_one_run() {
+    // Runs split by chromosome, then houki norm over all of them, give the
+    // rows and crit of one run over everything; norm_ihs differs only by the
+    // six decimals the files hold.
+    let d = dir("splitnorm");
+    let vcf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/twochrom.vcf");
+    let vcf = vcf.to_str().unwrap();
+    let common = ["--ihs", vcf, "--max-extend", "200000", "--bins", "5"];
+    for (chrom, out) in [("chrA", "a"), ("chrB", "b")] {
+        let args = ["--chrom", chrom, "--no-norm", "--out", out];
+        let (code, err) = run(&d, &[&common[..], &args].concat());
+        assert_eq!(code, Some(0), "{err}");
+    }
+    let (code, err) = run(&d, &[&common[..], &["--out", "whole"]].concat());
+    assert_eq!(code, Some(0), "{err}");
+    let (code, err) = run(
+        &d,
+        &[
+            "norm",
+            "--ihs",
+            "--files",
+            "a.ihs.out",
+            "b.ihs.out",
+            "--bins",
+            "5",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(squash(&err).contains("files 2 iHS outputs"), "{err}");
+    assert!(d.join("a.ihs.out.5bins.norm.log").exists());
+    let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    let b = read("b.ihs.out.5bins.norm");
+    let joint = read("a.ihs.out.5bins.norm") + b.split_once('\n').unwrap().1;
+    let whole = read("whole.ihs.out.5bins.norm");
+    assert_eq!(joint.lines().count(), whole.lines().count());
+    assert!(whole.lines().count() > 300);
+    for (a, b) in joint.lines().zip(whole.lines()).skip(1) {
+        let (a, b): (Vec<&str>, Vec<&str>) = (a.split('\t').collect(), b.split('\t').collect());
+        assert_eq!((&a[..7], a[8]), (&b[..7], b[8]));
+        let (x, y): (f64, f64) = (a[7].parse().unwrap(), b[7].parse().unwrap());
+        assert!((x - y).abs() <= 1e-5, "{a:?} vs {b:?}");
+    }
+    // The statistic is named, as in selscan norm.
+    let (code, _) = run(&d, &["norm", "--files", "a.ihs.out"]);
+    assert_eq!(code, Some(2));
+}
+
+#[test]
+fn windows_by_default_and_their_options() {
+    let d = dir("windows");
+    houki(&d, &["--ihs", "--out", "w"]);
+    houki(
+        &d,
+        &[
+            "--ihs",
+            "--out",
+            "s",
+            "--win-step",
+            "50000",
+            "--layout",
+            "plain",
+        ],
+    );
+    houki(&d, &["--ihs", "--out", "c", "--win-crit", "1"]);
+    houki(&d, &["--ihs", "--out", "n", "--no-windows"]);
+    let f = files(&d);
+    for want in [
+        "w.ihs.out.100bins.norm.100kb.windows",
+        "s.ihs.out.100bins.norm.100kb.50kbstep.windows",
+        "c.ihs.out.100bins.norm.100kb.windows",
+    ] {
+        assert!(f.iter().any(|x| x == want), "{want} in {f:?}");
+    }
+    assert!(
+        !f.iter()
+            .any(|x| x.starts_with("n.") && x.ends_with("windows")),
+        "{f:?}"
+    );
+    let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    let detail = read("w.ihs.out.100bins.norm.100kb.windows");
+    let header: Vec<&str> = detail.lines().next().unwrap().split('\t').collect();
+    assert_eq!(header.len(), 18);
+    assert_eq!(
+        header[..7],
+        [
+            "chr",
+            "start",
+            "end",
+            "n_snps",
+            "frac_extreme",
+            "perc",
+            "score"
+        ]
+    );
+    let plain = read("s.ihs.out.100bins.norm.100kb.50kbstep.windows");
+    assert_eq!(plain.lines().next().unwrap().split('\t').count(), 7);
+    // 100 kb windows every 50 kb over 2 Mb: about twice as many.
+    let (n_tiled, n_sliding) = (detail.lines().count(), plain.lines().count());
+    assert!(
+        n_sliding >= 2 * n_tiled - 3,
+        "{n_tiled} tiled, {n_sliding} sliding"
+    );
+    // A lower --win-crit marks more loci in the same windows.
+    let extreme = |text: &str| -> usize {
+        text.lines()
+            .skip(1)
+            .map(|l| l.split('\t').nth(7).unwrap().parse::<usize>().unwrap())
+            .sum()
+    };
+    assert!(extreme(&read("c.ihs.out.100bins.norm.100kb.windows")) > extreme(&detail));
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    for bad in [
+        &["--win-step", "200000"][..],
+        &["--winsize", "0"],
+        &["--qbins", "0"],
+        &["--win-crit", "0"],
+    ] {
+        let (code, _) = run(&d, &[&["--ihs", vcf][..], bad].concat());
+        assert_eq!(code, Some(2), "{bad:?}");
+    }
+}
+
+/// A selscan-style map for `vcf`: one line per row, cM = `scale` x Mb, or
+/// only every `every`th row.
+fn map_for(vcf: &Path, scale: f64, every: usize) -> String {
+    let text = std::fs::read_to_string(vcf).unwrap();
+    let mut map = String::new();
+    for (i, line) in text.lines().filter(|l| !l.starts_with('#')).enumerate() {
+        if i % every == 0 {
+            let f: Vec<&str> = line.split('\t').collect();
+            let bp: u64 = f[1].parse().unwrap();
+            map += &format!("{}\t{}\t{}\t{bp}\n", f[0], f[2], scale * bp as f64 / 1e6);
+        }
+    }
+    map
+}
+
+#[test]
+fn a_genetic_map_scales_the_integral_only() {
+    // A map at exactly 2 cM per Mb, gap scaling off: the same loci, the same
+    // stops (physical), every iHH twice its physical value.
+    let d = dir("map");
+    let vcf = fixture();
+    std::fs::write(d.join("x2.map"), map_for(&vcf, 2.0, 1)).unwrap();
+    let common = [
+        "--ihs",
+        vcf.to_str().unwrap(),
+        "--no-norm",
+        "--gap-scale",
+        "0",
+    ];
+    let (code, err) = run(&d, &[&common[..], &["--out", "plain"]].concat());
+    assert_eq!(code, Some(0), "{err}");
+    let (code, err) = run(
+        &d,
+        &[&common[..], &["--out", "mapped", "--map", "x2.map"]].concat(),
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.contains("at a map position; 0 between, 0 beyond its ends"),
+        "{err}"
+    );
+    let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    let (plain, mapped) = (read("plain.ihs.out"), read("mapped.ihs.out"));
+    assert_eq!(plain.lines().count(), mapped.lines().count());
+    for (a, b) in plain.lines().zip(mapped.lines()).skip(1) {
+        let (a, b): (Vec<&str>, Vec<&str>) = (a.split('\t').collect(), b.split('\t').collect());
+        assert_eq!(a[..4], b[..4]);
+        for k in [4, 5, 7, 8, 9, 10] {
+            let (x, y): (f64, f64) = (a[k].parse().unwrap(), b[k].parse().unwrap());
+            assert!((2.0 * x - y).abs() <= 2e-6, "column {k}: {x} vs {y}");
+        }
+    }
+    // A sparse map: sites between its positions are placed linearly; a map
+    // of another chromosome is an error.
+    std::fs::write(d.join("sparse.map"), map_for(&vcf, 2.0, 50)).unwrap();
+    let (code, err) = run(
+        &d,
+        &[&common[..], &["--out", "sparse", "--map", "sparse.map"]].concat(),
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains(" 0 between"), "{err}");
+    std::fs::write(d.join("other.map"), "2\t.\t0\t100\n2\t.\t1\t200\n").unwrap();
+    let (code, err) = run(
+        &d,
+        &[&common[..], &["--out", "other", "--map", "other.map"]].concat(),
+    );
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("no positions on chromosome 1"), "{err}");
+    let log = read("mapped.log");
+    assert!(
+        log.contains("genetic map placement, per chromosome:"),
+        "{log}"
+    );
+}
+
+#[test]
+fn trace_chunks_lists_every_chunk_and_changes_no_output() {
+    // A development option (hidden from --help): one row per direction of
+    // each chunk, the chunks' cores covering every scored locus once, and the same output
+    // as a run without it.
+    let d = dir("chunks");
+    let common = [
+        "--ihs",
+        "--no-norm",
+        "--max-extend",
+        "200000",
+        "--threads",
+        "4",
+    ];
+    houki(&d, &[&common[..], &["--out", "plain"]].concat());
+    houki(
+        &d,
+        &[&common[..], &["--out", "traced", "--trace-chunks", "t.tsv"]].concat(),
+    );
+    let plain = std::fs::read(d.join("plain.ihs.out")).unwrap();
+    assert_eq!(plain, std::fs::read(d.join("traced.ihs.out")).unwrap());
+
+    let table = std::fs::read_to_string(d.join("t.tsv")).unwrap();
+    let mut lines = table.lines();
+    let header: Vec<&str> = lines.next().unwrap().split('\t').collect();
+    let col = |name: &str| header.iter().position(|h| *h == name).unwrap();
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split('\t').collect()).collect();
+    assert!(rows.len() > 1, "four threads should chunk the fixture");
+    let num = |r: &Vec<&str>, name: &str| r[col(name)].parse::<f64>().unwrap();
+    let mut ranges: Vec<(u64, u64)> = Vec::new();
+    let mut lefts: Vec<(u64, u64)> = Vec::new();
+    for r in &rows {
+        assert!(num(r, "start") <= num(r, "end"));
+        assert!(num(r, "thread") < 4.0);
+        assert!(num(r, "sites") >= num(r, "cores"));
+        let range = (num(r, "rs") as u64, num(r, "re") as u64);
+        match r[col("side")] {
+            "right" => ranges.push(range),
+            "left" => lefts.push(range),
+            other => panic!("side {other}"),
+        }
+    }
+    ranges.sort();
+    lefts.sort();
+    assert_eq!(ranges, lefts, "every chunk has both directions");
+    assert!(
+        ranges.windows(2).all(|w| w[0].1 == w[1].0),
+        "chunks tile the panel"
+    );
+    // Without a statistic houki prints its full help on stderr.
+    let (code, help) = run(&d, &[fixture().to_str().unwrap()]);
+    assert_eq!(code, Some(2));
+    assert!(help.contains("--threads"), "not the full help: {help}");
+    assert!(
+        !help.contains("trace-chunks"),
+        "a development option in the help"
+    );
+}
+
+#[test]
+fn xpehh_normalises_genome_wide() {
+    // A run writes <file>.norm and its windows (one bin: no bin count in the
+    // name), and houki norm --xpehh takes no frequency bins, as selscan.
+    let d = dir("xpehh_norm");
+    let a: String = (0..10).map(|i| format!("tsk_{i}\n")).collect();
+    let b: String = (10..20).map(|i| format!("tsk_{i}\n")).collect();
+    std::fs::write(d.join("a.txt"), a).unwrap();
+    std::fs::write(d.join("b.txt"), b).unwrap();
+    houki(
+        &d,
+        &[
+            "--xpehh",
+            "--pop",
+            "a.txt",
+            "--ref-pop",
+            "b.txt",
+            "--out",
+            "x",
+        ],
+    );
+    assert_eq!(
+        files(&d),
+        [
+            "a.txt",
+            "b.txt",
+            "x.log",
+            "x.xpehh.out",
+            "x.xpehh.out.norm",
+            "x.xpehh.out.norm.100kb.windows"
+        ]
+    );
+    let norm = std::fs::read_to_string(d.join("x.xpehh.out.norm")).unwrap();
+    assert!(norm.starts_with("chr\tid\tpos\tgpos\tp1\tihh1\tp2\tihh2\txpehh\tnorm_xpehh\tcrit\n"));
+    let crit: std::collections::BTreeSet<&str> = norm
+        .lines()
+        .skip(1)
+        .map(|l| l.rsplit('\t').next().unwrap())
+        .collect();
+    assert!(
+        crit.iter().all(|c| ["-1", "0", "1"].contains(c)),
+        "{crit:?}"
+    );
+    let windows = std::fs::read_to_string(d.join("x.xpehh.out.norm.100kb.windows")).unwrap();
+    assert!(windows.starts_with("chr\tstart\tend\tn_snps\tfrac_top\tfrac_bottom\tperc_top"));
+    for bins in [&["--bins", "20"][..], &["--bin-width", "0.1"]] {
+        let args = [&["norm", "--xpehh"][..], bins, &["--files", "x.xpehh.out"]].concat();
+        let (code, err) = run(&d, &args);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+    }
+    let (code, err) = run(&d, &["norm", "--xpehh", "--files", "x.xpehh.out"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("normalised: one genome-wide bin"), "{err}");
+}
+
+#[test]
+fn xpehh_and_xpnsl_in_one_run_match_separate_runs() {
+    // One read, one pass for both (as iHS and nSL), each as on its own.
+    let d = dir("xpehh_xpnsl");
+    let a: String = (0..10).map(|i| format!("tsk_{i}\n")).collect();
+    let b: String = (10..20).map(|i| format!("tsk_{i}\n")).collect();
+    std::fs::write(d.join("a.txt"), a).unwrap();
+    std::fs::write(d.join("b.txt"), b).unwrap();
+    let pops = ["--pop", "a.txt", "--ref-pop", "b.txt"];
+    for threads in ["1", "4"] {
+        let t = ["--threads", threads];
+        houki(
+            &d,
+            &[&["--xpehh", "--xpnsl", "--out", "both"][..], &pops, &t].concat(),
+        );
+        houki(
+            &d,
+            &[
+                &["--xpehh", "--xpnsl", "--separate-passes", "--out", "apart"][..],
+                &pops,
+                &t,
+            ]
+            .concat(),
+        );
+        houki(&d, &[&["--xpehh", "--out", "e"][..], &pops, &t].concat());
+        houki(&d, &[&["--xpnsl", "--out", "n"][..], &pops, &t].concat());
+        let read = |f: &str| std::fs::read(d.join(f)).unwrap();
+        for (one, alone) in [
+            ("both.xpehh.out", "e.xpehh.out"),
+            ("both.xpnsl.out", "n.xpnsl.out"),
+            ("apart.xpnsl.out", "n.xpnsl.out"),
+            ("both.xpnsl.out.norm", "n.xpnsl.out.norm"),
+        ] {
+            assert!(read(one) == read(alone), "{one}, {threads} threads");
+        }
+    }
+    let xpnsl = std::fs::read_to_string(d.join("n.xpnsl.out")).unwrap();
+    assert!(xpnsl.starts_with("chr\tid\tpos\tgpos\tp1\tsL1\tp2\tsL2\txpnsl\tsL1_left"));
+    let norm = std::fs::read_to_string(d.join("n.xpnsl.out.norm")).unwrap();
+    assert!(norm.starts_with("chr\tid\tpos\tgpos\tp1\tsL1\tp2\tsL2\txpnsl\tnorm_xpnsl\tcrit\n"));
+    assert!(d.join("n.xpnsl.out.norm.100kb.windows").exists());
+    // --max-extend-nsl and --max-gap belong to XP-nSL too.
+    let args = [
+        &[
+            "--xpnsl",
+            "--max-extend-nsl",
+            "50",
+            "--max-gap",
+            "100000",
+            "--out",
+            "o",
+        ][..],
+        &pops,
+    ]
+    .concat();
+    houki(&d, &args);
+    let vcf = fixture();
+    let args = [
+        &[vcf.to_str().unwrap(), "--xpehh", "--xpnsl", "--out", "s"][..],
+        &pops,
+    ]
+    .concat();
+    let (code, err) = run(&d, &args);
+    assert_eq!(code, Some(0));
+    assert!(
+        err.contains("XP-EHH and XP-nSL above 0 mean longer haplotypes in --pop"),
+        "{err}"
+    );
+    let (code, err) = run(&d, &["norm", "--xpnsl", "--files", "n.xpnsl.out"]);
+    assert_eq!(code, Some(0), "{err}");
+}
+
+#[test]
+fn h12_shares_the_read_of_ihs_and_runs_alone_the_same() {
+    // With --ihs, H12 reads the same sites (one read) in a pass of its own:
+    // the same windows as alone, and iHS as without it. A region's windows
+    // are its own sites' (they start at its first site), --gzip compresses.
+    let d = dir("h12");
+    houki(&d, &["--ihs", "--h12", "--no-norm", "--out", "both"]);
+    houki(&d, &["--h12", "--out", "alone"]);
+    houki(&d, &["--ihs", "--no-norm", "--out", "ihs"]);
+    assert_eq!(
+        files(&d),
+        [
+            "alone.h12.out",
+            "alone.log",
+            "both.h12.out",
+            "both.ihs.out",
+            "both.log",
+            "ihs.ihs.out",
+            "ihs.log"
+        ]
+    );
+    let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    assert_eq!(read("both.h12.out"), read("alone.h12.out"));
+    assert_eq!(read("both.ihs.out"), read("ihs.ihs.out"));
+    let h12 = read("alone.h12.out");
+    assert!(h12.starts_with("chr\tstart\tend\thaplotypes\th1\th12\th123\th2_h1\n"));
+    // tiny.vcf: 2,735 sites after MAF 0.05, so (2735 - 400) / 50 + 1 windows.
+    assert_eq!(h12.lines().count(), 1 + 47);
+    let log = read("alone.log");
+    assert!(log.contains("47 windows"), "{log}");
+    assert!(log.contains("H12: windows of 400 sites, every 50"), "{log}");
+    assert!(!log.contains("Sign:"), "H12 has no sign: {log}");
+
+    houki(
+        &d,
+        &[
+            "--h12",
+            "--h12-window",
+            "20",
+            "--h12-step",
+            "20",
+            "--region",
+            "1:500000-700000",
+        ],
+    );
+    let rows: Vec<Vec<u64>> = read("houki.h12.out")
+        .lines()
+        .skip(1)
+        .map(|l| {
+            l.split('\t')
+                .skip(1)
+                .take(2)
+                .map(|x| x.parse().unwrap())
+                .collect()
+        })
+        .collect();
+    assert!(rows.len() > 5);
+    assert!(rows.iter().all(|r| r[0] >= 500_000 && r[1] <= 700_000));
+    houki(&d, &["--h12", "--gzip", "--out", "gz"]);
+    let gz = std::fs::read(d.join("gz.h12.out.gz")).unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&gz[..]), &mut text).unwrap();
+    assert_eq!(text, h12);
+}
+
+#[test]
+fn ihh12_beside_ihs_and_nsl_matches_its_own_run() {
+    // iHH12 has a pass of its own on the read iHS and nSL share: its files
+    // are those of a run of it alone, at any thread count, and theirs are
+    // unchanged. Normalised in one bin, as XP-EHH: <file>.norm.
+    let d = dir("ihh12");
+    let max = ["--max-extend", "200000"];
+    for threads in ["1", "4"] {
+        let t = [&["--threads", threads][..], &max].concat();
+        houki(
+            &d,
+            &[&["--ihs", "--nsl", "--ihh12", "--out", "all"][..], &t].concat(),
+        );
+        houki(&d, &[&["--ihh12", "--out", "one"][..], &t].concat());
+        houki(&d, &[&["--ihs", "--nsl", "--out", "two"][..], &t].concat());
+        let read = |f: &str| std::fs::read(d.join(f)).unwrap();
+        for f in [
+            "ihh12.out",
+            "ihh12.out.norm",
+            "ihh12.out.norm.100kb.windows",
+        ] {
+            assert_eq!(
+                read(&format!("all.{f}")),
+                read(&format!("one.{f}")),
+                "{f}, {threads}"
+            );
+        }
+        for f in ["ihs.out", "nsl.out.100bins.norm"] {
+            assert_eq!(
+                read(&format!("all.{f}")),
+                read(&format!("two.{f}")),
+                "{f}, {threads}"
+            );
+        }
+    }
+    let norm = std::fs::read_to_string(d.join("one.ihh12.out.norm")).unwrap();
+    assert!(norm.starts_with("chr\tid\tpos\tfreq\tihh12\tnorm_ihh12\tcrit\n"));
+    let (code, err) = run(&d, &[fixture().to_str().unwrap(), "--ihh12", "--out", "s"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("Sign:"), "iHH12 has no sign: {err}");
+    assert!(err.contains("normalised: one genome-wide bin"), "{err}");
+    // houki norm --ihh12: one bin, as selscan, so no --bins.
+    let (code, err) = run(
+        &d,
+        &[
+            "norm",
+            "--ihh12",
+            "--bins",
+            "20",
+            "--files",
+            "one.ihh12.out",
+        ],
+    );
+    assert_eq!(code, Some(2), "{err}");
+    let (code, err) = run(&d, &["norm", "--ihh12", "--files", "one.ihh12.out"]);
+    assert_eq!(code, Some(0), "{err}");
+}
+
+#[test]
+fn density_norm_standardises_ihh12_with_the_local_density() {
+    // --density-norm: <file>.density.norm instead of <file>.norm, the score
+    // iHH12 x sqrt(loci per bp within the window), recomputed here from the
+    // plain output by the definition. The printed iHH12 has six decimals,
+    // so the recomputed z agrees to about 1e-3, not exactly.
+    let d = dir("density_norm");
+    let half = 20_000i64;
+    let base = ["--max-extend", "200000", "--density-norm"];
+    let window = ["--density-window", "20000"];
+    for threads in ["1", "4"] {
+        let t = [&["--threads", threads][..], &base, &window].concat();
+        houki(&d, &[&["--ihh12", "--out", threads][..], &t].concat());
+    }
+    let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    assert!(!d.join("1.ihh12.out.norm").exists());
+    for f in [
+        "ihh12.out.density.norm",
+        "ihh12.out.density.norm.100kb.windows",
+    ] {
+        assert_eq!(read(&format!("1.{f}")), read(&format!("4.{f}")), "{f}");
+    }
+    let norm = read("1.ihh12.out.density.norm");
+    assert!(norm.starts_with("chr\tid\tpos\tfreq\tihh12\tnorm_ihh12\tcrit\n"));
+    let rows: Vec<(i64, f64, f64)> = norm
+        .lines()
+        .skip(1)
+        .map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            (
+                f[2].parse().unwrap(),
+                f[4].parse().unwrap(),
+                f[5].parse().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(rows.len(), read("1.ihh12.out").lines().count() - 1);
+    let (first, last) = (rows[0].0, rows[rows.len() - 1].0);
+    let score: Vec<f64> = rows
+        .iter()
+        .map(|&(p, x, _)| {
+            let count = rows.iter().filter(|r| (r.0 - p).abs() <= half).count();
+            let span = (p + half).min(last) - (p - half).max(first);
+            x * (count as f64 / span as f64).sqrt()
+        })
+        .collect();
+    let n = score.len() as f64;
+    let mean = score.iter().sum::<f64>() / n;
+    let sd = (score.iter().map(|y| (y - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
+    for (y, &(pos, _, z)) in score.iter().zip(&rows) {
+        assert!(((y - mean) / sd - z).abs() < 2e-3, "{pos}: {z}");
+    }
+    // Not the plain normalisation under another name.
+    houki(&d, &["--ihh12", "--out", "p", "--max-extend", "200000"]);
+    let plain = read("p.ihh12.out.norm");
+    assert_eq!(plain.lines().count(), norm.lines().count());
+    assert_ne!(plain, norm);
+    // houki norm on the plain output writes the same file (to the printed
+    // iHH12's precision), and says what it standardised.
+    std::fs::copy(d.join("p.ihh12.out"), d.join("q.ihh12.out")).unwrap();
+    let (code, err) = run(
+        &d,
+        &[
+            &[
+                "norm",
+                "--ihh12",
+                "--density-norm",
+                "--files",
+                "q.ihh12.out",
+            ][..],
+            &window,
+        ]
+        .concat(),
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("iHH12 x sqrt(loci within 20,000 bp"), "{err}");
+    let again = read("q.ihh12.out.density.norm");
+    assert_eq!(again.lines().count(), norm.lines().count());
+    for (a, b) in again.lines().zip(norm.lines()).skip(1) {
+        let z = |l: &str| l.split('\t').nth(5).unwrap().parse::<f64>().unwrap();
+        assert!((z(a) - z(b)).abs() < 2e-3, "{a} / {b}");
+    }
+    // Beside iHS, only iHH12 changes.
+    houki(
+        &d,
+        &[&["--ihs", "--ihh12", "--out", "both"][..], &base].concat(),
+    );
+    houki(&d, &["--ihs", "--out", "ihs", "--max-extend", "200000"]);
+    assert_eq!(
+        read("both.ihs.out.100bins.norm"),
+        read("ihs.ihs.out.100bins.norm")
+    );
+    assert!(d.join("both.ihh12.out.density.norm").exists());
+    // iHH12 only, and the window only with the option.
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    for args in [
+        &[vcf, "--ihs", "--density-norm"][..],
+        &[vcf, "--ihh12", "--density-window", "5"],
+        &["norm", "--ihs", "--density-norm", "--files", "q.ihh12.out"],
+    ] {
+        let (code, err) = run(&d, args);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+    }
+}
+
+#[test]
+fn trunc_ok_reports_curves_that_reach_an_end() {
+    // Unlimited extension: many iHS curves reach tiny's ends. With
+    // --trunc-ok those loci are written as well, the others unchanged; the
+    // log says so.
+    let d = dir("trunc_ok");
+    let common = [
+        "--ihs",
+        "--max-extend",
+        "0",
+        "--layout",
+        "plain",
+        "--no-norm",
+    ];
+    houki(&d, &[&common[..], &["--out", "plain"]].concat());
+    houki(
+        &d,
+        &[&common[..], &["--trunc-ok", "--out", "trunc"]].concat(),
+    );
+    let rows = |name: &str| -> std::collections::BTreeMap<String, String> {
+        std::fs::read_to_string(d.join(name))
+            .unwrap()
+            .lines()
+            .skip(1)
+            .map(|l| (l.split('\t').nth(2).unwrap().to_string(), l.to_string()))
+            .collect()
+    };
+    let (plain, trunc) = (rows("plain.ihs.out"), rows("trunc.ihs.out"));
+    assert!(
+        trunc.len() > plain.len(),
+        "{} vs {}",
+        trunc.len(),
+        plain.len()
+    );
+    for (pos, row) in &plain {
+        assert_eq!(trunc.get(pos), Some(row), "{pos}");
+    }
+    let log = std::fs::read_to_string(d.join("trunc.log")).unwrap();
+    assert!(log.contains("trunc-ok"), "{log}");
+}
+
+#[test]
+fn unphased_reads_slashes_and_writes_selscans_columns() {
+    // 0/1 genotypes are bad genotypes, skipped and reported, unless
+    // --unphased, which reads them as 0|1 and ignores the phase.
+    let d = dir("unphased");
+    let text = std::fs::read_to_string(fixture()).unwrap();
+    let slashed: String = text
+        .lines()
+        .map(|l| {
+            if l.starts_with('#') {
+                format!("{l}\n")
+            } else {
+                format!("{}\n", l.replace('|', "/"))
+            }
+        })
+        .collect();
+    std::fs::write(d.join("u.vcf"), slashed).unwrap();
+    let (code, err) = run(&d, &["u.vcf", "--ihs", "--out", "phased"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("unphased genotype"), "{err}");
+    let (code, err) = run(&d, &["u.vcf", "--ihs", "--nsl", "--unphased", "--out", "u"]);
+    assert_eq!(code, Some(0), "{err}");
+    let ihs = std::fs::read_to_string(d.join("u.ihs.out")).unwrap();
+    assert!(ihs.starts_with(
+        "chr\tid\tpos\tfreq\tihh1\tihh0\tihs\thom2_ihh\thom2_cihh\thom0_ihh\thom0_cihh\n"
+    ));
+    assert!(ihs.lines().count() > 2000);
+    let norm = std::fs::read_to_string(d.join("u.nsl.out.100bins.norm")).unwrap();
+    assert!(norm.starts_with("chr\tid\tpos\tfreq\tihh1\tihh0\tnsl\tnorm_nsl\tcrit\n"));
+    let log = std::fs::read_to_string(d.join("u.log")).unwrap();
+    assert!(log.contains("unphased (--unphased)"), "{log}");
+    // The phase is not read: the same file with | gives the same output.
+    let (code, err) = run(
+        &d,
+        &[
+            fixture().to_str().unwrap(),
+            "--ihs",
+            "--unphased",
+            "--out",
+            "p",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(
+        std::fs::read(d.join("p.ihs.out")).unwrap(),
+        std::fs::read(d.join("u.ihs.out")).unwrap()
+    );
+    // The same at any thread count; --max-gap applies.
+    for t in ["1", "5"] {
+        houki(
+            &d,
+            &[
+                "--ihs",
+                "--unphased",
+                "--max-gap",
+                "1000",
+                "--threads",
+                t,
+                "--out",
+                t,
+            ],
+        );
+    }
+    assert_eq!(
+        std::fs::read(d.join("1.ihs.out")).unwrap(),
+        std::fs::read(d.join("5.ihs.out")).unwrap()
+    );
+    assert_ne!(
+        std::fs::read(d.join("1.ihs.out")).unwrap(),
+        std::fs::read(d.join("p.ihs.out")).unwrap(),
+        "a 1 kb --max-gap drops loci"
+    );
+}
+
+#[test]
+fn errors_exit_with_their_documented_status() {
+    // docs/usage.md, "Exit status": 0 a run (warnings included), 1 a file
+    // that cannot be read or written, 2 a usage error. Every message starts
+    // with "error:" or, for a warning, is listed under Check.
+    let d = dir("errors");
+    std::fs::write(d.join("notvcf.txt"), "not a vcf\n").unwrap();
+    std::fs::write(d.join("meta_only.vcf"), "##fileformat=VCFv4.2\n").unwrap();
+    std::fs::write(d.join("empty.vcf"), "").unwrap();
+    std::fs::write(
+        d.join("no_rows.vcf"),
+        "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts1\n",
+    )
+    .unwrap();
+    let vcf = fixture();
+    let v = vcf.to_str().unwrap();
+    let cases: &[(&[&str], i32, &str)] = &[
+        (
+            &["--ihs"],
+            2,
+            "the following required arguments were not provided",
+        ),
+        (
+            &["--ihs", "--cutoff", "2", v],
+            2,
+            "is not at least 0 and below 1",
+        ),
+        (&["--ihs", "--maf", "0.7", v], 2, "is not between 0 and 0.5"),
+        (
+            &["--xpehh", v],
+            2,
+            "the following required arguments were not provided",
+        ),
+        (
+            &["--ihs", "--unphased", "--ihh12", v],
+            2,
+            "cannot be used with",
+        ),
+        (&["--ihs", "--region", "1:20-10", v], 2, "START <= END"),
+        (&["--ihs", "missing.vcf"], 1, "error: missing.vcf"),
+        (
+            &["--ihs", "notvcf.txt"],
+            1,
+            "not a VCF: a data row comes before the #CHROM header",
+        ),
+        (
+            &["--ihs", "meta_only.vcf"],
+            1,
+            "not a VCF: it has no #CHROM header line",
+        ),
+        (
+            &["--ihs", "--pop", "missing.txt", v],
+            1,
+            "error: --pop missing.txt",
+        ),
+        (
+            &["--ihs", "--map", "missing.map", v],
+            1,
+            "error: missing.map",
+        ),
+        (
+            &["--ihs", "--out", "no/such/dir/x", v],
+            1,
+            "error: cannot create the log",
+        ),
+        (&["--ihs", "empty.vcf"], 0, "no sites to score"),
+        (&["--ihs", "no_rows.vcf"], 0, "no sites to score"),
+        (
+            &["--ihs", "--region", "chr1:abc", v],
+            0,
+            "unless a range follows",
+        ),
+    ];
+    for (args, want, phrase) in cases {
+        let (code, err) = run(&d, args);
+        assert_eq!(code, Some(*want), "houki {args:?}: {err}");
+        assert!(
+            err.contains(phrase),
+            "houki {args:?}: no {phrase:?} in {err}"
+        );
+        if *want != 0 {
+            assert!(err.contains("error:"), "houki {args:?}: {err}");
+        }
+    }
+}
+
+#[test]
+fn recommended_applies_the_setup_table_per_statistic() {
+    // --recommended equals the explicit options of docs/setup.md's table,
+    // each on its own statistic: iHS --cutoff 0.1 while iHH12 keeps 0.05,
+    // nSL --max-extend-nsl 200, iHH12 --density-norm.
+    let d = dir("recommended");
+    let (code, err) = run(
+        &d,
+        &[
+            fixture().to_str().unwrap(),
+            "--ihs",
+            "--nsl",
+            "--ihh12",
+            "--recommended",
+            "--out",
+            "rec",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    houki(
+        &d,
+        &[
+            "--ihs",
+            "--nsl",
+            "--cutoff",
+            "0.1",
+            "--max-extend-nsl",
+            "200",
+            "--out",
+            "ex",
+        ],
+    );
+    houki(&d, &["--ihh12", "--density-norm", "--out", "ex"]);
+    let read = |f: &str| std::fs::read(d.join(f)).unwrap();
+    for f in [
+        "ihs.out",
+        "ihs.out.100bins.norm",
+        "nsl.out",
+        "nsl.out.100bins.norm",
+        "ihh12.out",
+        "ihh12.out.density.norm",
+    ] {
+        assert_eq!(read(&format!("rec.{f}")), read(&format!("ex.{f}")), "{f}");
+    }
+    assert!(!d.join("rec.ihh12.out.norm").exists());
+    let applied = "recommended iHS --cutoff 0.1, nSL --max-extend-nsl 200, iHH12 --density-norm";
+    assert!(squash(&err).contains(applied), "{err}");
+    let log = squash(&std::fs::read_to_string(d.join("rec.log")).unwrap());
+    assert!(log.contains("cutoff 0.1 (iHS), 0.05 (iHH12)"), "{log}");
+    assert!(log.contains("max-extend-nsl 200 sites"), "{log}");
+    assert!(
+        !err.contains("--max-extend-nsl 200, or"),
+        "no hint under the preset: {err}"
+    );
+
+    // An option given overrides its entry, for every statistic.
+    let (code, err) = run(
+        &d,
+        &[
+            fixture().to_str().unwrap(),
+            "--ihs",
+            "--recommended",
+            "--cutoff",
+            "0.05",
+            "--out",
+            "ov",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    houki(&d, &["--ihs", "--out", "def"]);
+    assert_eq!(read("ov.ihs.out"), read("def.ihs.out"));
+    assert!(
+        squash(&err).contains("recommended nothing for these statistics"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_default_the_setup_guide_advises_against_is_hinted() {
+    // nSL at the default site limit: a hint with its reach. Not with
+    // --recommended, nor when the limit is given, even at its default.
+    let d = dir("advice");
+    let vcf = fixture();
+    let hint = "nSL curves stop at 100 sites";
+    let (_, err) = run(&d, &[vcf.to_str().unwrap(), "--nsl", "--out", "a"]);
+    assert!(squash(&err).contains(hint), "{err}");
+    assert!(
+        squash(&err).contains("recommends 200 (--max-extend-nsl 200, or --recommended)"),
+        "{err}"
+    );
+    for extra in [&["--recommended"][..], &["--max-extend-nsl", "100"]] {
+        let args = [&[vcf.to_str().unwrap(), "--nsl", "--out", "b"][..], extra].concat();
+        let (code, err) = run(&d, &args);
+        assert_eq!(code, Some(0), "{err}");
+        assert!(!squash(&err).contains(hint), "{extra:?}: {err}");
+    }
+    // Only a run with nSL is told.
+    let (_, err) = run(&d, &[vcf.to_str().unwrap(), "--ihs", "--out", "c"]);
+    assert!(!err.contains("nSL curves"), "{err}");
+}

@@ -1,0 +1,52 @@
+{
+ "cases": {
+  "dense": {
+   "1": {
+    "core_site_evals": 16689448,
+    "families_walked": 19137750,
+    "pbwt_updates": 300244
+   },
+   "4": {
+    "core_site_evals": 16689448,
+    "families_walked": 19137750,
+    "pbwt_updates": 350386
+   }
+  },
+  "small": {
+   "1": {
+    "core_site_evals": 1559361,
+    "families_walked": 1749522,
+    "pbwt_updates": 28310
+   },
+   "4": {
+    "core_site_evals": 1559361,
+    "families_walked": 1749522,
+    "pbwt_updates": 52185
+   }
+  },
+  "tiny": {
+   "1": {
+    "core_site_evals": 105852,
+    "families_walked": 110435,
+    "pbwt_updates": 5470
+   },
+   "4": {
+    "core_site_evals": 105852,
+    "families_walked": 110435,
+    "pbwt_updates": 10438
+   }
+  },
+  "twochrom": {
+   "1": {
+    "core_site_evals": 13885,
+    "families_walked": 19191,
+    "pbwt_updates": 1050
+   },
+   "4": {
+    "core_site_evals": 13885,
+    "families_walked": 19191,
+    "pbwt_updates": 1623
+   }
+  }
+ }
+}

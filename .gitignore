@@ -1,0 +1,34 @@
+/target
+/.venv
+/data
+/out
+/vendor
+/.cargo-home
+
+# Benchmark output. bench/baseline.json IS tracked; individual runs are not.
+/bench/results/
+
+# nix build symlink
+/result
+# Character devices injected into the working directory, not real files.
+/.bash_profile
+/.bashrc
+/.gitconfig
+/.gitmodules
+/.idea
+/.mcp.json
+/.profile
+/.ripgreprc
+/.vscode
+/.zprofile
+/.zshrc
+/.claude
+
+# Python bytecode from the bench and prototype scripts
+__pycache__/
+
+# Notes for Claude (condensed record of plans/); not part of the repository
+/notes/
+
+# Plans and handoffs (kept on disk, not part of the repository)
+/plans/

@@ -1,0 +1,54 @@
+#!/bin/sh
+# Refuse a commit whose staged changes do not pass the fast gates.
+#
+# Install with: make hooks
+# Bypass once with: git commit --no-verify   (for a known-broken work in
+# progress; the gates still have to pass before the branch is shared)
+#
+# Doc-only commits skip the build and test steps, so writing documentation
+# stays fast.
+
+set -eu
+
+RELEVANT='^(src/|tests/|prototype/|bench/|Cargo\.toml|Cargo\.lock|Makefile|flake\.nix|requirements\.txt)'
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+if [ -z "$staged" ]; then
+    echo "pre-commit: nothing staged"
+    exit 0
+fi
+
+if ! printf '%s\n' "$staged" | grep -Eq "$RELEVANT"; then
+    echo "pre-commit: no code, test or bench files staged; skipping gates"
+    exit 0
+fi
+
+# The gates run against the working tree, not the index. If those differ, what
+# passes here is not exactly what is being committed, so say so rather than
+# implying a guarantee that does not hold.
+if ! git diff --quiet; then
+    echo "pre-commit: WARNING unstaged changes present;"
+    echo "            the gates test the working tree, not the staged snapshot."
+fi
+
+echo "pre-commit: running make check"
+if ! make check; then
+    cat >&2 <<'EOF'
+
+pre-commit: FAILED -- commit refused.
+
+  make fmt     fix formatting
+  make test    re-run the fast suite
+  make lint    see clippy's findings
+
+The suite checks that scores still track the selscan reference, that output is
+identical across thread counts, and that iHS is invariant to haplotype order.
+A failure in the first means the statistic changed; in the latter two it means
+the parallel or indexing logic is wrong.
+
+Commit anyway with --no-verify only for a deliberately unfinished change.
+EOF
+    exit 1
+fi
+
+echo "pre-commit: passed"

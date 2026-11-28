@@ -1,0 +1,29 @@
+[package]
+name = "houki"
+version = "1.0.0"
+authors = ["Kirschluft"]
+edition = "2024"
+rust-version = "1.88"
+description = "PBWT-accelerated haplotype scans for positive selection: iHS, nSL, XP-EHH, XP-nSL, iHH12, H12"
+license = "GPL-3.0-or-later"
+readme = "README.md"
+repository = "https://github.com/Kirschluft/houki"
+keywords = ["bioinformatics", "population-genetics", "pbwt", "selection", "ihs"]
+categories = ["science", "command-line-utilities"]
+
+[features]
+# Work counters printed with --timing; see src/counters.rs. Off by default:
+# the default build must pay nothing for them.
+counters = []
+# Work trace: distributions of the scan's work, written to <PREFIX>.trace.tsv;
+# see src/trace.rs. Implies the counters.
+trace = ["counters"]
+
+[dependencies]
+clap = { version = "4.6.7", features = ["derive"] }
+flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
+itoa = "1.0.18"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"

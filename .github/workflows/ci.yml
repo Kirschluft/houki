@@ -1,0 +1,82 @@
+# Formatting, clippy and the Rust tests, on pushes and pull requests that
+# change what they build or read (the paths below); docs and the
+# Python tooling start nothing here (the generated docs: docs.yml).
+# Benchmarks, goldens on the large panels and the Python evaluation tests
+# stay local (`make check`, `make bench-*`): they need the nix devshell or
+# the machine that recorded bench/baseline.json.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Format and clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Pinned to the Rust of the nix devshell (`cargo clippy --version` in
+      # `nix develop`), so that `make check` and CI lint with the same
+      # clippy and a new Rust release cannot fail a push. Bump it together
+      # with flake.lock.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99"
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo fmt --check
+        run: cargo fmt --check
+      - name: clippy -D warnings
+        run: cargo clippy --locked --release --all-targets -- -D warnings
+
+  # The other platforms (Linux arm64, macOS, Windows) are tested by
+  # release.yml on every tag; a push tests Linux only, to keep CI small.
+  test:
+    name: Test (Linux, ${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: stable, release and debug
+            toolchain: stable
+            debug: true
+          - name: Rust 1.88, release
+            toolchain: "1.88"
+            debug: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test --release
+        run: cargo test --locked --release
+      - name: cargo test (debug build, overflow checks)
+        if: matrix.debug
+        run: cargo test --locked

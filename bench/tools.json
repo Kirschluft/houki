@@ -1,0 +1,23 @@
+{
+  "_comment": "The versions of the other tools that the benchmarks and the compatibility checks run. Edit a version here, then `make refresh TOOLS=<tool>` (docs/testing.md, \"A new version of selscan, hapbin or rehh\"). flake.nix reads hapbin and rehh from this file; `make tools` builds selscan into vendor/selscan-<version>. houki.timing: the date of the last change that made houki faster without changing its output; bump it to have `make refresh` re-time houki.",
+  "houki": {
+    "timing": "2026-11-28"
+  },
+  "selscan": {
+    "version": "3.1.0",
+    "repo": "https://github.com/szpiech/selscan.git",
+    "tag": "v3.1.0",
+    "commit": "eb47ff57881d6d98246f09a0dd6ee99635e02f24"
+  },
+  "hapbin": {
+    "version": "1.3.0",
+    "owner": "evotools",
+    "repo": "hapbin",
+    "rev": "433b27dc494e36e16404e466d5cf1e24d3896057",
+    "hash": "sha256-C9Lj7KRWPpLqc/qq6SEbMZ/0QYid9S8eqrTJvjzbNiI="
+  },
+  "rehh": {
+    "version": "3.2.3",
+    "hash": "sha256-/G+GoQ4kn1xU7j3nelDJK9idiMxXMi2LzMfOAvoiVVM="
+  }
+}

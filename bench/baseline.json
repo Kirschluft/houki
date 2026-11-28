@@ -1,0 +1,375 @@
+{
+  "cases": {
+    "cohort": {
+      "panel_bytes": 1757821296,
+      "scaling": {
+        "1": 1.0,
+        "22": 3.251,
+        "44": 3.205,
+        "8": 2.955,
+        "88": 3.218
+      },
+      "threads": {
+        "1": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 1.25,
+            "scan": 0.2938,
+            "total": 1.5443,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 1.5464
+        },
+        "22": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.3846,
+            "scan": 0.0847,
+            "total": 0.4713,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.4757
+        },
+        "44": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.3862,
+            "scan": 0.0919,
+            "total": 0.4796,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.4825
+        },
+        "8": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.3951,
+            "scan": 0.1244,
+            "total": 0.5203,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.5234
+        },
+        "88": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.3838,
+            "scan": 0.0923,
+            "total": 0.4778,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.4806
+        }
+      }
+    },
+    "dense": {
+      "panel_bytes": 62612030,
+      "scaling": {
+        "1": 1.0,
+        "22": 6.451,
+        "44": 7.299,
+        "8": 4.806,
+        "88": 9.298
+      },
+      "threads": {
+        "1": {
+          "maxrss_mib": 29.4,
+          "maxrss_mib_worst": 31.7,
+          "phases": {
+            "load": 0.0725,
+            "scan": 0.3518,
+            "total": 0.4248,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.4277
+        },
+        "22": {
+          "maxrss_mib": 24.4,
+          "maxrss_mib_worst": 29.4,
+          "phases": {
+            "load": 0.0308,
+            "scan": 0.0295,
+            "total": 0.0612,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.0663
+        },
+        "44": {
+          "maxrss_mib": 21.6,
+          "maxrss_mib_worst": 26.5,
+          "phases": {
+            "load": 0.0314,
+            "scan": 0.021,
+            "total": 0.0532,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.0586
+        },
+        "8": {
+          "maxrss_mib": 26.6,
+          "maxrss_mib_worst": 29.3,
+          "phases": {
+            "load": 0.0295,
+            "scan": 0.0546,
+            "total": 0.0849,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.089
+        },
+        "88": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 18.4,
+          "phases": {
+            "load": 0.0223,
+            "scan": 0.0184,
+            "total": 0.0412,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.046
+        }
+      }
+    },
+    "long": {
+      "panel_bytes": 500686332,
+      "scaling": {
+        "1": 1.0,
+        "22": 11.378,
+        "44": 14.3,
+        "8": 6.487,
+        "88": 14.946
+      },
+      "threads": {
+        "1": {
+          "maxrss_mib": 215.0,
+          "maxrss_mib_worst": 215.9,
+          "phases": {
+            "load": 0.4982,
+            "scan": 2.8026,
+            "total": 3.3042,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 3.3075
+        },
+        "22": {
+          "maxrss_mib": 128.8,
+          "maxrss_mib_worst": 138.9,
+          "phases": {
+            "load": 0.1115,
+            "scan": 0.1727,
+            "total": 0.2875,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.2907
+        },
+        "44": {
+          "maxrss_mib": 138.1,
+          "maxrss_mib_worst": 142.4,
+          "phases": {
+            "load": 0.1148,
+            "scan": 0.1066,
+            "total": 0.2266,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.2313
+        },
+        "8": {
+          "maxrss_mib": 134.8,
+          "maxrss_mib_worst": 147.7,
+          "phases": {
+            "load": 0.117,
+            "scan": 0.3851,
+            "total": 0.5057,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.5099
+        },
+        "88": {
+          "maxrss_mib": 136.8,
+          "maxrss_mib_worst": 172.4,
+          "phases": {
+            "load": 0.1119,
+            "scan": 0.0946,
+            "total": 0.2102,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.2213
+        }
+      }
+    },
+    "mid": {
+      "panel_bytes": 208034528,
+      "scaling": {
+        "1": 1.0,
+        "22": 3.966,
+        "44": 4.1,
+        "8": 3.37,
+        "88": 4.105
+      },
+      "threads": {
+        "1": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.1547,
+            "scan": 0.1707,
+            "total": 0.3255,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.3276
+        },
+        "22": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.0533,
+            "scan": 0.0262,
+            "total": 0.0799,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.0826
+        },
+        "44": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.0484,
+            "scan": 0.0267,
+            "total": 0.0756,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.0799
+        },
+        "8": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.05,
+            "scan": 0.0438,
+            "total": 0.0944,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.0972
+        },
+        "88": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.0485,
+            "scan": 0.0268,
+            "total": 0.0759,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.0798
+        }
+      }
+    },
+    "small": {
+      "panel_bytes": 5473110,
+      "scaling": {
+        "1": 1.0,
+        "22": 2.95,
+        "4": 2.405,
+        "8": 2.584
+      },
+      "threads": {
+        "1": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.0062,
+            "scan": 0.0331,
+            "total": 0.0395,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.0416
+        },
+        "22": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.0055,
+            "scan": 0.0065,
+            "total": 0.0121,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.0141
+        },
+        "4": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.004,
+            "scan": 0.0116,
+            "total": 0.0158,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.0173
+        },
+        "8": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.005,
+            "scan": 0.0084,
+            "total": 0.0136,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.0161
+        }
+      }
+    },
+    "tiny": {
+      "panel_bytes": 393560,
+      "threads": {
+        "1": {
+          "maxrss_mib": 16.7,
+          "maxrss_mib_worst": 16.7,
+          "phases": {
+            "load": 0.0008,
+            "scan": 0.0033,
+            "total": 0.0041,
+            "write": 0.0
+          },
+          "repeats": 7,
+          "wall": 0.0058
+        }
+      }
+    }
+  },
+  "meta": {
+    "cpu": "Intel(R) Xeon(R) w9-3575X",
+    "cpus": 88,
+    "git": "1fadc9e",
+    "tier": "all",
+    "timestamp": "2026-11-13T20:07:44"
+  }
+}

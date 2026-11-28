@@ -1,0 +1,47 @@
+# The measured numbers in README.md and docs/ are generated from
+# docs/data/results.json (bench/docgen.py), and the docs link to lines of
+# src/; this checks both, on pushes and pull requests that touch the docs,
+# their generator or the code they link to.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "docs/**"
+      - "bench/docgen.py"
+      - "bench/pins.py"
+      - "bench/tools.json"
+      - "scripts/check_doc_links.py"
+      - "src/**"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "README.md"
+      - "docs/**"
+      - "bench/docgen.py"
+      - "bench/pins.py"
+      - "bench/tools.json"
+      - "scripts/check_doc_links.py"
+      - "src/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generated:
+    name: Generated docs match docs/data/results.json
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: bench/docgen.py check
+        run: python3 bench/docgen.py check
+      - name: Links to code lines
+        run: python3 scripts/check_doc_links.py

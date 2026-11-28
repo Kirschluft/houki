@@ -1,0 +1,47 @@
+# Fuzz targets (cargo-fuzz, libFuzzer; nightly Rust). Not part of the houki
+# package or its build: see docs/testing.md, "Fuzzing".
+[package]
+name = "houki-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+houki = { path = ".." }
+
+[workspace]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "vcf"
+path = "fuzz_targets/vcf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vcf_file"
+path = "fuzz_targets/vcf_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "region"
+path = "fuzz_targets/region.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "norm"
+path = "fuzz_targets/norm.rs"
+test = false
+doc = false
+bench = false

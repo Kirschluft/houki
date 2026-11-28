@@ -1,0 +1,142 @@
+# Release binaries: pushing a tag v<version> (the version in Cargo.toml)
+# builds houki for Linux, macOS and Windows, packs each binary with the
+# licence texts (LICENSE, THIRD_PARTY.md) and the README, and attaches them
+# to a draft GitHub release, which shows each file's SHA-256. The draft is
+# published by hand after checking it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (e.g. v1.0.0)"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each target on a runner of its own architecture, so that the tests
+        # run on it. Pinned images, not -latest: the oldest Ubuntu, so that
+        # the Linux binaries need only an old glibc, and the oldest macOS
+        # and Windows images.
+        include:
+          - name: linux-x86_64
+            target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+          - name: linux-arm64
+            target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+          - name: macos-x86_64
+            target: x86_64-apple-darwin
+            os: macos-15-intel
+          - name: macos-arm64
+            target: aarch64-apple-darwin
+            os: macos-15
+          # The C runtime linked in, so that no Visual C++ redistributable
+          # is needed.
+          - name: windows-x86_64
+            target: x86_64-pc-windows-msvc
+            os: windows-2022
+            rustflags: -C target-feature=+crt-static
+          - name: windows-arm64
+            target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+            rustflags: -C target-feature=+crt-static
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      # The test fixtures are compared byte for byte: no CRLF on Windows.
+      - name: Check out with LF line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Tag matches the version in Cargo.toml
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "v$version" != "$TAG" ]; then
+            echo "tag $TAG does not match Cargo.toml version $version" >&2
+            exit 1
+          fi
+      - name: Test
+        run: cargo test --locked --release --target ${{ matrix.target }}
+      - name: Build
+        run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Linked libraries
+        shell: bash
+        run: |
+          bin=target/${{ matrix.target }}/release/houki
+          case "$RUNNER_OS" in
+            Linux) ldd "$bin" ;;
+            macOS) otool -L "$bin" ;;
+            Windows) bin=$bin.exe ;;
+          esac
+          "$bin" --version
+      - name: Package
+        shell: bash
+        run: |
+          # houki-1.0.0-linux-x86_64: the version without its v.
+          name=houki-${TAG#v}-${{ matrix.name }}
+          mkdir "$name"
+          cp LICENSE THIRD_PARTY.md README.md "$name"/
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/${{ matrix.target }}/release/houki.exe "$name"/
+            7z a -tzip "$name.zip" "$name" >/dev/null
+          else
+            cp target/${{ matrix.target }}/release/houki "$name"/
+            tar czf "$name.tar.gz" "$name"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: houki-${{ matrix.name }}
+          path: |
+            houki-*.tar.gz
+            houki-*.zip
+          if-no-files-found: error
+
+  release:
+    name: Draft GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          sparse-checkout: .github/release-notes.md
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          version=${TAG#v}
+          sed "s/{version}/$version/g" .github/release-notes.md > notes.md
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --title "houki $version" \
+            --notes-file notes.md

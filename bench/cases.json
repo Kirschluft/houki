@@ -1,0 +1,88 @@
+{
+  "_comment": [
+    "Benchmark cases. 'tier' selects which are run: fast (seconds, run with",
+    "every change), standard (a minute or two), large (tens of minutes, run",
+    "before releases and after any change to the scan or the data layout).",
+    "Panels are regenerated from these parameters with a fixed seed, so a",
+    "result is reproducible without committing gigabytes of VCF.",
+    "A case may instead name an environment variable in 'vcf_env' pointing at",
+    "an existing panel on disk; that is how real data is benchmarked without",
+    "committing it. Such a case is skipped, not failed, when the variable is",
+    "unset or the file is missing."
+  ],
+  "defaults": {
+    "maf": 0.05,
+    "cutoff": 0.05,
+    "repeats": 3
+  },
+  "cases": [
+    {
+      "name": "tiny",
+      "tier": "fast",
+      "haplotypes": 40,
+      "length": 2000000,
+      "seed": 7,
+      "max_extend": 200000,
+      "threads": [1],
+      "repeats": 5
+    },
+    {
+      "name": "small",
+      "tier": "standard",
+      "haplotypes": 100,
+      "length": 10000000,
+      "seed": 42,
+      "max_extend": 1000000,
+      "threads": [1, 4, 8, 22],
+      "repeats": 5
+    },
+    {
+      "name": "dense",
+      "tier": "standard",
+      "haplotypes": 100,
+      "length": 100000000,
+      "seed": 42,
+      "max_extend": 1000000,
+      "threads": [1, 8, 22, 44, 88],
+      "repeats": 5
+    },
+    {
+      "name": "mid",
+      "tier": "large",
+      "haplotypes": 2000,
+      "length": 10000000,
+      "seed": 42,
+      "max_extend": 1000000,
+      "threads": [1, 8, 22, 44, 88],
+      "repeats": 3
+    },
+    {
+      "name": "cohort",
+      "tier": "large",
+      "haplotypes": 10000,
+      "length": 5000000,
+      "seed": 42,
+      "max_extend": 1000000,
+      "threads": [1, 8, 22, 44, 88],
+      "repeats": 3
+    },
+    {
+      "name": "wgs",
+      "tier": "real",
+      "vcf_env": "HOUKI_WGS_VCF",
+      "max_extend": 1000000,
+      "threads": [1, 8, 22, 44, 88],
+      "repeats": 3
+    },
+    {
+      "name": "long",
+      "tier": "large",
+      "haplotypes": 100,
+      "length": 772000000,
+      "seed": 42,
+      "max_extend": 1000000,
+      "threads": [1, 8, 22, 44, 88],
+      "repeats": 3
+    }
+  ]
+}

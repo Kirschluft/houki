@@ -1,0 +1,78 @@
+# To fill in after the first release: a Zenodo DOI.
+cff-version: 1.2.0
+message: >-
+  If you use houki, cite it as below, and cite selscan and the papers of the
+  statistics you report (listed under references).
+title: "houki: PBWT-accelerated haplotype-based scans for positive selection"
+type: software
+authors:
+  - alias: Kirschluft
+version: 1.0.0
+date-released: 2026-11-28
+license: GPL-3.0-or-later
+repository-code: "https://github.com/Kirschluft/houki"
+contact:
+  - alias: Kirschluft
+    website: "https://github.com/Kirschluft"
+# doi: TODO (Zenodo, after the first release)
+keywords:
+  - population genetics
+  - selection scans
+  - iHS
+  - nSL
+  - XP-EHH
+  - PBWT
+references:
+  - type: article
+    title: "selscan: an efficient multithreaded program to perform EHH-based scans for positive selection"
+    authors:
+      - family-names: Szpiech
+        given-names: Zachary A.
+      - family-names: Hernandez
+        given-names: Ryan D.
+    journal: Molecular Biology and Evolution
+    volume: 31
+    start: 2824
+    end: 2827
+    year: 2014
+    doi: 10.1093/molbev/msu211
+  - type: article
+    title: "Selection scans and downstream analysis with selscan"
+    authors:
+      - family-names: Rahman
+        given-names: Amatur
+      - family-names: Smith
+        given-names: T. Quinn
+      - family-names: Szpiech
+        given-names: Zachary A.
+    journal: Human Population Genetics and Genomics
+    volume: 6
+    year: 2026
+    doi: 10.47248/hpgg2606020005
+  - type: article
+    title: "Efficient haplotype matching and storage using the positional Burrows-Wheeler transform (PBWT)"
+    authors:
+      - family-names: Durbin
+        given-names: Richard
+    journal: Bioinformatics
+    volume: 30
+    start: 1266
+    end: 1272
+    year: 2014
+    doi: 10.1093/bioinformatics/btu014
+  - type: article
+    title: "A map of recent positive selection in the human genome"
+    authors:
+      - family-names: Voight
+        given-names: Benjamin F.
+      - family-names: Kudaravalli
+        given-names: Sridhar
+      - family-names: Wen
+        given-names: Xiaoquan
+      - family-names: Pritchard
+        given-names: Jonathan K.
+    journal: PLoS Biology
+    volume: 4
+    start: e72
+    year: 2006
+    doi: 10.1371/journal.pbio.0040072

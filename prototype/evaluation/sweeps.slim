@@ -1,0 +1,124 @@
+// Forward simulations (prototype/evaluation/slim.py runs this; see there).
+//
+// Simulated populations only: these scenarios exist to produce test panels
+// whose sweeps are known, so that houki's statistics can be scored against
+// ground truth. Nothing here corresponds to a real organism or experiment.
+//
+// Only the recent history is simulated: from the bottleneck (dom), the split
+// (xp) or T_INTRO generations ago (rec). msprime recapitates the older
+// history and adds the neutral mutations afterwards, so SLiM simulates no
+// neutral mutations. Constants come in with -d:
+//
+//   MODEL    "dom", "xp", "xpmig", "xpold" or "rec"
+//   SEL      SLiM's s of the beneficial allele (homozygote 1 + SEL, h = 0.5),
+//            i.e. twice the heterozygote advantage that the msprime scenarios call s; 0 = neutral
+//   T_INTRO  generations before the present at which the allele arises
+//            (dom, xp: one copy; rec: recurrent mutation starts)
+//   MU_B     rec only: beneficial mutation rate at the site, per genome per
+//            generation
+//   L, SITE, R, OUT, STATE (a scratch file for restarts)
+//   MAPFILE  optional: a recombination map instead of the uniform R (X7)
+//
+// Timelines (ticks; the present is the last):
+//   dom: tick 1 is 2,000 generations ago; N 1,000 for 500 generations
+//        (the bottleneck), then 5,000 until the present.
+//   xp:  tick 1 is 2,001 generations ago, N 10,000; tick 2 splits p1 and p2
+//        (10,000 each) off p0, which then empties. The sweep is in p1.
+//   xpmig: as xp, but the reference p2 is 2,000 and the two exchange
+//        migrants at 1e-4 per generation each way (the allele leaks into
+//        the reference; the reference drifts more).
+//   xpold: as xp, but the split is 4,001 generations ago (room for sweeps
+//        that fixed long before the present).
+// The xp family draws no random numbers the plain xp does not, so adding
+// xpmig and xpold leaves xp's runs as they were.
+//   rec: tick 1 is T_INTRO generations ago, N 10,000.
+// A one-copy allele that is lost restarts from the state saved when it
+// arose, with a new seed; the run prints FREQ <frequency in the target
+// population> at the end.
+
+initialize() {
+    initializeTreeSeq();
+    initializeMutationType("m1", 0.5, "f", 0.0);
+    initializeMutationType("m2", 0.5, "f", SEL);
+    m2.convertToSubstitution = F;
+    m2.mutationStackPolicy = "f";
+    initializeGenomicElementType("g1", m1, 1.0);
+    initializeGenomicElementType("g2", m2, 1.0);
+    if (MODEL == "rec") {
+        initializeGenomicElement(g1, 0, SITE - 1);
+        initializeGenomicElement(g2, SITE, SITE);
+        initializeGenomicElement(g1, SITE + 1, L - 1);
+        initializeMutationRate(c(0.0, MU_B, 0.0), c(SITE - 1, SITE, L - 1));
+    } else {
+        initializeGenomicElement(g1, 0, L - 1);
+        initializeMutationRate(0.0);
+    }
+    // MAPFILE (optional): a recombination map, one "end rate" line per
+    // interval (end: its last base, 0-based; the last end is L - 1). Without
+    // it, the uniform rate R. Neither draws a random number.
+    if (exists("MAPFILE")) {
+        lines = readFile(MAPFILE);
+        ends = sapply(lines, "asInteger(strsplit(applyValue, ' ')[0]);");
+        rates = sapply(lines, "asFloat(strsplit(applyValue, ' ')[1]);");
+        initializeRecombinationRate(rates, ends);
+    } else
+        initializeRecombinationRate(R);
+    defineConstant("XP", MODEL == "xp" | MODEL == "xpmig" | MODEL == "xpold");
+    defineConstant("TOTAL", MODEL == "dom" ? 2000 else (MODEL == "xpold" ? 4001 else (XP ? 2001 else T_INTRO)));
+    defineConstant("INTRO", TOTAL - T_INTRO + 1);  // tick at which the allele arises
+}
+
+1 early() {
+    if (MODEL == "dom") sim.addSubpop("p0", 1000);
+    else sim.addSubpop("p0", 10000);
+    // A simulation ends at the last tick a block names: the end block's.
+    community.rescheduleScriptBlock(s99, start=TOTAL, end=TOTAL);
+}
+
+2 early() {
+    if (XP) {
+        sim.addSubpopSplit("p1", 10000, p0);
+        sim.addSubpopSplit("p2", MODEL == "xpmig" ? 2000 else 10000, p0);
+        p0.setSubpopulationSize(0);
+        if (MODEL == "xpmig") {
+            p1.setMigrationRates(p2, 1e-4);
+            p2.setMigrationRates(p1, 1e-4);
+        }
+    }
+}
+
+501 early() {
+    if (MODEL == "dom") p0.setSubpopulationSize(5000);
+}
+
+function (object<Subpopulation>)target(void) {
+    return XP ? p1 else p0;
+}
+
+// One copy arises (dom, xp); the state is saved for restarts.
+1: late() {
+    if (MODEL != "rec" & SEL > 0 & community.tick == INTRO) {
+        sim.treeSeqOutput(STATE);
+        target().haplosomes[0].addNewDrawnMutation(m2, SITE);
+    }
+}
+
+// Lost: back to the saved state, new seed, a new copy.
+1: late() {
+    if (MODEL != "rec" & SEL > 0 & community.tick > INTRO) {
+        if (sim.countOfMutationsOfType(m2) == 0) {
+            sim.readFromPopulationFile(STATE);
+            setSeed(rdunif(1, 0, asInteger(2^62) - 1));
+            target().haplosomes[0].addNewDrawnMutation(m2, SITE);
+        }
+    }
+}
+
+s99 1000000 late() {
+    pop = target();
+    freq = sum(pop.haplosomes.countOfMutationsOfType(m2)) / (2 * pop.individualCount);
+    catn("FREQ " + freq);
+    catn("ORIGINS " + size(unique(sim.mutationsOfType(m2).id)));
+    sim.treeSeqOutput(OUT);
+    sim.simulationFinished();
+}

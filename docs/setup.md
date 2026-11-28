@@ -1,0 +1,464 @@
+# Setting houki up for your data
+
+Start every new dataset the same way.
+
+1. **Run with the defaults** and read the report houki prints (see "Read
+   the first run's report" below).
+2. **Apply the recommendations** in the table below that fit your data.
+   `--recommended` applies those that hold for any data.
+3. **Try a few values** of the settings that depend on your data, and
+   check what each change does to your candidate list (see "Trying
+   settings on your own data" at the end).
+
+houki is fast, so trying several settings costs little. A whole genome
+typically takes seconds to minutes ([benchmarks.md](benchmarks.md)).
+Several runs with different values tell you more about your data than any
+single default, and a candidate that stays at the top across reasonable
+settings deserves more trust than one that appears under one setting
+only.
+
+The defaults are the conventional values of published scans, so a run
+with them can be compared with earlier work
+([compatibility.md](compatibility.md)). They were set on human data.
+Several of them are lengths in base pairs or counts of sites, and their
+effect depends on marker density, the number of haplotypes and how far
+linkage reaches. [research.md](research.md) has the evidence for each
+recommendation, and the tables named on this page are its tables.
+[usage.md](usage.md) lists every option.
+
+## Recommendations
+
+| Setting | Statistic | Default | Recommended |
+|---|---|---|---|
+| [`--cutoff`](#the-ehh-cutoff---cutoff) | iHS | 0.05 | 0.1 |
+| [`--cutoff`](#the-ehh-cutoff---cutoff) | iHH12 | 0.05 | 0.05 |
+| [`--max-extend-nsl`](#nsls-limit-in-sites---max-extend-nsl) | nSL | 100 | 200 |
+| [`--density-norm`](#ihh12-and-marker-density---density-norm) | iHH12 | off | on |
+| [`--map`](#a-genetic-map---map) | iHS, XP-EHH | none | none |
+| [normalisation](#frequency-bins---bins) | iHS, nSL | per run | whole genome |
+| [`--h12-window`](#h12-windows---h12-window---h12-step) | H12 | 400 sites | see section |
+| [`--max-extend`](#how-far-a-curve-may-run---max-extend) | all | 1 Mb | 1 Mb |
+| [`--gap-scale`](#gaps---gap-scale---max-gap) | all | 20 kb | 20 kb |
+| [`--max-gap`](#gaps---gap-scale---max-gap) | all | 200 kb | 200 kb |
+| [`--cutoff`](#the-ehh-cutoff---cutoff) | unphased, XP | 0.05 | 0.05 |
+| [`--max-extend-nsl`](#nsls-limit-in-sites---max-extend-nsl) | unphased, XP | 100 | 100 |
+| [`--alt` and others](#other-options---alt---keep-low-freq---wagh---trunc-ok) | all | off | off |
+| [`--winsize`](#windows---winsize---crit-val) | all | 100 kb | 100 kb |
+| [`--crit-val`](#windows---winsize---crit-val) | all | 2 | 2 |
+
+Each setting links to its section below, which explains why. In short:
+
+- A cutoff of 0.1 for iHS saves work and keeps about 90% of the top
+  windows. iHH12 does best at 0.025 to 0.05.
+- nSL gains power with a limit of 200 sites, mostly on soft sweeps. On
+  dense data, also try 400.
+- Without `--density-norm`, about half of iHH12's top windows sit in the
+  sparsest tenth of the genome.
+- A fine genetic map miscalibrates iHS (also unphased iHS). XP-EHH gains
+  little from one and loses loci.
+- Small regions leave frequency bins short, so normalise over the whole
+  genome.
+- H12's window is counted in sites, so its length in bp follows marker
+  density. Choose a window a few times your LD decay distance.
+- The other rows change few loci on typical data, lose power, or move the
+  top windows of real genomes without a reliable gain.
+
+`--recommended` applies the first four rows, each to its own statistic.
+iHS then runs at cutoff 0.1 while iHH12 keeps 0.05 in the same run.
+
+```
+houki --ihs --nsl --ihh12 --recommended data.vcf.gz --out scan
+```
+
+An option given on the command line overrides the preset for every
+statistic, so `--recommended --cutoff 0.05` keeps 0.05 for iHS too. The
+report lists what the preset changed.
+
+```
+  recommended   iHS --cutoff 0.1, nSL --max-extend-nsl 200, iHH12 --density-norm
+```
+
+The other rows depend on the data and are left to you.
+
+iHH12 and H12 also score regions of low recombination as sweeps, and
+houki does not correct for this yet (see ["The local recombination
+rate"](#the-local-recombination-rate)). Report the settings you used.
+
+## Read the first run's report
+
+Run the statistics once with the defaults and read what houki reports on
+stderr and in `<PREFIX>.log`. Here is the report for a chicken genome.
+
+```
+houki --ihs --nsl data.vcf.gz --out first
+```
+
+```
+houki 1.0.0
+  statistics    iHS, nSL
+  input         data.vcf.gz
+  output        first.*  (log: first.log)
+  threads       44 (default: the physical cores)
+
+Input
+  rows read             12,820,250
+    duplicate position     664,007  dropped
+    bad genotype                 0  dropped
+    MAF below 0.05         876,439  dropped
+  loci kept             11,279,804  on 33 chromosomes, 98 haplotypes
+  spacing                    41 bp  median between loci
+    gaps over 20 kb            442  each counted as that long (--gap-scale)
+    gaps over 200 kb            12  a locus whose curve crosses one is not written (--max-gap)
+  nSL reach                ~4.1 kb  --max-extend-nsl 100 sites at this spacing
+
+Results
+           scored     written  not written  normalised  extreme  top 1% windows
+  iHS  11,279,804  11,268,552       11,252  11,268,552  505,232             110
+  nSL  11,279,804  11,271,247        8,557  11,271,247  440,275             110
+
+  not written: EHH had not decayed at a chromosome end or the curve crossed a
+    gap over --max-gap, or iHH was 0 (per chromosome in the log)
+  normalised: 100 frequency bins; loci in bins of fewer than 20 left out
+  extreme: |z| ≥ 2 (--crit-val 2)
+  top 1% windows: 100 kb windows, ranked with at least 10 loci
+
+  most extreme window
+    iHS    Z:5,600,001-5,700,000, 185 of 185 loci beyond the cutoffs, peak 3.04 at 5,663,447
+    nSL    Z:5,600,001-5,700,000, 183 of 185 loci beyond the cutoffs, peak 3.12 at 5,663,447
+
+Check
+  · nSL curves stop at 100 sites, ~4.1 kb at this spacing; docs/setup.md
+      recommends 200 (--max-extend-nsl 200, or --recommended)
+
+Time and memory
+  load           0.50 s
+  scan           1.34 s  iHS + nSL in one pass, 599 chunks
+  normalise      1.16 s  bins, normalised files, windows
+  total          3.03 s
+  peak memory  1.17 GiB
+
+Sign: iHS and nSL above 0 mean the derived allele (1) has the longer
+  haplotypes; rehh and Voight et al. (2006) use the opposite sign
+```
+
+Look at four parts of it.
+
+- **Rows dropped** (Input). Rows at duplicate positions and rows with bad
+  genotypes are dropped and counted. If the count is large, look at the
+  VCF before any tuning.
+- **Spacing** (Input). The median distance between loci tells you how far
+  the limits counted in sites reach (the nSL reach row), and how often the
+  limits in base pairs act (the gaps rows). After the MAF filter, human
+  sequence data have about 150 bp between loci and a chicken genome about
+  40 bp (Table 33).
+- **Not written** (Results). A locus is not written when its EHH has not
+  decayed by the end of the chromosome, or when its curve crosses a gap
+  over `--max-gap`. Many such loci on a short scaffold or a small region
+  mean the sequence is too short for the statistic there. They do not
+  mean a setting is wrong. The log has the count per chromosome.
+- **Check.** Anything that needs a look is listed here, warnings (`!`)
+  before hints (`·`). A hint also appears for a default this guide
+  advises changing, when the data show that it matters. One is nSL's site
+  limit, shown with how far it reaches on your data. The other is iHH12
+  without `--density-norm`, when its loci in the sparsest tenth of the
+  windows are extreme at least twice as often as the others. Neither hint
+  appears with `--recommended` or when you set the option yourself. This
+  run has the nSL hint.
+
+## The settings in detail
+
+### The EHH cutoff (`--cutoff`)
+
+**Default 0.05. Recommended: 0.1 for iHS; 0.05 for iHH12, unphased iHS,
+XP-EHH and XP-nSL.**
+
+*What it does.* A curve is integrated until its EHH (for iHH12, its
+EHH12) falls to the cutoff. A higher cutoff ends curves earlier. That
+means less work, and less of the long, noisy tail in each integral. nSL
+has no cutoff, and its curves end at `--max-extend-nsl`.
+
+*When it matters.* For iHS. In simulation, iHS gains power up to a cutoff
+of 0.2–0.4, mostly on soft and old sweeps. At 0.3 it needs only 22–41% of
+the EHH work (Table 16). On real genomes, a cutoff of 0.1 keeps about 90%
+of the top-1% windows of 0.05 and saves 17–24% of the EHH work. A cutoff
+of 0.3 replaces about half of the list (Table 19). Real data cannot show
+which list is closer to the truth.
+
+*What to do.* Keep 0.05 to compare with published scans. 0.1 is a safe
+saving, since it refines the candidate list without replacing it. Treat
+0.2 and above as a different analysis. For iHH12, keep 0.05. Its power is
+highest at 0.05–0.1 and falls on soft sweeps at higher cutoffs
+(Table 16). Run time falls less than the EHH work, because reading the
+file and sorting the haplotypes take the same time at any cutoff.
+
+Keep 0.05 for unphased iHS, XP-EHH and XP-nSL as well. Unphased iHS loses
+power above 0.1 and gains none below it (Table 36). XP-EHH and XP-nSL,
+phased or unphased, lose power above 0.05 on sweeps with migration, by up
+to 0.30 at 0.3. A cutoff of 0.025 gains up to 0.08 there, for 1.1–1.6
+times the EHH work, but at most 0.02 on the design model (Table 38).
+
+### How far a curve may run (`--max-extend`)
+
+**Default 1 Mb. Recommended: the default.**
+
+*What it does.* iHS, XP-EHH and iHH12 curves stop this far from their
+locus, even if EHH is still above the cutoff.
+
+*When it matters.* Rarely. It changes 0.004% of the iHS loci on a chicken
+genome and 0.32% on human chromosome 22. It changes no iHH12 locus on
+either (Table 33). Curves reach the cutoff long before the limit, so
+lowering it saves nothing.
+
+*What to do.* Keep the default. Raise it only if many curves reach it,
+which happens with very long haplotypes, for example after recent strong
+bottlenecks or in inbred lines. To check, run one chromosome with
+`--max-extend 0` (no limit, one thread) and count the loci whose values
+differ.
+
+### nSL's limit in sites (`--max-extend-nsl`)
+
+**Default 100 sites. Recommended: 200 for nSL, on dense data also try
+400; 100 for unphased nSL and XP-nSL.**
+
+*What it does.* nSL and XP-nSL count distance in sites, and a curve stops
+this many sites from its locus.
+
+*When it matters.* Always. It is the one limit that ends nearly every
+curve, over 99% of them on a chicken genome and on human chromosome 22
+(Table 33). The report's nSL reach row says how far 100 sites reach. That
+is about 4 kb at 40 bp between loci and 16 kb at 156 bp. With the
+default, nSL looks only at the nearest few kb on dense data.
+
+*What to do.* Keep 100 to compare with published scans. In simulation, a
+longer limit has more power at human and at chicken density, mostly on
+soft sweeps. 200 sites raise the mean power from 0.40–0.45 to 0.44–0.49,
+for 1.4–1.7 times the EHH work, and 400 sites reach 0.50–0.52 at chicken
+density (Table 34). Sweeps that ended long ago are detected only with
+short limits. On real genomes, 200 sites keep 92 of 110 top-1% windows of
+100 sites on the chicken genome and 8 of 10 on human chromosome 22. 400
+sites keep 78 and 8 (Section 3.18).
+
+For unphased nSL, keep 100. A longer limit gains power only at 1,000
+haplotypes and loses on an ongoing sweep at 100. At 200 sites, it keeps 6
+of 10 top windows on human chromosome 22 (Table 37). For XP-nSL, keep 100
+as well. Longer limits lose power on sweeps with migration, and for
+unphased XP-nSL they change nothing (Table 38).
+
+### Gaps (`--gap-scale`, `--max-gap`)
+
+**Defaults 20 kb and 200 kb. Recommended: the defaults.**
+
+*What they do.* A step over a gap longer than `--gap-scale` counts as
+`--gap-scale` long, so a stretch without markers does not add a large
+area to the integral. For every statistic but H12, a locus whose curve
+crosses a gap longer than `--max-gap` before it ends is not written.
+
+*When they matter.* Where markers are sparse or the assembly has gaps.
+The report's gaps rows count the gaps over each limit. `--gap-scale`
+changes 1.5% of the iHS loci of a chicken genome and 2.2% of human
+chromosome 22. On the chicken Z chromosome, whose loci are half as dense,
+it changes 14% (Table 33). `--max-gap` drops 0.06% of the iHS loci of a
+chicken genome and 0.03–0.04% of its iHH12 loci. For unphased iHS,
+`--gap-scale` changes 0.7% of the loci and `--max-extend` none
+(Table 41).
+
+*What to do.* Keep the defaults, since no evaluation here supports other
+values. If the report shows thousands of gaps over `--gap-scale` per
+chromosome, the data are sparse for an EHH statistic, as with array data
+or low-coverage regions. Expect scores there to depend on the limit, and
+check whether your top windows sit next to gaps. `0` turns either option
+off.
+
+### iHH12 and marker density (`--density-norm`)
+
+**Default off. Recommended: on, for a genome scan with iHH12.**
+
+*What it does.* iHH12 is standardised over all loci at once. With
+`--density-norm`, houki standardises iHH12 × √(local marker density)
+instead. The density is counted within `--density-window` (default
+500 kb) on each side.
+
+*When it matters.* When marker density varies along the genome. iHH12 is
+larger where markers are sparse, so a single genome-wide mean and standard
+deviation mark sparse regions as extreme. On a chicken genome, 45% of the
+top-1% windows lie in the sparsest tenth of the genome, and 10% with the
+correction (Table 26). In simulation, the correction keeps the
+false-positive rate at 0.2–2.4% at every density (Table 25).
+
+*What to do.* Turn it on and compare both `.norm` files. Keep the window
+at 500 kb or more. A narrow window measures the density at the sweep
+itself and removes part of its signal.
+
+### The local recombination rate
+
+**No setting corrects for it. Recommended: prefer iHS and nSL; check
+iHH12 and H12 peaks against a recombination map.**
+
+*What happens.* Haplotypes are long where recombination is rare, so
+iHH12 and H12 score regions of low recombination as sweeps. For iHH12,
+neutral regions in the lowest tenth of the human pedigree map exceed a
+genome-wide 1% threshold in 10–12% of cases, and regions with a 300 kb
+cold stretch in 92–100% (Table 27). `--density-norm` does not change
+this. iHS compares the two alleles at the same place, so the rate cancels
+out and iHS is calibrated at every local rate (Table 28).
+
+*What to do.* If you have a recombination map, look up the local rate at
+each iHH12 and H12 peak, and treat peaks in cold regions with caution.
+Using a genetic map in the calculation does not fix this (see the next
+section).
+
+### A genetic map (`--map`)
+
+**Default none. Recommended: none for iHS, unphased iHS and XP-EHH; for
+iHH12 only with care.**
+
+*What it does.* With a map, iHS, XP-EHH and iHH12 integrate EHH over
+genetic distance, in the map's units, instead of base pairs.
+`--max-extend`, `--gap-scale` and `--max-gap` stay in base pairs.
+
+*When it matters, and what goes wrong.* A map looks like the natural
+correction for a varying recombination rate, but it is not a safe one
+(Table 29).
+
+- **A fine map and iHS.** With the exact map at 10 kb steps, 5–10% of
+  neutral regions in the lowest tenth of the rate, and half of those with
+  a cold stretch, exceed the genome's iHS threshold, compared with
+  0.4–2.1% without a map. Steps of zero rate make the two alleles'
+  integrals more variable. Without a map, iHS needs no correction.
+  Unphased iHS behaves the same way (Table 42).
+- **A fine map and XP-EHH.** Both populations share the map, so it
+  changes XP-EHH little: false positives move by at most 0.005 and power
+  rises by 0.03–0.05 where the rate is low or average (Tables 42 and 43).
+  On human chromosome 22 with the pedigree map, 17–28% of the loci drop
+  out, because the map's steps of zero rate make an integral zero. 5 of
+  the 10 top windows stay. Without a map, XP-EHH slightly favours
+  low-recombination regions (2–4% of them above a 1% threshold), and a map
+  does not change that.
+- **A fine map and iHH12.** It removes the false positives in low-rate
+  regions and creates new ones in high-rate regions (8–9% in the highest
+  tenth), where few markers per unit of genetic distance lengthen the
+  haplotypes.
+- **A coarse map.** At 1 Mb steps iHS is unchanged, and iHH12 improves
+  only where the low-rate stretch is longer than the map's step.
+- **A map estimated from linkage disequilibrium.** Such a map is itself
+  lowered at sweeps, because a sweep increases linkage disequilibrium.
+  Using it divides part of the signal away. A pedigree or cross-based map
+  does not have this problem, but it is usually coarser.
+
+*What to do.* For iHS, unphased iHS, nSL and XP-EHH, use no map. For
+iHH12, use one only if you compare both runs and understand where they
+differ. A map smoothed to about 1 Mb does the least harm. Use a map to
+reproduce a scan that used one. [usage.md](usage.md#genetic-map)
+describes the format, and the run reports how many loci were placed
+between map positions or beyond its ends.
+
+### Frequency bins (`--bins`)
+
+**Default 100 bins. Recommended: normalise over the whole genome.**
+
+iHS and nSL are standardised within bins of the derived-allele frequency,
+and bins with fewer than 20 loci are left out. With 98 or 240 haplotypes
+and a whole genome or a large chromosome, no bin is that small. On the two
+smallest chicken chromosomes (1.8 and 0.7 Mb), 4 and 11 of 89 bins are
+(Table 33). On a single small region, bins do run short. 3–5% of the loci
+of a simulated 4 Mb region at human marker density fall in such bins.
+
+*What to do.* Normalise the whole genome together, in one run or by
+joining separate runs with `houki norm`. Use fewer bins (`--bins 20`) only
+when the whole dataset is small. The log lists the loci in each bin.
+
+### H12 windows (`--h12-window`, `--h12-step`)
+
+**Defaults 400 and 50 sites. Recommended: a window a few times your LD
+decay distance; state it.**
+
+H12's windows are counted in sites, so their length in base pairs follows
+the marker density. 400 sites are about 16 kb at 40 bp between loci and
+60 kb at 150 bp. Garud et al. (2015) chose the window so that linkage
+disequilibrium decays within it under neutrality. With markers thinned to
+a quarter and the window scaled down by the same factor, so that it spans
+the same length, H12 has slightly more power than at full density. With
+the window left at 400 sites, it loses power (Table 20). H12 has no
+normalisation, and like iHH12 it is raised by a low recombination rate
+(Table 27).
+
+In simulation, windows of 100–200 sites have more power than 400 on hard
+sweeps, but lose up to 0.67 on soft sweeps from 5%. Windows of 800 sites
+and more lose power everywhere (Table 40).
+
+*What to do.* Choose a window that spans a few times the distance at
+which your data's linkage disequilibrium has decayed, and state it.
+
+### Windows (`--winsize`, `--crit-val`)
+
+**Defaults 100 kb and 2. Recommended: the defaults.**
+
+The window summary ranks windows by their share of extreme loci, those
+with |score| ≥ `--crit-val`. Neither option changes a score, only how the
+scores are summarised.
+
+| window | iHS | nSL | iHH12 | unphased iHS |
+|---|---|---|---|---|
+| 50 kb | 0.44 | 0.48 | 0.37 | 0.31 |
+| 100 kb | 0.52 | 0.56 | 0.79 | 0.39 |
+| 250 kb | 0.58 | 0.61 | 0.77 | 0.46 |
+| 500 kb | 0.59 | 0.62 | 0.74 | 0.49 |
+
+*Power of the window holding a simulated sweep, top 1% of windows,
+critical value 2 (Table 44).*
+
+- Windows of 250–500 kb catch more of a sweep whose signal spans several
+  100 kb windows, but lose on young sweeps with a narrow footprint. On the
+  chicken genome, they overlap only 50–69% of the 100 kb top windows, and
+  they place a candidate less precisely (Table 45).
+- 50 kb windows lose power for every statistic.
+- A critical value of 2.5 changes the power of iHS, nSL and iHH12 by at
+  most 0.02 and lowers that of the unphased statistics by 0.06–0.07.
+
+*What to do.* Keep the defaults to compare with other scans. If your
+sweeps are expected to be old or strong, also look at 250 kb windows and
+report both.
+
+### Other options (`--alt`, `--keep-low-freq`, `--wagh`, `--trunc-ok`)
+
+**Default off. Recommended: off.**
+
+- `--alt` lowers the power of iHS and unphased iHS, most at 100
+  haplotypes. It changes the power of nSL, iHH12 and the two-population
+  statistics by at most 0.03 on average. For unphased nSL it raises power
+  in simulation, but on human chromosome 22 none of the 10 top windows
+  stays in the top 1% (Table 39).
+- `--keep-low-freq` raises iHH12's power in simulation by 0.02–0.06, for
+  3.3 times the EHH work. On human chromosome 22, one of 5 top windows
+  stays, for 12 times the work (Table 39). For the other statistics, it
+  changes the mean power by −0.03 to +0.01.
+- `--wagh` changes the power of XP-EHH and XP-nSL by at most 0.03
+  (Table 38).
+- `--trunc-ok` adds the loci near chromosome ends, under 0.2% of all
+  (Table 41).
+
+## Trying settings on your own data
+
+Real data have no known answer, so no setting can be shown to be better
+on them. What you can measure is whether a change refines your candidate
+list or replaces it. Runs are cheap, so compare a few values of each
+setting that matters for your data.
+
+```
+houki --ihs data.vcf.gz --out base
+houki --ihs data.vcf.gz --cutoff 0.1 --out changed
+```
+
+Each run writes `<PREFIX>.ihs.out.100bins.norm.100kb.windows`. Its
+`perc` column ranks the windows, with 1 for the top 1% and 5 for the top
+5%. Join the two files on `chr` and `start`. Then count how many of the
+base run's windows with `perc` = 1 also have `perc` = 1, or 1 or 5, in the
+changed run. In the evaluations here, a change that kept about 90% of the
+top 1%, with nearly all of the rest still in the top 5%, was a refinement.
+Examples are cutoff 0.1 and an nSL limit of 200. A change that kept half
+was a different analysis, as with cutoff 0.3. Either way, report the
+setting you used.
+
+`prototype/evaluate.py analyse cutoffs-real` and `analyse nsl-real` do
+this comparison for the datasets of [research.md](research.md), and can be
+adapted.
