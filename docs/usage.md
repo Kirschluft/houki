@@ -424,7 +424,10 @@ Hochberg's (1995) false discovery rate procedure, as R's `p.adjust`.
 Both are capped at p = 1, that is `logp_adj` ≥ 0. `crit` and the windows
 do not depend on these columns. iHH12's scores are skewed and only their
 top tail is extreme, so its normal p-values are approximate; the report
-says so when they are asked for.
+says so when they are asked for. For every statistic the standard normal
+is an assumption. Normalised scores often have heavier tails than it, so
+extreme loci then get p-values that are too small, and `logp_adj` keeps
+more loci than its nominal rate suggests.
 
 **Equal-count bins.** iHS and nSL are binned by frequency into bins of
 equal width by default. `--bin-mode count` places the `--bins` edges at
