@@ -53,10 +53,11 @@ FPRS = (0.01, 0.05)
 PEAK_WINDOW = 100_000
 PEAK_EXCLUDE = 500_000
 PEAK_FPR = 0.01
-PER_SITE = ("ihs", "nsl", "uihs", "unsl", "ihh12", "ihh12f", "xpehh", "xpnsl", "uxpehh", "uxpnsl")
+PER_SITE = ("ihs", "nsl", "uihs", "unsl", "ihh12", "ihh12f", "xpehh", "xpnsl", "uxpehh", "uxpnsl", "rsb", "ursb")
 # Scored on z, not |z|: iHH12's top tail (as selscan's crit), and XP's top
-# tail (the xp sweeps are in population A, --pop: longer haplotypes there).
-ONE_SIDED = ("ihh12", "ihh12f", "xpehh", "xpnsl", "uxpehh", "uxpnsl")
+# tail (the xp sweeps are in population A, --pop: longer haplotypes there),
+# and Rsb's, which has XP's sign.
+ONE_SIDED = ("ihh12", "ihh12f", "xpehh", "xpnsl", "uxpehh", "uxpnsl", "rsb", "ursb")
 FREQ_BINNED = ("ihs", "nsl", "uihs", "unsl", "ihh12f")
 # Scored statistics and the stored arrays each reads. ihh12f is iHH12
 # normalised in frequency bins instead of one bin (does iHH12's power

@@ -4,6 +4,33 @@ All notable changes to houki are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-04
+
+### Statistics
+
+- Rsb (Tang et al. 2007) of `--pop` against `--ref-pop` (`--rsb`), by
+  rehh 3.2.3's rules, normalised genome-wide. `houki norm --rsb`
+  normalises split runs. With rehh's settings it writes rehh's loci and
+  values, which a test checks against a rehh reference. With `--xpehh` or
+  `--xpnsl` it shares their pass over the data.
+- Unphased Rsb (`--rsb --unphased`): individuals grouped by genotype, as
+  unphased XP-EHH groups them. It shares a pass with unphased XP-EHH and
+  XP-nSL.
+
+### Normalisation
+
+- `--norm-center median` and `--norm-scale mad` standardise each bin by
+  its median and MAD instead of its mean and SD, for every statistic.
+- `--p-value` adds `logp`, the −log10 normal p-value of the normalised
+  score (two-sided, right or left), and `--p-adjust` adds `logp_adj`,
+  adjusted by Bonferroni or Benjamini–Hochberg.
+- `--bin-mode count` makes iHS and nSL frequency bins that hold about
+  as many loci each, instead of bins of equal width.
+- `--norm-by chrom` normalises each chromosome alone, and
+  `--norm-groups FILE` normalises groups of chromosomes, such as macro-
+  and microchromosomes, each alone. The report suggests them when the
+  chromosomes' normalised scores spread unevenly.
+
 ## [1.0.0] - 2026-11-28
 
 The first release.

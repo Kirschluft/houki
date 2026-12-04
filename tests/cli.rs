@@ -213,6 +213,11 @@ fn population_options_are_checked_by_the_parser() {
         (&["--ihs", "--wagh"], "--xpehh"),
         (&[&xp[..], &["--wagh", "--alt"]].concat(), "--alt"),
         (&[&xp[..], &["--wagh", "--unphased"]].concat(), "--unphased"),
+        (&["--rsb", "--pop", "a.txt"], "--ref-pop <FILE>"),
+        (
+            &["--rsb", "--pop", "a.txt", "--ref-pop", "b.txt", "--alt"],
+            "--alt",
+        ),
     ] {
         let (code, err) = run(&d, &[&[vcf][..], args].concat());
         assert_eq!(code, Some(2), "{args:?}: {err}");
@@ -882,6 +887,130 @@ fn ancestral_flips_exactly_the_sites_whose_aa_is_alt() {
 }
 
 #[test]
+fn centre_scale_and_p_values_in_a_scan_and_in_houki_norm() {
+    // Median, MAD, logp and logp_adj for every statistic: the columns after
+    // crit, the same rows from a scan and from houki norm on its output
+    // (which reads scores rounded to six decimals), and the default
+    // untouched by --p-adjust's requirement.
+    let d = dir("norm_method");
+    let opts = [
+        "--norm-center",
+        "median",
+        "--norm-scale",
+        "mad",
+        "--p-value",
+        "two-sided",
+        "--p-adjust",
+        "bh",
+    ];
+    houki(
+        &d,
+        &[&["--ihs", "--bins", "20", "--out", "s"][..], &opts].concat(),
+    );
+    std::fs::copy(d.join("s.ihs.out"), d.join("c.ihs.out")).unwrap();
+    let args = [
+        &["norm", "--ihs", "--bins", "20"][..],
+        &opts,
+        &["--files", "c.ihs.out"],
+    ];
+    let (code, err) = run(&d, &args.concat());
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.contains("by median and MAD, two-sided p-values"),
+        "{err}"
+    );
+    let scan = std::fs::read_to_string(d.join("s.ihs.out.20bins.norm")).unwrap();
+    let again = std::fs::read_to_string(d.join("c.ihs.out.20bins.norm")).unwrap();
+    let head = "chr\tid\tpos\tfreq\tihh1\tihh0\tihs\tnorm_ihs\tcrit\tlogp\tlogp_adj\n";
+    assert!(scan.starts_with(head) && again.starts_with(head));
+    assert_eq!(scan.lines().count(), again.lines().count());
+    assert!(scan.lines().count() > 1000);
+    for (a, b) in scan.lines().zip(again.lines()).skip(1) {
+        let (fa, fb): (Vec<&str>, Vec<&str>) = (a.split('\t').collect(), b.split('\t').collect());
+        assert_eq!(fa[..7], fb[..7], "{a} vs {b}");
+        for c in 7..11 {
+            let (x, y): (f64, f64) = (fa[c].parse().unwrap(), fb[c].parse().unwrap());
+            // The rounding of the score moves z by up to about 1e-5 |z|,
+            // and logp by a few times that far out.
+            assert!(
+                (x - y).abs() < 1e-4 * (1.0 + x.abs()),
+                "column {c}: {a} vs {b}"
+            );
+        }
+        // BH never lowers a p-value.
+        let (lp, adj): (f64, f64) = (fa[9].parse().unwrap(), fa[10].parse().unwrap());
+        assert!(adj <= lp + 1e-6 && adj >= 0.0, "{a}");
+    }
+    // Bonferroni, one tail, on a two-population statistic.
+    let pops: String = (0..10).map(|i| format!("tsk_{i}\n")).collect();
+    let refs: String = (10..20).map(|i| format!("tsk_{i}\n")).collect();
+    std::fs::write(d.join("a.txt"), pops).unwrap();
+    std::fs::write(d.join("b.txt"), refs).unwrap();
+    let xp = [
+        "--xpehh",
+        "--pop",
+        "a.txt",
+        "--ref-pop",
+        "b.txt",
+        "--out",
+        "x",
+    ];
+    let more = ["--p-value", "right", "--p-adjust", "bonferroni"];
+    houki(&d, &[&xp[..], &more].concat());
+    let norm = std::fs::read_to_string(d.join("x.xpehh.out.norm")).unwrap();
+    let m = (norm.lines().count() - 1) as f64;
+    for l in norm.lines().skip(1) {
+        let f: Vec<f64> = l.split('\t').skip(9).map(|x| x.parse().unwrap()).collect();
+        assert_eq!(f[1] as i8 as f64, f[1]);
+        assert!((f[3] - (f[2] - m.log10()).max(0.0)).abs() < 2e-6, "{l}");
+    }
+    // --p-adjust needs --p-value; a bad name is refused.
+    for args in [
+        &["--ihs", "--p-adjust", "bh"][..],
+        &["--ihs", "--norm-center", "mode"],
+    ] {
+        let (code, err) = run(&d, &[&[fixture().to_str().unwrap()][..], args].concat());
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+    }
+}
+
+#[test]
+fn ihh12_p_values_come_with_a_hint() {
+    // Normal p-values of a skewed one-sided score: a hint on stderr and in
+    // the log, from a scan and from houki norm, and none without --p-value.
+    let d = dir("ihh12_p");
+    let hint = "iHH12: its scores are skewed and only the top tail is extreme, so normal \
+                p-values are approximate";
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    let (code, err) = run(&d, &[vcf, "--ihh12", "--p-value", "right", "--out", "p"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(squash(&err).contains(hint), "{err}");
+    let log = std::fs::read_to_string(d.join("p.log")).unwrap();
+    assert!(squash(&log).contains(hint), "{log}");
+    let (code, err) = run(&d, &[vcf, "--ihh12", "--out", "q"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("normal p-values"), "{err}");
+    let (code, err) = run(
+        &d,
+        &[
+            "norm",
+            "--ihh12",
+            "--p-value",
+            "right",
+            "--files",
+            "q.ihh12.out",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(squash(&err).contains(hint), "{err}");
+    // No hint for a two-sided statistic.
+    let (code, err) = run(&d, &[vcf, "--ihs", "--p-value", "two-sided", "--out", "i"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("normal p-values"), "{err}");
+}
+
+#[test]
 fn houki_norm_names_a_file_it_cannot_read() {
     let d = dir("norm_missing");
     let (code, err) = run(&d, &["norm", "--ihs", "--files", "nowhere.ihs.out"]);
@@ -945,6 +1074,253 @@ fn the_sign_convention_is_stated() {
     let log = std::fs::read_to_string(d.join("houki.log")).unwrap();
     let words = log.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(words.contains("rehh and Voight et al. (2006) use the opposite sign"));
+}
+
+#[test]
+fn spread_of_scales_comes_with_a_hint() {
+    // One genome-wide scale that fits one chromosome badly: a hint naming
+    // --norm-by chrom and --norm-groups, on stderr and in the log; none once
+    // chromosomes are normalised apart, and none with fewer than three
+    // chromosomes of 1,000 loci.
+    let d = dir("spread");
+    let write = |name: &str, scales: &[(&str, f64)]| {
+        let mut text = String::from("chr\tid\tpos\tp1\tp2\tines1\tines2\trsb\n");
+        for (c, scale) in scales {
+            for i in 0..1200 {
+                // A spread of values with mean about 0 and SD about 1.
+                let x = ((i * 7919 % 1200) as f64 / 1199.0 - 0.5) * 3.46 * scale;
+                text += &format!("{c}\t{i}\t{}\t0.5\t0.5\t1\t1\t{x:.6}\n", 1000 + i * 10);
+            }
+        }
+        std::fs::write(d.join(name), text).unwrap();
+    };
+    write("uneven.rsb.out", &[("1", 1.0), ("2", 1.0), ("3", 2.0)]);
+    write("even.rsb.out", &[("1", 1.0), ("2", 1.0), ("3", 1.0)]);
+    write("two.rsb.out", &[("1", 1.0), ("3", 2.0)]);
+    let hint = "the SD of normalised scores differs between chromosomes";
+    let norm = |args: &[&str]| {
+        let (code, err) = run(&d, &[&["norm", "--rsb", "--files"][..], args].concat());
+        assert_eq!(code, Some(0), "{args:?}: {err}");
+        squash(&err)
+    };
+    let err = norm(&["uneven.rsb.out"]);
+    assert!(
+        err.contains(hint) && err.contains("--norm-by chrom or --norm-groups"),
+        "{err}"
+    );
+    assert!(err.contains("over 3 chromosomes"), "{err}");
+    let log = std::fs::read_to_string(d.join("uneven.rsb.out.norm.log")).unwrap();
+    assert!(squash(&log).contains(hint), "{log}");
+    for args in [
+        &["uneven.rsb.out", "--norm-by", "chrom"][..],
+        &["even.rsb.out"],
+        &["two.rsb.out"],
+    ] {
+        assert!(!norm(args).contains(hint), "{args:?}");
+    }
+}
+
+#[test]
+fn norm_by_chromosome_and_by_groups() {
+    // --norm-by chrom: each chromosome normalised as a run on it alone, bit
+    // for bit, in a scan and in houki norm; --p-adjust still counts every
+    // locus. One group for all = the default; an unlisted chromosome is its
+    // own group, with a warning; a bad groups file is refused by name.
+    let d = dir("normby");
+    let vcf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/twochrom.vcf");
+    let vcf = vcf.to_str().unwrap();
+    let common = ["--ihs", vcf, "--max-extend", "200000", "--bins", "5"];
+    let ok = |args: &[&str]| {
+        let (code, err) = run(&d, args);
+        assert_eq!(code, Some(0), "{args:?}: {err}");
+        err
+    };
+    let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    let body = |f: &str| read(f).split_once('\n').unwrap().1.to_string();
+    let p = ["--p-value", "two-sided", "--p-adjust", "bonferroni"];
+    for (chrom, out) in [("chrA", "a"), ("chrB", "b")] {
+        ok(&[&common[..], &["--chrom", chrom, "--out", out]].concat());
+    }
+    let err = ok(&[&common[..], &["--norm-by", "chrom", "--out", "c"], &p].concat());
+    assert!(
+        squash(&err).contains("5 frequency bins per chromosome (2 groups)"),
+        "{err}"
+    );
+    let log = read("c.log");
+    assert!(
+        log.contains("chr\tbin\tnum") && log.contains("\nchrB\t0.2\t"),
+        "{log}"
+    );
+    let alone = body("a.ihs.out.5bins.norm") + &body("b.ihs.out.5bins.norm");
+    let by_chrom = body("c.ihs.out.5bins.norm");
+    assert!(alone.lines().count() > 200);
+    assert_eq!(alone.lines().count(), by_chrom.lines().count());
+    let m = (by_chrom.lines().count() as f64).log10();
+    for (a, c) in alone.lines().zip(by_chrom.lines()) {
+        let c: Vec<&str> = c.split('\t').collect();
+        assert_eq!(a, c[..9].join("\t"));
+        let (lp, adj): (f64, f64) = (c[9].parse().unwrap(), c[10].parse().unwrap());
+        assert!((adj - (lp - m).max(0.0)).abs() < 2e-6, "{c:?}");
+    }
+    // houki norm per chromosome on the unnormalised output: the same rows
+    // and crit, the scores to the six decimals the file holds.
+    ok(&[&common[..], &["--no-norm", "--out", "w"]].concat());
+    let err = ok(&[
+        "norm",
+        "--ihs",
+        "--bins",
+        "5",
+        "--norm-by",
+        "chrom",
+        "--files",
+        "w.ihs.out",
+    ]);
+    assert!(squash(&err).contains("per chromosome (2 groups)"), "{err}");
+    let again = body("w.ihs.out.5bins.norm");
+    assert_eq!(again.lines().count(), by_chrom.lines().count());
+    for (a, c) in again.lines().zip(by_chrom.lines()) {
+        let (a, c): (Vec<&str>, Vec<&str>) = (a.split('\t').collect(), c.split('\t').collect());
+        assert_eq!((&a[..7], a[8]), (&c[..7], c[8]));
+        let (x, y): (f64, f64) = (a[7].parse().unwrap(), c[7].parse().unwrap());
+        assert!((x - y).abs() <= 1e-5, "{a:?} vs {c:?}");
+    }
+    // One group holding both chromosomes: the default, bit for bit.
+    std::fs::write(
+        d.join("one.txt"),
+        "# chromosome group\nchrA all\nchrB\tall\n",
+    )
+    .unwrap();
+    ok(&[&common[..], &["--out", "g"]].concat());
+    let err = ok(&[&common[..], &["--norm-groups", "one.txt", "--out", "h"]].concat());
+    assert!(
+        squash(&err).contains("in the groups of one.txt (1 group)"),
+        "{err}"
+    );
+    assert_eq!(body("g.ihs.out.5bins.norm"), body("h.ihs.out.5bins.norm"));
+    // chrB unlisted: a group of its own, so the same as per chromosome.
+    std::fs::write(d.join("a_only.txt"), "chrA macro\n").unwrap();
+    let err = ok(&[&common[..], &["--norm-groups", "a_only.txt", "--out", "u"]].concat());
+    assert!(
+        squash(&err).contains("! iHS: 1 chromosome is not in a_only.txt, normalised together as group (unlisted) (first: chrB)"),
+        "{err}"
+    );
+    assert_eq!(
+        body("u.ihs.out.5bins.norm"),
+        alone
+            .lines()
+            .map(|l| l.to_string() + "\n")
+            .collect::<String>()
+    );
+    // Bad groups files, named; --norm-groups with --norm-by is refused.
+    std::fs::write(d.join("three.txt"), "chrA a\nchrB b c\n").unwrap();
+    std::fs::write(d.join("twice.txt"), "chrA a\nchrA b\n").unwrap();
+    std::fs::write(d.join("empty.txt"), "# nothing\n").unwrap();
+    for (file, want) in [
+        ("three.txt", "three.txt, line 2: 3 columns"),
+        (
+            "twice.txt",
+            "twice.txt, line 2: chrA is in group a and in b",
+        ),
+        ("empty.txt", "empty.txt: no chromosome listed"),
+        ("nowhere.txt", "nowhere.txt: "),
+    ] {
+        let (code, err) = run(&d, &[&common[..], &["--norm-groups", file]].concat());
+        assert_eq!(code, Some(2), "{file}: {err}");
+        assert!(err.contains(want), "{file}: {err}");
+        let (code, err) = run(
+            &d,
+            &[
+                "norm",
+                "--ihs",
+                "--norm-groups",
+                file,
+                "--files",
+                "w.ihs.out",
+            ],
+        );
+        assert_eq!(code, Some(2), "{file}: {err}");
+        assert!(err.contains(want), "{file}: {err}");
+    }
+    let (code, err) = run(
+        &d,
+        &[
+            &common[..],
+            &["--norm-groups", "one.txt", "--norm-by", "chrom"],
+        ]
+        .concat(),
+    );
+    assert_eq!(code, Some(2), "{err}");
+}
+
+#[test]
+fn equal_count_bins_in_a_scan_and_in_houki_norm() {
+    // --bin-mode count: the file keeps its name; the bins hold about as
+    // many loci each; houki norm on the output gives the same rows and
+    // crit, also per chromosome. --bin-width cannot be combined with it.
+    let d = dir("bincount");
+    let vcf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/twochrom.vcf");
+    let vcf = vcf.to_str().unwrap();
+    let common = ["--ihs", vcf, "--max-extend", "200000", "--bins", "5"];
+    let ok = |args: &[&str]| {
+        let (code, err) = run(&d, args);
+        assert_eq!(code, Some(0), "{args:?}: {err}");
+        err
+    };
+    let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    // The loci per bin, from the log's bins table.
+    let counts = |log: &str, col: usize| -> Vec<usize> {
+        let table = read(log)
+            .split("normalisation bins:\n")
+            .nth(1)
+            .unwrap()
+            .to_string();
+        table
+            .lines()
+            .skip(1)
+            .take_while(|l| !l.is_empty())
+            .map(|l| l.split('\t').nth(col).unwrap().parse().unwrap())
+            .collect()
+    };
+    let spread = |n: &[usize]| n.iter().max().unwrap() - n.iter().min().unwrap();
+    ok(&[&common[..], &["--out", "w"]].concat());
+    let width = counts("w.log", 1);
+    for (out, by) in [("q", "genome"), ("c", "chrom")] {
+        let opts = ["--bin-mode", "count", "--norm-by", by];
+        let err = ok(&[&common[..], &opts, &["--out", out]].concat());
+        assert!(
+            squash(&err).contains("5 equal-count frequency bins"),
+            "{err}"
+        );
+        if by == "genome" {
+            // More even than equal width, though freqs are a few values.
+            let n = counts("q.log", 1);
+            assert_eq!(n.iter().sum::<usize>(), width.iter().sum::<usize>());
+            assert!(spread(&n) * 4 < spread(&width), "{n:?} vs {width:?}");
+        }
+        ok(&[&common[..], &["--no-norm", "--out", &format!("{out}w")]].concat());
+        let file = format!("{out}w.ihs.out");
+        ok(&[
+            &["norm", "--ihs", "--bins", "5"][..],
+            &opts,
+            &["--files", &file],
+        ]
+        .concat());
+        let scan = read(&format!("{out}.ihs.out.5bins.norm"));
+        let again = read(&format!("{file}.5bins.norm"));
+        assert_eq!(scan.lines().count(), again.lines().count());
+        assert!(scan.lines().count() > 300);
+        for (a, b) in scan.lines().zip(again.lines()).skip(1) {
+            let (a, b): (Vec<&str>, Vec<&str>) = (a.split('\t').collect(), b.split('\t').collect());
+            assert_eq!((&a[..7], a[8]), (&b[..7], b[8]));
+            let (x, y): (f64, f64) = (a[7].parse().unwrap(), b[7].parse().unwrap());
+            assert!((x - y).abs() <= 1e-5, "{a:?} vs {b:?}");
+        }
+    }
+    let (code, err) = run(
+        &d,
+        &[&common[..], &["--bin-mode", "count", "--bin-width", "0.1"]].concat(),
+    );
+    assert_eq!(code, Some(2), "{err}");
 }
 
 #[test]
@@ -1329,6 +1705,153 @@ fn xpehh_and_xpnsl_in_one_run_match_separate_runs() {
     );
     let (code, err) = run(&d, &["norm", "--xpnsl", "--files", "n.xpnsl.out"]);
     assert_eq!(code, Some(0), "{err}");
+}
+
+#[test]
+fn rsb_runs_beside_xp_as_alone_on_the_xp_sites() {
+    // Rsb reads the sites of XP-EHH and XP-nSL (one read) and joins their
+    // pass, with either or both, unless --separate-passes: the same rows
+    // in every case as alone, at any thread count. rsb is ln(ines1 / ines2) and
+    // each INES the sum of its sides. Normalised as XP-EHH: one genome-wide
+    // bin, crit in both tails, XP windows, and houki norm --rsb the same.
+    let d = dir("rsb");
+    let a: String = (0..10).map(|i| format!("tsk_{i}\n")).collect();
+    let b: String = (10..20).map(|i| format!("tsk_{i}\n")).collect();
+    std::fs::write(d.join("a.txt"), a).unwrap();
+    std::fs::write(d.join("b.txt"), b).unwrap();
+    let pops = ["--pop", "a.txt", "--ref-pop", "b.txt"];
+    // Phased (outputs r, xp, ...) and unphased (ur, uxp, ...).
+    for (u, phase) in [("", &[][..]), ("u", &["--unphased"][..])] {
+        let (r, xp) = (format!("{u}r"), format!("{u}xp"));
+        houki(
+            &d,
+            &[&["--xpehh", "--xpnsl", "--out", &xp][..], &pops, phase].concat(),
+        );
+        for threads in ["1", "4"] {
+            let t = ["--threads", threads];
+            houki(
+                &d,
+                &[&["--rsb", "--out", &r][..], &pops, &t, phase].concat(),
+            );
+            let read = |f: &str| std::fs::read(d.join(f)).unwrap();
+            for (out, with, pass) in [
+                (
+                    "all",
+                    &["--xpehh", "--xpnsl"][..],
+                    "XP-EHH + XP-nSL + Rsb in one pass",
+                ),
+                ("e", &["--xpehh"][..], "XP-EHH + Rsb in one pass"),
+                ("n", &["--xpnsl"][..], "XP-nSL + Rsb in one pass"),
+                (
+                    "apart",
+                    &["--xpehh", "--xpnsl", "--separate-passes"][..],
+                    "",
+                ),
+            ] {
+                let vcf = fixture();
+                let vcf = [vcf.to_str().unwrap()];
+                let out = &format!("{u}{out}");
+                let args = [&vcf[..], with, &["--rsb", "--out", out], &pops, &t, phase].concat();
+                let (code, err) = run(&d, &args);
+                assert_eq!(code, Some(0), "{args:?}: {err}");
+                // The report names unphased statistics "XP-EHH (unphased)".
+                assert!(
+                    err.replace(" (unphased)", "").contains(pass),
+                    "{args:?}: {err}"
+                );
+                assert_eq!(pass.is_empty(), !err.contains("in one pass"), "{err}");
+                let what = format!("{out}, {threads} threads");
+                assert!(
+                    read(&format!("{out}.rsb.out")) == read(&format!("{r}.rsb.out")),
+                    "{what}"
+                );
+                assert!(
+                    read(&format!("{out}.rsb.out.norm")) == read(&format!("{r}.rsb.out.norm")),
+                    "{what}"
+                );
+                for f in ["xpehh.out", "xpnsl.out", "xpehh.out.norm", "xpnsl.out.norm"] {
+                    let one = format!("{out}.{f}");
+                    if d.join(&one).exists() {
+                        assert!(read(&one) == read(&format!("{xp}.{f}")), "{what}: {f}");
+                        std::fs::remove_file(d.join(&one)).unwrap();
+                    } else {
+                        assert!(out.ends_with('e') || out.ends_with('n'), "{what}: no {f}");
+                    }
+                }
+            }
+        }
+    }
+    // Unphased is its own statistic, not phased Rsb again.
+    let rows = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    assert_ne!(rows("r.rsb.out"), rows("ur.rsb.out"));
+    assert!(rows("ur.rsb.out").lines().count() > 100);
+    let norm = std::fs::read_to_string(d.join("r.rsb.out.norm")).unwrap();
+    assert!(norm.starts_with("chr\tid\tpos\tp1\tp2\tines1\tines2\trsb\tnorm_rsb\tcrit\n"));
+    let crit: std::collections::BTreeSet<&str> = norm
+        .lines()
+        .skip(1)
+        .map(|l| l.rsplit('\t').next().unwrap())
+        .collect();
+    assert_eq!(crit, ["-1", "0", "1"].into_iter().collect(), "both tails");
+    let windows = std::fs::read_to_string(d.join("r.rsb.out.norm.100kb.windows")).unwrap();
+    assert!(windows.starts_with("chr\tstart\tend\tn_snps\tfrac_top\tfrac_bottom\tperc_top"));
+    // houki norm --rsb on the scores as written: the same rows, norm_rsb
+    // within the rounding of rsb to six decimals.
+    std::fs::copy(d.join("r.rsb.out"), d.join("c.rsb.out")).unwrap();
+    let (code, err) = run(&d, &["norm", "--rsb", "--files", "c.rsb.out"]);
+    assert_eq!(code, Some(0), "{err}");
+    let again = std::fs::read_to_string(d.join("c.rsb.out.norm")).unwrap();
+    assert_eq!(norm.lines().count(), again.lines().count());
+    for (a, b) in norm.lines().zip(again.lines()).skip(1) {
+        let (fa, fb): (Vec<&str>, Vec<&str>) = (a.split('\t').collect(), b.split('\t').collect());
+        assert_eq!(fa[..8], fb[..8], "{a} vs {b}");
+        let (za, zb): (f64, f64) = (fa[8].parse().unwrap(), fb[8].parse().unwrap());
+        assert!((za - zb).abs() < 1e-4, "{a} vs {b}");
+    }
+    let (code, err) = run(
+        &d,
+        &["norm", "--rsb", "--bins", "20", "--files", "c.rsb.out"],
+    );
+    assert_eq!(code, Some(2), "{err}");
+    let rsb = std::fs::read_to_string(d.join("r.rsb.out")).unwrap();
+    let mut lines = rsb.lines();
+    assert_eq!(
+        lines.next().unwrap(),
+        "chr\tid\tpos\tp1\tp2\tines1\tines2\trsb\t\
+         ines1_left\tines1_right\tines2_left\tines2_right"
+    );
+    let mut rows = 0;
+    for l in lines {
+        let f: Vec<f64> = l.split('\t').skip(3).map(|x| x.parse().unwrap()).collect();
+        let (ines1, ines2, score) = (f[2], f[3], f[4]);
+        assert!(ines1 > 0.0 && ines2 > 0.0, "{l}");
+        // Six decimals: each INES within 5e-7, so ln of their ratio within
+        // about 5e-7 (1 / ines1 + 1 / ines2).
+        let tol = 1e-6 * (1.0 / ines1 + 1.0 / ines2) + 1e-6;
+        assert!((score - (ines1 / ines2).ln()).abs() < tol, "{l}");
+        assert!((ines1 - f[5] - f[6]).abs() < 2e-6 && (ines2 - f[7] - f[8]).abs() < 2e-6);
+        rows += 1;
+    }
+    assert!(rows > 1000, "{rows}");
+    // Unbounded runs too (on one thread), and the sign is stated.
+    let vcf = fixture();
+    let args = [
+        &[
+            vcf.to_str().unwrap(),
+            "--rsb",
+            "--max-extend",
+            "0",
+            "--out",
+            "u",
+        ][..],
+        &pops,
+    ];
+    let (code, err) = run(&d, &args.concat());
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        err.contains("Rsb above 0 means longer haplotypes in --pop"),
+        "{err}"
+    );
 }
 
 #[test]

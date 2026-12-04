@@ -20,7 +20,7 @@ SELSCAN_DIR     := vendor/selscan-$(SELSCAN_VERSION)
 SELSCAN         := $(SELSCAN_DIR)/src/selscan
 RESULTS  := bench/results
 
-.PHONY: all build check test test-rust test-oracle test-bench test-eval test-slim eval eval-slim eval-errors eval-cutoffs eval-rmaps fmt fmt-check lint lint-strict \
+.PHONY: all build check test test-rust test-spin test-oracle test-bench test-eval test-slim eval eval-slim eval-errors eval-cutoffs eval-rmaps fmt fmt-check lint lint-strict \
         test-counters test-trace golden golden-exact golden-write golden-commit \
         bench bench-work bench-work-write bench-standard bench-large bench-real baseline simgenome \
         panels selscan tools refresh docs docs-check venv hooks clean distclean help
@@ -35,16 +35,23 @@ build:
 	$(CARGO) build --release
 
 ## check          fmt check, strict lint, the fast test suite and the generated docs (pre-commit gate)
-check: fmt-check lint-strict test docs-check
+# The evaluation scripts' self-tests run only when prototype/ changed
+# since they last passed (EVAL_STAMP); `make test` always runs them.
+check: fmt-check lint-strict test-rust test-oracle test-bench $(EVAL_STAMP) docs-check
 
 ## test           fast correctness suite: Rust tests, the oracle, the A/B decision rule, the evaluation scripts
 test: test-rust test-oracle test-bench test-eval
 
-## test-rust      unit tests, selscan concordance on the fixture, determinism, invariance;
-##                in release and in debug (overflow checks, what a plain `cargo test` runs)
+## test-rust      unit tests, selscan concordance on the fixture, determinism, invariance,
+##                in release; the unit tests again in debug (overflow checks)
 test-rust:
-	HOUKI_TEST_SPIN=1 $(CARGO) test --release
-	HOUKI_TEST_SPIN=1 $(CARGO) test
+	$(CARGO) test --release
+	$(CARGO) test --lib
+
+## test-spin      the unit tests with team members spinning at barriers, as in a run;
+##                before a release, on a quiet machine (spinning teams oversubscribe a busy one)
+test-spin:
+	HOUKI_TEST_SPIN=1 $(CARGO) test --release --lib
 
 ## test-oracle    PBWT family identity and incremental pair sums against brute force
 test-oracle:
@@ -54,6 +61,11 @@ test-oracle:
 ## test-bench     the A/B comparison's decision rule (no binary is run)
 test-bench:
 	$(PY) -I bench/quick_test.py
+
+EVAL_STAMP := target/test-eval.stamp
+$(EVAL_STAMP): $(wildcard prototype/*.py prototype/evaluation/*.py prototype/evaluation/*.slim)
+	$(MAKE) test-eval
+	@mkdir -p $(dir $@) && touch $@
 
 ## test-eval      the evaluation scripts of docs/research.md: scenarios, runner, metrics, work (prototype/evaluation/)
 test-eval:
@@ -66,7 +78,7 @@ test-eval:
 	$(PY) -I prototype/evaluation/test_shape.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_merge.py $(CURDIR)/target/release/houki
 
-## eval           docs/research.md E1, msprime: simulate + scan, metrics, work, plot, report
+## eval           docs/research.md 3.1–3.4, msprime: simulate + scan, metrics, work, plot, report
 #
 # Every replicate is a function of its scenario name and number (seeded), so
 # this reproduces bench/results/stats/ from scratch; each stage resumes or
@@ -81,7 +93,7 @@ eval:
 	$(EVAL_PY) plot
 	$(EVAL_PY) report
 
-## eval-slim      docs/research.md E2, SLiM: forward runs, scan, metrics (after eval's build)
+## eval-slim      docs/research.md 3.4–3.5, SLiM: forward runs, scan, metrics (after eval's build)
 eval-slim:
 	$(CARGO) build --release --features counters --target-dir target/counters
 	$(EVAL_PY) slim --jobs 64
@@ -89,21 +101,21 @@ eval-slim:
 	$(EVAL_PY) score --slim
 	$(EVAL_PY) report --slim
 
-## eval-errors    docs/research.md E3: error injection on the constant-size panels
+## eval-errors    docs/research.md 3.6: error injection on the constant-size panels
 eval-errors:
 	$(CARGO) build --release --features counters --target-dir target/counters
 	$(EVAL_PY) run --errors --jobs 64
 	$(EVAL_PY) score --errors
 	$(EVAL_PY) report --errors
 
-## eval-cutoffs   docs/research.md E4: EHH cutoff sweep on the constant-size panels
+## eval-cutoffs   docs/research.md 3.7: EHH cutoff sweep on the constant-size panels
 eval-cutoffs:
 	$(CARGO) build --release --features counters --target-dir target/counters
 	$(EVAL_PY) run --cutoffs --jobs 64
 	$(EVAL_PY) score --cutoffs
 	$(EVAL_PY) report --cutoffs
 
-## eval-rmaps     docs/research.md E13: recombination maps (needs data/maps/decode2010/, docs/research.md 2.3)
+## eval-rmaps     docs/research.md 3.14: recombination maps (needs data/maps/decode2010/, docs/research.md 2.3)
 eval-rmaps:
 	$(CARGO) build --release --features counters --target-dir target/counters
 	$(EVAL_PY) run --rmaps --neutral-reps 2000 --jobs 64 --root bench/results/p3

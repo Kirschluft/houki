@@ -27,6 +27,7 @@
 | `tiny.selscan.sweep.gz` | selscan v3.1.0 on `tiny.vcf` under a grid of options: every statistic, phased and unphased (`0/1`), XP on the split above, iHS, XP-EHH and iHH12 also on `tiny.map.gz`; per case its houki arguments, columns and number of loci, then pos and those columns of every locus (`bench/regen_sweep.py`, the grid) |
 | `tiny.map.gz` | a genetic map of every `tiny.vcf` site, `CHR ID CM BP`, the rate varying between 0.1 and 1.9 cM/Mb (`bench/regen_sweep.py`) |
 | `tiny.allel.h12.w50s10.tsv.gz` | scikit-allel 1.3.13 `moving_garud_h` on `tiny.vcf`, every site (houki `--maf 0`), 50-site windows every 10: 353 windows, houki's columns, values to 17 digits; `prototype/garud_reference.py tests/fixtures/tiny.vcf --write ... --maf 0 --size 50 --step 10`, then `gzip -9n` |
+| `tiny.rehh.rsb.tsv.gz` | rehh 3.2.3 `scan_hh` (`polarized = FALSE`) on `tiny.vcf`, the XP split below, both populations on the 3,568 sites houki keeps (2 are monomorphic in both): case, pos, both INES (bp), and `ines2rsb`'s RSB and two-sided LOGPVALUE of the loci with a finite Rsb, for its defaults (`off`), `scalegap = 2000, maxgap = 5000` (`gaps`) and `discard_integration_at_border = FALSE` (`trunc`) (`bench/regen_rehh.R`) |
 
 Everything here is committed, so files are kept small (gzipped, only the
 columns a test reads), panels are small or subsampled and real data stays
@@ -163,6 +164,18 @@ for s in ihs nsl; do
     (head -1 /tmp/u.$s.out; tail -n +2 /tmp/u.$s.out | awk -F'\t' '$3<1000000' | cut -f3,5,6) \
         | gzip -9 -n > tests/fixtures/tiny.selscan.unphased.$s.cut.gz
 done
+```
+
+The Rsb reference is rehh's, from `bench/regen_rehh.R` (rehh from the
+flake, pinned in `bench/tools.json`; `make refresh TOOLS=rehh` runs it). It
+reads `tiny.vcf` directly, splits it as the XP references do and drops the
+sites monomorphic in both populations, which houki's XP panel leaves out
+and rehh would keep as markers. The small gap values make both gap rules
+act on tiny, whose largest gap is 6.6 kb. Whole panel, because the first
+population's curves stay above 0.05 across the first Mb:
+
+```sh
+Rscript bench/regen_rehh.R tests/fixtures/tiny.vcf tests/fixtures/tiny.rehh.rsb.tsv.gz
 ```
 
 houki's plain output for the normalisation references is made with

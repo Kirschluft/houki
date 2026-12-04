@@ -820,7 +820,7 @@ class R:
                 ["houki", "22", f"{b22['wall']:.0f} s", mem(b22["maxrss_mib"])]]
         hd = self.d["houki"]
         c = self.d["compat"]
-        cap = (f"*Table 23. iHS on one simulated chromosome of 1,000,000 haplotypes and\n10 Mb (E7). selscan ran once. houki's times are the median\nof {WORDS[i1.get('n') or 0]} "
+        cap = (f"*Table 23. iHS on one simulated chromosome of 1,000,000 haplotypes and\n10 Mb. selscan ran once. houki's times are the median\nof {WORDS[i1.get('n') or 0]} "
                f"runs at one thread, and of {WORDS[b22.get('n') or 0]} runs at 22 threads, where iHS and nSL share one pass.*")
         r = s["maxrss_mib"] / r1
         memtxt = (f"uses {r:.0f} times less memory" if r >= 1.5 else

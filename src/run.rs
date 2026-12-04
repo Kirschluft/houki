@@ -7,6 +7,7 @@ use crate::integrate::ihh12::Ihh12Params;
 use crate::integrate::ihs::IhsNsl;
 use crate::integrate::ihs::Params;
 use crate::integrate::nsl::NslParams;
+use crate::integrate::rsb::{RsbParams, XpJointRsb, XpRsb};
 use crate::integrate::unphased::UnphasedParams;
 use crate::integrate::xpehh::XpJoint;
 use crate::integrate::xpehh::XpParams;
@@ -17,7 +18,8 @@ use crate::output::{
 use crate::panel::Panel;
 use crate::post::files::normalise_files;
 use crate::post::norm::{
-    BinSpec, Bins, Crit, CritKind, DensitySpec, NormFormat, NormReport, sign_note,
+    BinSpec, ChromScales, Crit, CritKind, DensitySpec, GroupSums, GroupedBins, Grouping, Moments,
+    NormFormat, NormMethod, NormReport, sign_note,
 };
 use crate::post::windows::{
     SPARSE_HINT, WindowMaker, WindowSpec, WindowsReport, rank, sparse_excess, windows_path,
@@ -231,6 +233,8 @@ pub enum Stat {
     Unphased(UnphasedParams),
     /// H1, H12, H123 and H2/H1 in windows of sites.
     H12(GarudParams),
+    /// Rsb: each population's INES (`Locus::ihh1_*` the first's).
+    Rsb(RsbParams),
 }
 
 impl Stat {
@@ -244,6 +248,7 @@ impl Stat {
             Stat::Ihh12(_) => &output::IHH12,
             Stat::Unphased(u) if u.nsl => &output::UNPHASED_NSL,
             Stat::Unphased(_) => &output::UNPHASED_IHS,
+            Stat::Rsb(_) => &output::RSB,
             Stat::H12(_) => unreachable!("H12 writes windows"),
         }
     }
@@ -269,6 +274,8 @@ impl Stat {
             Stat::Unphased(u) if u.nsl => "nSL (unphased)".into(),
             Stat::Unphased(_) => "iHS (unphased)".into(),
             Stat::H12(_) => "H12".into(),
+            Stat::Rsb(x) if x.unphased => "Rsb (unphased)".into(),
+            Stat::Rsb(_) => "Rsb".into(),
         }
     }
 
@@ -287,6 +294,7 @@ impl Stat {
             Stat::XpEhh(x) | Stat::XpNsl(x) => (gaps(x.gaps), sites(x.extend)),
             Stat::Ihh12(x) => (gaps(x.gaps), None),
             Stat::Unphased(x) => (gaps(x.gaps), sites(x.extend)),
+            Stat::Rsb(x) => (gaps(x.gaps), sites(x.extend)),
             Stat::H12(_) => ((None, None), None),
         };
         (scale, max_gap, sites)
@@ -316,6 +324,10 @@ pub struct NormSpec {
     pub windows: Option<WindowSpec>,
     /// iHH12 only: standardise with the local marker density.
     pub density: Option<DensitySpec>,
+    /// Centre, scale and p-value columns.
+    pub method: NormMethod,
+    /// Which chromosomes share bins.
+    pub grouping: Grouping,
 }
 
 /// The scan's result, and what the stages after it read: one statistic's
@@ -419,8 +431,8 @@ pub fn scan(spec: &ScanSpec, log: &mut RunLog) -> Result<(), String> {
     Ok(())
 }
 
-/// The passes over one read's panels: iHS and nSL in one, unless
-/// --separate-passes; XP-EHH in its own.
+/// The passes over one read's panels: iHS and nSL in one, and XP-EHH,
+/// XP-nSL and Rsb in one, unless --separate-passes.
 fn scan_read(
     spec: &ScanSpec,
     read: &ReadSpec,
@@ -428,7 +440,7 @@ fn scan_read(
     log: &mut RunLog,
 ) -> Result<Vec<Pass>, String> {
     let mut passes = Vec::new();
-    // iHH12 counts its own families (`IncrementalTop`), and window
+    // iHH12 counts its own families (`IncrementalTop`) and window
     // statistics read the PBWT only: passes of their own, after the others
     // (their order in the run).
     let (ehh, own): (Vec<&StatSpec>, Vec<&StatSpec>) = read
@@ -436,6 +448,27 @@ fn scan_read(
         .iter()
         .partition(|st| !matches!(st.stat, Stat::Ihh12(_) | Stat::H12(_)));
     match ehh.as_slice() {
+        // XP-EHH, XP-nSL and Rsb: one pass, on one engine.
+        [a, b, c] if !spec.separate_passes => {
+            let (Stat::XpEhh(xpehh), Stat::XpNsl(xpnsl), Stat::Rsb(rsb)) = (a.stat, b.stat, c.stat)
+            else {
+                unreachable!("XP statistics come in the order XP-EHH, XP-nSL, Rsb");
+            };
+            passes.extend(run_pass(
+                spec,
+                &[*a, *b, *c],
+                &XpJointRsb { xpehh, xpnsl, rsb },
+                panels,
+                log,
+            )?);
+        }
+        // XP-EHH or XP-nSL, and Rsb.
+        [a, b] if !spec.separate_passes && matches!(b.stat, Stat::Rsb(_)) => {
+            let (Stat::XpEhh(xp) | Stat::XpNsl(xp), Stat::Rsb(rsb)) = (a.stat, b.stat) else {
+                unreachable!("XP statistics come in the order XP-EHH, XP-nSL, Rsb");
+            };
+            passes.extend(run_pass(spec, &[*a, *b], &XpRsb { xp, rsb }, panels, log)?);
+        }
         // Both from one PBWT and one engine per direction (docs/algorithm.md,
         // "Several statistics in one pass"), unless asked to scan them apart.
         [a, b] if !spec.separate_passes && matches!(a.stat, Stat::Ihs(_)) => {
@@ -472,6 +505,7 @@ fn scan_read(
                         run_pass(spec, &[*stat], &prm, panels, log)?
                     }
                     Stat::Unphased(prm) => run_pass(spec, &[*stat], &prm, panels, log)?,
+                    Stat::Rsb(prm) => run_pass(spec, &[*stat], &prm, panels, log)?,
                     Stat::Ihh12(_) | Stat::H12(_) => unreachable!("scanned apart"),
                 });
             }
@@ -1422,11 +1456,15 @@ impl Scanned<'_> {
         self.panels.iter().map(|p| p.score.len()).collect()
     }
 
-    /// Every written locus as (freq, iHS), in output order, which is the
-    /// order selscan sums a file in. An iterator rather than a vector: a
-    /// genome has millions, and they are read a few times.
-    fn loci(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
-        (0..self.panels.len()).flat_map(|k| self.panel_loci(k))
+    /// Every written locus normalised by its group's bins, as
+    /// `Bins::normalise`, in output order. An iterator rather than a
+    /// vector: a genome has millions, and they are read a few times.
+    fn normalised<'b>(&'b self, bins: &'b GroupedBins) -> impl Iterator<Item = (f64, bool)> + 'b {
+        (0..self.panels.len()).flat_map(move |k| {
+            let group = bins.of(&self.panels[k].chrom);
+            self.panel_loci(k)
+                .filter_map(move |(f, x)| group.and_then(|b| b.normalise(f, x)))
+        })
     }
 
     /// The written loci of panel `k`, as (site, freq, iHS). With
@@ -1478,8 +1516,30 @@ impl Scanned<'_> {
         log: &mut RunLog,
         norm: &NormSpec,
         stages: &mut Stages,
-    ) -> std::io::Result<(Bins, (f64, f64), NormOutcome)> {
-        let bins = Bins::new(self.loci(), norm.bins);
+    ) -> std::io::Result<(GroupedBins, (f64, f64), NormOutcome)> {
+        // Summed in output order, which is the order selscan sums a file in.
+        let mut sums = GroupSums::new(norm.grouping.clone(), norm.bins, norm.method);
+        if sums.wants_freqs() {
+            for (k, p) in self.panels.iter().enumerate() {
+                for (f, _) in self.panel_loci(k) {
+                    sums.count_freq(&p.chrom, f);
+                }
+            }
+        }
+        for (k, p) in self.panels.iter().enumerate() {
+            for (f, x) in self.panel_loci(k) {
+                sums.add(&p.chrom, f, x);
+            }
+        }
+        let mut bins = sums.finish();
+        if bins.adjusts() {
+            // Every written score, for the adjustment over all of them.
+            let written: Vec<f64> = self
+                .normalised(&bins)
+                .filter_map(|(z, written)| written.then_some(z))
+                .collect();
+            bins.adjust(written.into_iter());
+        }
         stages.mark("bins");
         // The cutoffs come from every normalised score, as in selscan.
         let format = NormFormat::of(self.stat.name());
@@ -1487,29 +1547,33 @@ impl Scanned<'_> {
         let (lower, upper) = format.cutoffs(match norm.crit {
             Crit::Value(_) => norm.crit.cutoffs(&mut Vec::new(), one_tailed),
             Crit::Percent(_) => {
-                let mut z: Vec<f64> = self
-                    .loci()
-                    .filter_map(|(f, x)| bins.normalise(f, x).map(|(z, _)| z))
-                    .collect();
+                let mut z: Vec<f64> = self.normalised(&bins).map(|(z, _)| z).collect();
                 norm.crit.cutoffs(&mut z, one_tailed)
             }
         });
         stages.mark("cutoffs");
         let encoding = self.out.encoding;
         let mut w = OutFile::create(&norm.file, encoding)?;
-        w.text(&format!("{}\n", norm_header(self.stat.output())))?;
+        w.text(&format!(
+            "{}\n",
+            norm_header(self.stat.output(), norm.method)
+        ))?;
         let written = write_ordered(&mut w, &self.lens(), self.spec.threads, |k, lo, hi| {
             let p = &self.panels[k];
             let first = p.score.start;
             let (lo, hi) = (first + lo, first + hi);
             let density = self.density.as_ref().map(|d| d[k].as_slice());
+            // A chromosome with no group had no locus to write.
+            let Some(group) = bins.of(&p.chrom) else {
+                return (Vec::new(), 0);
+            };
             let (text, rows) = format_norm_rows(
                 self.stat.output(),
                 p,
                 &self.all[k],
                 lo,
                 hi,
-                &bins,
+                group,
                 (lower, upper),
                 density,
             );
@@ -1518,15 +1582,26 @@ impl Scanned<'_> {
         w.finish()?;
         stages.mark("write .norm");
 
-        // Chromosome by chromosome in parallel; a count, so the order is free.
-        let extreme: usize = per_panel(self.panels.len(), self.spec.threads, |k| {
-            self.panel_loci(k)
-                .filter_map(|(f, x)| bins.normalise(f, x))
-                .filter(|&(z, written)| written && (z >= upper || z <= lower))
-                .count()
-        })
-        .into_iter()
-        .sum();
+        // Chromosome by chromosome in parallel: the extreme loci, and the
+        // written scores' moments for the report.
+        let per = per_panel(self.panels.len(), self.spec.threads, |k| {
+            let group = bins.of(&self.panels[k].chrom);
+            let (mut extreme, mut m) = (0, Moments::default());
+            for (z, _) in self
+                .panel_loci(k)
+                .filter_map(|(f, x)| group.and_then(|b| b.normalise(f, x)))
+                .filter(|&(_, written)| written)
+            {
+                extreme += (z >= upper || z <= lower) as usize;
+                m.add(z);
+            }
+            (extreme, m)
+        });
+        let extreme: usize = per.iter().map(|&(e, _)| e).sum();
+        let mut scales = ChromScales::default();
+        for (p, &(_, m)) in self.panels.iter().zip(&per) {
+            scales.push(&p.chrom, m);
+        }
         stages.mark("count extreme");
         let report = NormReport {
             source: self.stat.display(),
@@ -1537,6 +1612,7 @@ impl Scanned<'_> {
             extreme,
             unbinned: 0,
             density: norm.density,
+            scales,
         };
         log.report(&report);
         let outcome = NormOutcome {
@@ -1554,7 +1630,7 @@ impl Scanned<'_> {
     fn write_windows(
         &self,
         log: &mut RunLog,
-        bins: &Bins,
+        bins: &GroupedBins,
         norm_cutoffs: (f64, f64),
         spec: &WindowSpec,
         file: &str,
@@ -1575,9 +1651,10 @@ impl Scanned<'_> {
                 .find(|r| r.chrom == p.chrom && !r.is_whole())
                 .map(|r| r.start);
             maker.chromosome(&p.chrom, from);
+            let group = bins.of(&p.chrom);
             for (s, freq, x) in self.panel_sites(k) {
                 // The loci the .norm file has: those in bins large enough.
-                if let Some((z, true)) = bins.normalise(freq, x) {
+                if let Some((z, true)) = group.and_then(|b| b.normalise(freq, x)) {
                     maker.push(p.pos[s], z);
                 }
             }
@@ -1621,6 +1698,10 @@ pub struct NormFilesSpec {
     pub windows: Option<WindowSpec>,
     /// iHH12 only: standardise with the local marker density.
     pub density: Option<DensitySpec>,
+    /// Centre, scale and p-value columns.
+    pub method: NormMethod,
+    /// Which chromosomes share bins.
+    pub grouping: Grouping,
     /// houki's window columns after selscan's.
     pub detail: bool,
     pub threads: usize,
@@ -1639,12 +1720,14 @@ pub fn norm_files(spec: &NormFilesSpec, log: &mut RunLog) -> Result<(), String> 
         spec.crit,
         spec.windows,
         spec.density,
+        spec.method,
+        spec.grouping.clone(),
         spec.threads,
     )
     .map_err(|e| e.to_string())?;
     let rows: usize = done.files.iter().map(|f| f.rows).sum();
     let written: usize = done.files.iter().map(|f| f.written).sum();
-    let binned: usize = done.bins.n.iter().sum();
+    let binned: usize = done.bins.total();
     for f in &done.files {
         log.detail(format!(
             "{} -> {}: {} rows, {} written",
@@ -1658,6 +1741,7 @@ pub fn norm_files(spec: &NormFilesSpec, log: &mut RunLog) -> Result<(), String> 
         "nsl" => "nSL",
         "xpehh" => "XP-EHH",
         "xpnsl" => "XP-nSL",
+        "rsb" => "Rsb",
         _ => "iHH12",
     };
     log.section("Input");
@@ -1679,6 +1763,7 @@ pub fn norm_files(spec: &NormFilesSpec, log: &mut RunLog) -> Result<(), String> 
         extreme: done.extreme,
         unbinned: rows - binned,
         density: spec.density,
+        scales: done.scales,
     };
     log.report(&report);
     let mut header = vec!["", "rows", "normalised", "extreme"];

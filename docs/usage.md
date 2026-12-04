@@ -54,26 +54,38 @@ exits with status 2. Each statistic writes `<PREFIX>.<statistic>.out`.
 | `--h12` | H1, H12, H123, H2/H1 (Garud et al. 2015) | no |
 | `--xpehh` | XP-EHH (Sabeti et al. 2007) | one bin |
 | `--xpnsl` | XP-nSL (Szpiech et al. 2021) | one bin |
+| `--rsb` | Rsb (Tang et al. 2007) | one bin |
 
 iHS, nSL, iHH12 and H12 use the samples in `--pop` and the sites at MAF ≥
-`--maf`. XP-EHH and XP-nSL compare `--pop` with `--ref-pop` and use the
-sites that are polymorphic in both populations together.
+`--maf`. XP-EHH, XP-nSL and Rsb compare `--pop` with `--ref-pop` and use
+the sites that are polymorphic in both populations together.
 
 nSL and XP-nSL are iHS and XP-EHH with distance counted in sites instead
 of base pairs. iHH12 is iHS's integral over all haplotypes, with the two
 most common haplotypes counted as one. H12 is computed in windows of
 sites (`--h12-window`, `--h12-step`).
 
+Rsb follows rehh's rules. In each population, nEHHS at a site is the
+share of the pairs within the core's alleles that agree from the core to
+that site. A population's curve ends once its nEHHS is at or below
+`--cutoff`, and INES is the area above `--cutoff`. Rsb is ln(INES of
+`--pop` / INES of `--ref-pop`).
+
 `--unphased` turns `--ihs`, `--nsl`, `--xpehh` and `--xpnsl` into their
 unphased versions (Szpiech 2024), which group individuals by genotype. It
-cannot be combined with `--ihh12` or `--h12`. Unphased iHS and nSL skip a
-site where more than 1 − `--maf` of the individuals are heterozygous,
-which is above 95% at the default.
+also turns `--rsb` into unphased Rsb: nEHHS is then the share of the pairs
+of individuals within the core's genotypes whose genotypes agree from the
+core to that site. It cannot be combined with `--ihh12` or `--h12`.
+Unphased iHS and nSL skip a site where more than 1 − `--maf` of the
+individuals are heterozygous, which is above 95% at the default. The
+unphased XP statistics and Rsb skip a site where every individual has the
+same genotype.
 
-`--ihs --nsl` share one pass over the data, and so do `--xpehh --xpnsl`.
-That is faster than two runs but uses more memory. `--separate-passes`
-scans each statistic on its own, with the same output. iHH12 and H12
-always take a pass of their own.
+`--ihs --nsl` share one pass over the data, and so do `--xpehh`,
+`--xpnsl` and `--rsb`, any two or all three. That is faster than
+separate runs but uses more memory. `--separate-passes` scans each
+statistic on its own, with the same output. iHH12 and H12 always take a
+pass of their own.
 
 ## Populations
 
@@ -95,8 +107,8 @@ down to them first with `bcftools view -S`. The MAF filter is computed
 over those samples alone, and a bad genotype in any other sample does not
 cause a row to be skipped.
 
-`--xpehh` and `--xpnsl` compare two populations and need both `--pop` and
-`--ref-pop`. No sample may be in both.
+`--xpehh`, `--xpnsl` and `--rsb` compare two populations and need both
+`--pop` and `--ref-pop`. No sample may be in both.
 
 ```sh
 houki --ihs --xpehh all.vcf.gz --pop YRI.txt --ref-pop CEU.txt --out yri
@@ -121,7 +133,7 @@ above). By default, all samples are used.
 **`--ancestral`** takes the derived allele from `INFO/AA` (see above).
 
 **`--unphased`** reads unphased genotypes, with `--ihs`, `--nsl`,
-`--xpehh` or `--xpnsl`.
+`--xpehh`, `--xpnsl` or `--rsb`.
 
 **`--strict`** stops at the first bad genotype instead of skipping its
 row.
@@ -191,13 +203,13 @@ how it is integrated.
 
 | Option | Default | Used by |
 |---|---|---|
-| `--cutoff <X>` | `0.05` | iHS, iHH12, XP-EHH, XP-nSL |
-| `--max-extend <BP>` | `1000000` | iHS, iHH12, XP-EHH |
+| `--cutoff <X>` | `0.05` | iHS, iHH12, XP-EHH, XP-nSL, Rsb |
+| `--max-extend <BP>` | `1000000` | iHS, iHH12, XP-EHH, Rsb |
 | `--max-extend-nsl <SITES>` | `100` | nSL, XP-nSL |
 | `--gap-scale <BP>` | `20000` | all but H12 |
 | `--max-gap <BP>` | `200000` | all but H12 |
 | `--trunc-ok` | off | all but H12 |
-| `--alt` | off | all but H12 |
+| `--alt` | off | all but H12 and Rsb |
 | `--wagh` | off | XP-EHH, XP-nSL |
 | `--h12-window <SITES>` | `400` | H12 |
 | `--h12-step <SITES>` | `50` | H12 |
@@ -209,6 +221,8 @@ how it is integrated.
 - For XP-EHH and XP-nSL, the curve ends once the pooled EHH of both
   populations reaches it.
 - For iHH12, the curve ends once EHH12 reaches it.
+- For Rsb, each population's curve ends once its nEHHS reaches it, and
+  INES counts only the area above it.
 - nSL has no cutoff. Its curves run to `--max-extend-nsl`.
 
 **`--max-extend`** stops a curve at the first site at least this many bp
@@ -314,6 +328,8 @@ unphased .ihs.out, .nsl.out   chr id pos freq ihh1 ihh0 ihs        (nsl in .nsl.
                               + ihh1_left ihh1_right ihh2_left ihh2_right
 .xpnsl.out                    chr id pos gpos p1 sL1 p2 sL2 xpnsl
                               + sL1_left sL1_right sL2_left sL2_right
+.rsb.out                      chr id pos p1 p2 ines1 ines2 rsb
+                              + ines1_left ines1_right ines2_left ines2_right
 .h12.out                      chr start end haplotypes h1 h12 h123 h2_h1
 ```
 
@@ -326,6 +342,8 @@ unphased .ihs.out, .nsl.out   chr id pos freq ihh1 ihh0 ihs        (nsl in .nsl.
 | `ihh1`, `ihh0` | iHH of allele 1 and of allele 0 |
 | `ihs`, `nsl` | log10(ihh1 / ihh0), before normalisation |
 | `xpehh`, `xpnsl` | log10(ihh1 / ihh2), before normalisation |
+| `ines1`, `ines2` | INES in `--pop` and in `--ref-pop` |
+| `rsb` | ln(ines1 / ines2), before normalisation |
 | `start`, `end` | first and last position of an H12 window |
 | `haplotypes` | distinct haplotypes in the window |
 
@@ -336,7 +354,8 @@ else minus the second.
 
 **Sign.** iHS and nSL above 0 mean that the derived allele has the longer
 haplotypes. rehh and Voight et al. (2006) use the opposite sign. XP-EHH
-and XP-nSL above 0 mean longer haplotypes in `--pop`.
+and XP-nSL above 0 mean longer haplotypes in `--pop`, and so does Rsb, as
+in rehh.
 
 ### Normalisation
 
@@ -347,7 +366,7 @@ the run together, and writes a `.norm` file beside each `.out`.
 |---|---|---|
 | iHS, nSL | `.ihs.out.100bins.norm` | per allele-frequency bin |
 | iHH12 | `.ihh12.out.norm` | over all loci, top tail only |
-| XP-EHH, XP-nSL | `.xpehh.out.norm` | over all loci |
+| XP-EHH, XP-nSL, Rsb | `.xpehh.out.norm` | over all loci |
 
 ```
 chr  id  pos     freq      ihh1      ihh0      ihs        norm_ihs  crit
@@ -357,7 +376,7 @@ chr  id  pos     freq      ihh1      ihh0      ihs        norm_ihs  crit
 Each `.norm` file has the standard columns, then the normalised score
 (`norm_ihs`, `norm_nsl` and so on) and `crit`. `crit` is 1 where the score
 is extreme, meaning |score| ≥ `--crit-val` or in the `--crit-percent`
-tails. For the XP statistics, it is -1 at the bottom tail. `norm_ihs` is
+tails. For the XP statistics and Rsb, it is -1 at the bottom tail. `norm_ihs` is
 the value usually called iHS. Loci in frequency bins of fewer than 20 loci
 are left out. For iHH12, only the top tail counts as extreme.
 
@@ -373,12 +392,71 @@ of loci within `--density-window` bp on each side, per bp.
 | `--no-norm` | off | write only the `.out` files |
 | `--bins <N>` | `100` | number of frequency bins |
 | `--bin-width <W>` | | bins of this width, e.g. `0.025` |
+| `--bin-mode <M>` | `width` | `width` or `count` (see below) |
 | `--crit-val <X>` | `2` | extreme at \|score\| ≥ X |
 | `--crit-percent <P>` | | the most extreme fraction P is extreme |
 | `--density-norm` | off | iHH12 × √density (see above) |
 | `--density-window <BP>` | `500000` | half-width of the density window |
+| `--norm-center <C>` | `mean` | `mean` or `median` of each bin |
+| `--norm-scale <S>` | `sd` | `sd` or `mad` of each bin |
+| `--p-value <TAIL>` | | add `logp`: `two-sided`, `right`, `left` |
+| `--p-adjust <M>` | | add `logp_adj`: `bonferroni` or `bh` |
+| `--norm-by <BY>` | `genome` | `genome` or `chrom` (see below) |
+| `--norm-groups <FILE>` | | normalise groups of chromosomes |
 
 `--crit-percent` counts both tails and takes 0 < P < 1.
+
+**Centre and scale.** By default, each bin's scores are standardised by
+their mean and sample standard deviation. `--norm-center median` and
+`--norm-scale mad` use the median and the median absolute deviation from
+the median instead, which a few extreme scores move less. The MAD is
+multiplied by 1.4826, as in R's `mad`, so that it equals the standard
+deviation of normal scores. The two options can be combined freely and
+apply to every statistic. The log lists each bin's centre and scale.
+
+**P-values.** `--p-value` adds a column `logp` after `crit`: −log10 of
+the p-value of the normalised score under a standard normal, as rehh
+computes it. `two-sided` is 2 P(Z ≥ |z|), `right` is P(Z ≥ z) and `left`
+is P(Z ≤ z). `--p-adjust` adds `logp_adj`, the same p-value adjusted for
+the number of loci in the `.norm` (in all files, for `houki norm`):
+`bonferroni` multiplies it by that number, and `bh` applies Benjamini and
+Hochberg's (1995) false discovery rate procedure, as R's `p.adjust`.
+Both are capped at p = 1, that is `logp_adj` ≥ 0. `crit` and the windows
+do not depend on these columns. iHH12's scores are skewed and only their
+top tail is extreme, so its normal p-values are approximate; the report
+says so when they are asked for.
+
+**Equal-count bins.** iHS and nSL are binned by frequency into bins of
+equal width by default. `--bin-mode count` places the `--bins` edges at
+quantiles of the loci's frequencies instead, so that each bin holds
+about as many loci. Loci of one frequency always share a bin, so a
+frequency held by many loci can leave fewer bins than asked for. The
+file keeps its name (`.100bins.norm`), and the log lists each bin's
+upper edge.
+
+**By chromosome or group.** By default, all loci of a run share one set
+of bins. `--norm-by chrom` gives each chromosome its own bins, centre and
+scale, so a chromosome is normalised as if it had been run alone.
+`--norm-groups FILE` pools chromosomes instead: the file has two columns,
+chromosome and group, separated by tabs or spaces, and lines starting
+with `#` are skipped. Small chromosomes then share bins, for example
+chicken's microchromosomes, which alone hold too few loci per bin
+([research.md](research.md), 3.28).
+Chromosomes the file does not list are normalised together as one more
+group, with a warning. The `--crit-percent` cutoffs, the window ranks and
+the number of tests in `--p-adjust` stay over all loci. The log lists the
+bins of every group. When one set of bins fits the chromosomes unevenly,
+the report suggests these options: it compares the SD of each
+chromosome's normalised scores, which should be near 1, over the
+chromosomes with at least 1,000 loci.
+
+```
+# chromosome  group
+1   macro
+2   macro
+11  micro
+12  micro
+```
 
 ### Windows
 
@@ -402,7 +480,7 @@ In `perc`, 1 means the top 1%, 5 the top 5% and 100 the rest. -1 means
 the window has too few loci to be ranked. For iHH12, `score` is the
 largest score, not the largest absolute value.
 
-The XP statistics have one set of columns per tail instead: `frac_top`,
+The XP statistics and Rsb have one set of columns per tail instead: `frac_top`,
 `frac_bottom`, `perc_top`, `perc_bottom`, `top_score` and `bottom_score`.
 `--layout detail` adds the count of extreme loci, the positive and
 negative shares with their ranks, the mean, the standard deviation, the
@@ -435,8 +513,8 @@ houki --ihs genome.vcf.gz --chrom 2 --no-norm --out chr2
 houki norm --ihs --files chr1.ihs.out chr2.ihs.out          # chrN.ihs.out.100bins.norm
 ```
 
-`houki norm` takes one of `--ihs`, `--nsl`, `--xpehh`, `--xpnsl` and
-`--ihh12`, plus the normalisation and window options above. It reads
+`houki norm` takes one of `--ihs`, `--nsl`, `--xpehh`, `--xpnsl`, `--rsb`
+and `--ihh12`, plus the normalisation and window options above. It reads
 houki's and selscan's `.out` files, plain or gzip-compressed, and writes
 its log to `<first file>.<BINS>bins.norm.log` unless `--log` names another
 file. The result matches a single run up to the six printed decimals.
@@ -463,7 +541,7 @@ Each run prints a report on stderr and writes a fuller one to
 `<PREFIX>.log`. This is the report for one chicken chromosome.
 
 ```
-houki 1.0.0
+houki 1.1.0
   statistics    iHS, nSL, iHH12, H12
   input         chr16.vcf
   output        ex.*  (log: ex.log)

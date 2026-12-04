@@ -16,7 +16,7 @@
 > established tool.
 
 Haplotype-based scans for positive selection, fast. houki computes iHS,
-nSL, XP-EHH, XP-nSL, iHH12 and H12 from a VCF, normalises them and
+nSL, XP-EHH, XP-nSL, Rsb, iHH12 and H12 from a VCF, normalises them and
 summarises them in windows. It uses the positional Burrows–Wheeler
 transform (PBWT), so a single pass over the sites finds the haplotype
 families of every core site at once. Other tools walk outwards from each
@@ -92,9 +92,9 @@ texts and this README. The release page shows the SHA-256 of every file.
 Compare it with the archive's before unpacking.
 
 ```sh
-sha256sum houki-1.0.0-linux-x86_64.tar.gz
-tar xzf houki-1.0.0-linux-x86_64.tar.gz
-houki-1.0.0-linux-x86_64/houki --version
+sha256sum houki-1.1.0-linux-x86_64.tar.gz
+tar xzf houki-1.1.0-linux-x86_64.tar.gz
+houki-1.1.0-linux-x86_64/houki --version
 ```
 
 On macOS, use `shasum -a 256` instead of `sha256sum`. If macOS refuses to
@@ -131,7 +131,7 @@ houki --ihs tests/fixtures/tiny.vcf --max-extend 200000 --out tiny
 ```
 
 ```
-houki 1.0.0
+houki 1.1.0
   statistics    iHS
   input         tests/fixtures/tiny.vcf
   output        tiny.*  (log: tiny.log)
@@ -187,6 +187,7 @@ houki --xpehh --xpnsl all.vcf.gz --pop YRI.txt --ref-pop CEU.txt --out yri_ceu
 | `--nsl` | nSL: iHS counting steps in sites, no map needed | per frequency bin |
 | `--xpehh` | XP-EHH of `--pop` against `--ref-pop` | genome-wide |
 | `--xpnsl` | XP-nSL | genome-wide |
+| `--rsb` | Rsb of `--pop` against `--ref-pop` (rehh) | genome-wide |
 | `--ihh12` | iHH12: the two most common haplotypes joined | genome-wide |
 | `--h12` | H1, H12, H123, H2/H1 in windows of sites | no |
 
@@ -195,11 +196,15 @@ the same run also normalises them over all chromosomes together. The
 result goes into a `.norm` file beside the `.out`, along with a summary in
 100 kb windows. With `--no-norm`, houki writes only the `.out` files.
 `houki norm` normalises the outputs of separate runs together, for example
-when a genome was split by chromosome over several machines.
+when a genome was split by chromosome over several machines. The scores
+are standardised by mean and SD by default. The median, the MAD,
+p-values and their Bonferroni or BH adjustment are options for every
+statistic, and so is normalising each chromosome, or each group of
+chromosomes, on its own.
 
-`--unphased` computes iHS, nSL, XP-EHH and XP-nSL from unphased genotypes
-(`0/1`). iHS with nSL, and XP-EHH with XP-nSL, share one pass over the
-data when they run together.
+`--unphased` computes iHS, nSL, XP-EHH, XP-nSL and Rsb from unphased
+genotypes (`0/1`). iHS with nSL, and XP-EHH, XP-nSL and Rsb with each
+other, share one pass over the data when they run together.
 
 Common options are `--out`, `--gzip` (BGZF, tabix-indexable), `--threads`
 (by default the number of physical cores, with the same output at any
@@ -243,7 +248,8 @@ timing, so they can print nothing for minutes without being stuck. See
 
 houki reimplements statistics that others defined, follows selscan's
 definitions and conventions, and rests on Durbin's PBWT. If you use it,
-please cite the papers of the statistics you report, and selscan. houki
+please cite the papers of the statistics you report, and selscan (rehh for
+Rsb). houki
 itself can be cited as given in [CITATION.cff](CITATION.cff). H12 was
 checked against scikit-allel, and the benchmarks compare houki with hapbin
 and rehh ([benchmarks.md](docs/benchmarks.md#references)).
@@ -276,6 +282,29 @@ Szpiech ZA, Novak TE, Bailey NP, Stevison LS (2021). Application of a novel
 haplotype-based scan for local adaptation to study high-altitude adaptation
 in rhesus macaques. *Evolution Letters* 5:408–421. doi:10.1002/evl3.232
 (XP-nSL)
+
+Tang K, Thornton KR, Stoneking M (2007). A new approach for using genome
+scans to detect recent positive selection in the human genome. *PLoS
+Biology* 5:e171. doi:10.1371/journal.pbio.0050171 (Rsb)
+
+Benjamini Y, Hochberg Y (1995). Controlling the false discovery rate: a
+practical and powerful approach to multiple testing. *Journal of the Royal
+Statistical Society B* 57:289–300.
+doi:10.1111/j.2517-6161.1995.tb02031.x (`--p-adjust bh`)
+
+**rehh**
+
+Gautier M, Vitalis R (2012). rehh: an R package to detect footprints of
+selection in genome-wide SNP data from haplotype structure.
+*Bioinformatics* 28:1176–1177. doi:10.1093/bioinformatics/bts115
+
+Gautier M, Klassmann A, Vitalis R (2017). rehh 2.0: a reimplementation of
+the R package rehh to detect positive selection from haplotype structure.
+*Molecular Ecology Resources* 17:78–90. doi:10.1111/1755-0998.12634
+
+Klassmann A, Gautier M (2022). Detecting selection using extended haplotype
+homozygosity (EHH)-based statistics in unphased or unpolarized data. *PLOS
+ONE* 17:e0262024. doi:10.1371/journal.pone.0262024
 
 **selscan**
 

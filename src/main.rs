@@ -6,7 +6,8 @@ use clap::parser::ValueSource;
 use clap::{ArgGroup, ArgMatches, CommandFactory, FromArgMatches, Parser};
 use houki::cores::Cores;
 use houki::garud::{self, GarudParams};
-use houki::post::norm::{BinSpec, Crit, DensitySpec};
+use houki::post::norm::{BinSpec, Center, Crit, DensitySpec, Grouping, NormMethod, Scale};
+use houki::post::pvalue::{Adjust, Tail};
 use houki::post::windows::WindowSpec;
 use houki::run::{
     self, Advice, NormFilesSpec, NormSpec, OutputSpec, ReadSpec, ScanSpec, Stat, StatSpec,
@@ -15,12 +16,12 @@ use houki::runlog::{Block, RunLog, command_line, log_path, utc_now};
 use houki::textio::Encoding;
 use houki::{
     DEFAULT_GAP_SCALE_BP, DEFAULT_MAX_EXTEND_BP, DEFAULT_MAX_EXTEND_NSL, DEFAULT_MAX_GAP_BP, Gaps,
-    Ihh12Params, IhsLayout, NslParams, Params, Populations, Reach, Region, Sites, UNLIMITED,
-    UnphasedParams, VcfFilter, XpParams, density_norm_path, is_gzip_name, norm_path, output_paths,
-    xp_norm_path,
+    Ihh12Params, IhsLayout, NslParams, Params, Populations, Reach, Region, RsbParams, Sites,
+    UNLIMITED, UnphasedParams, VcfFilter, XpParams, density_norm_path, is_gzip_name, norm_path,
+    output_paths, xp_norm_path,
 };
 
-/// PBWT-accelerated haplotype statistics: iHS, nSL, XP-EHH, XP-nSL, iHH12, H12
+/// PBWT-accelerated haplotype statistics: iHS, nSL, XP-EHH, XP-nSL, Rsb, iHH12, H12
 ///
 /// Statistics are chosen by flag; at least one is required. Each statistic
 /// writes <PREFIX>.<statistic>.out, and every run writes <PREFIX>.log.
@@ -71,17 +72,17 @@ struct Input {
     /// without it, on every sample. XP-EHH compares it with --ref-pop.
     #[arg(long, value_name = "FILE")]
     pop: Option<String>,
-    /// The reference population of XP-EHH and XP-nSL, as --pop
+    /// The reference population of XP-EHH, XP-nSL and Rsb, as --pop
     ///
-    /// XP-EHH and XP-nSL above 0 mean longer haplotypes in --pop than here.
-    /// Its samples must not be in --pop.
-    #[arg(long, value_name = "FILE", requires = "two_populations")]
+    /// XP-EHH, XP-nSL and Rsb above 0 mean longer haplotypes in --pop than
+    /// here. Its samples must not be in --pop.
+    #[arg(long, value_name = "FILE", requires = "reference")]
     ref_pop: Option<String>,
     /// Minimum minor allele frequency, for iHS, nSL, iHH12 and H12 [default: 0.05]
     ///
     /// Sites below it are removed from the panel, after rows at duplicate
-    /// positions are dropped; the four read one site set. XP-EHH and XP-nSL
-    /// have no MAF filter: they drop only the sites monomorphic in both
+    /// positions are dropped; the four read one site set. XP-EHH, XP-nSL and
+    /// Rsb have no MAF filter: they drop only the sites monomorphic in both
     /// populations together.
     #[arg(long, value_name = "MAF", value_parser = maf_value, requires = "one_population")]
     maf: Option<f64>,
@@ -114,7 +115,7 @@ struct Input {
     /// only the part before a | is read (1000 Genomes: AA=a|||).
     #[arg(long)]
     ancestral: bool,
-    /// Unphased genotypes: unphased iHS, nSL, XP-EHH and XP-nSL (Szpiech 2024)
+    /// Unphased genotypes: unphased iHS, nSL, XP-EHH, XP-nSL (Szpiech 2024) and Rsb
     ///
     /// Genotypes may be 0/1 as well as 0|1, and their phase is not read.
     /// iHS and nSL are then Szpiech (2024)'s, computed on individuals
@@ -125,7 +126,8 @@ struct Input {
     /// first when it is the larger, otherwise minus the second. Normalised as
     /// iHS is. A core more than 1 - MAF heterozygous is not scored. XP-EHH
     /// and XP-nSL compare the EHH of each population's individuals, grouped
-    /// the same way, over all its pairs. Not with iHH12 or H12.
+    /// the same way, over all its pairs; Rsb over the pairs within the core's
+    /// genotypes. Not with iHH12 or H12.
     #[arg(long, conflicts_with_all = ["ihh12", "h12"])]
     unphased: bool,
     /// Stop at the first site with bad genotypes
@@ -226,8 +228,9 @@ struct RunOptions {
 #[command(next_help_heading = "Statistics")]
 #[command(group(ArgGroup::new("one_population").args(["ihs", "nsl", "ihh12", "h12"]).multiple(true)))]
 #[command(group(ArgGroup::new("two_populations").args(["xpehh", "xpnsl"]).multiple(true)))]
+#[command(group(ArgGroup::new("reference").args(["xpehh", "xpnsl", "rsb"]).multiple(true)))]
 #[command(group(ArgGroup::new("sites_reach").args(["nsl", "xpnsl"]).multiple(true)))]
-#[command(group(ArgGroup::new("gapped").args(["ihs", "nsl", "xpehh", "xpnsl", "ihh12"]).multiple(true)))]
+#[command(group(ArgGroup::new("gapped").args(["ihs", "nsl", "xpehh", "xpnsl", "ihh12", "rsb"]).multiple(true)))]
 struct Statistics {
     /// iHS, written to <PREFIX>.ihs.out
     #[arg(long)]
@@ -255,6 +258,18 @@ struct Statistics {
     /// XP-EHH; with it, both share one pass. Normalised genome-wide.
     #[arg(long, requires_all = ["pop", "ref_pop"])]
     xpnsl: bool,
+    /// Rsb of --pop against --ref-pop, written to <PREFIX>.rsb.out
+    ///
+    /// Tang et al. (2007), by rehh's rules. In each population, nEHHS at a
+    /// site is the share of the pairs within the core's alleles that agree
+    /// from the core to that site. Its curve ends once nEHHS is at or below
+    /// --cutoff, and INES is the area above --cutoff. Columns chr, id, pos,
+    /// p1, p2, ines1, ines2 and rsb = ln(ines1 / ines2), written where both
+    /// INES are positive. The sites of XP-EHH, and its --max-extend; with
+    /// XP-EHH or XP-nSL, one pass. With --unphased, individuals by genotype,
+    /// as unphased XP-EHH. Normalised genome-wide, as XP-EHH.
+    #[arg(long, requires_all = ["pop", "ref_pop"], conflicts_with = "alt")]
+    rsb: bool,
     /// iHH12, written to <PREFIX>.ihh12.out
     ///
     /// Torres et al. (2018): iHS's integral of a haplotype homozygosity in
@@ -293,8 +308,8 @@ struct Statistics {
     /// time than two but holds both statistics at once: their totals for
     /// normalisation (16 bytes a site each) and their scan state (a few MB a
     /// thread); on 11 million sites at 44 threads about 380 MB more. The
-    /// output is the same either way. XP-EHH and XP-nSL share one pass the
-    /// same way, apart from iHS and nSL (other samples and sites).
+    /// output is the same either way. XP-EHH, XP-nSL and Rsb share one pass
+    /// the same way, apart from iHS and nSL (other samples and sites).
     #[arg(long)]
     separate_passes: bool,
     /// Use the settings docs/setup.md recommends where they differ from the defaults
@@ -318,6 +333,7 @@ enum Key {
     Ihh12,
     XpEhh,
     XpNsl,
+    Rsb,
 }
 
 impl Key {
@@ -330,6 +346,7 @@ impl Key {
             Key::Ihh12 => "iHH12",
             Key::XpEhh => "XP-EHH",
             Key::XpNsl => "XP-nSL",
+            Key::Rsb => "Rsb",
         }
     }
 
@@ -447,6 +464,7 @@ impl Statistics {
             (self.h12, "h12"),
             (self.xpehh, "xpehh"),
             (self.xpnsl, "xpnsl"),
+            (self.rsb, "rsb"),
         ]
         .into_iter()
         .filter_map(|(on, name)| on.then_some(name))
@@ -463,11 +481,12 @@ struct EhhOptions {
     /// iHS: a core's EHH curve ends once the EHH of both alleles is at or
     /// below it, and an allele whose EHH is at or below it adds nothing
     /// more. XP-EHH: a curve ends once the EHH of both populations together
-    /// is at or below it. iHH12: once EHH12 is. nSL has no cutoff (its
-    /// curves end by --max-extend-nsl).
+    /// is at or below it. iHH12: once EHH12 is. Rsb: each population's curve
+    /// ends once its nEHHS is at or below it, and INES is the area above it.
+    /// nSL has no cutoff (its curves end by --max-extend-nsl).
     #[arg(long, default_value_t = 0.05, value_parser = cutoff_value)]
     cutoff: f64,
-    /// Max extension of iHS, XP-EHH and iHH12 curves; 0 = unlimited
+    /// Max extension of iHS, XP-EHH, Rsb and iHH12 curves; 0 = unlimited
     ///
     /// Each curve is cut this far from its core; the locus
     /// is still reported. 0 removes the limit, and then houki runs on one
@@ -633,6 +652,15 @@ impl EhhOptions {
         }
     }
 
+    fn rsb(&self) -> RsbParams {
+        RsbParams {
+            cutoff: self.cutoff,
+            extend: Reach::bp(self.max_extend_bp()),
+            gaps: self.gaps(),
+            unphased: false,
+        }
+    }
+
     fn xpnsl(&self) -> XpParams {
         XpParams {
             extend: if self.max_extend_nsl > 0 {
@@ -656,7 +684,7 @@ struct NormChoice {
     /// norm_ihs or norm_nsl (the score standardised within its
     /// allele-frequency bin, over every chromosome of the run) and crit (1 if
     /// extreme, see --crit-val). Loci in bins of fewer than 20
-    /// are left out. XP-EHH: <output>.norm, the
+    /// are left out. XP-EHH, XP-nSL and Rsb: <output>.norm, the
     /// score standardised over every locus at once (no frequency bins), and
     /// crit 1 above the top cutoff, -1 below the bottom one; iHH12 the same,
     /// crit 1 above the top cutoff only. To normalise separate runs jointly (one per chromosome,
@@ -682,6 +710,13 @@ struct NormOptions {
     /// .norm file, is 1/W rounded up.
     #[arg(long, value_name = "W", conflicts_with = "bins")]
     bin_width: Option<f64>,
+    /// Bins of equal width or holding equal numbers of loci
+    ///
+    /// count: the --bins edges are quantiles of the loci's frequencies, so
+    /// that each bin holds about as many loci. Loci of one frequency stay
+    /// in one bin, so there can be fewer bins. iHS and nSL only.
+    #[arg(long, value_enum, value_name = "MODE", default_value_t = BinModeArg::Width, conflicts_with = "bin_width")]
+    bin_mode: BinModeArg,
     /// Mark |norm_ihs| (|norm_nsl|) >= this in the crit column
     #[arg(long, value_name = "X", default_value_t = 2.0)]
     crit_val: f64,
@@ -704,9 +739,118 @@ struct NormOptions {
     /// --density-norm counts loci within this many bp on each side
     #[arg(long, value_name = "BP", default_value_t = DensitySpec::DEFAULT_HALF_WINDOW, requires = "density_norm")]
     density_window: u64,
+    /// Centre each bin's scores on their mean or their median
+    ///
+    /// For every statistic. The median is less moved by a few extreme
+    /// scores (rehh centres XP-EHH and Rsb on it).
+    #[arg(long, value_enum, value_name = "CENTER", default_value_t = CenterArg::Mean)]
+    norm_center: CenterArg,
+    /// Divide by the scores' SD or their MAD
+    ///
+    /// For every statistic. MAD is the median absolute deviation from the
+    /// median, times 1.4826, which equals the SD of normal scores and is
+    /// less moved by a few extreme ones.
+    #[arg(long, value_enum, value_name = "SCALE", default_value_t = ScaleArg::Sd)]
+    norm_scale: ScaleArg,
+    /// Add logp, -log10 of the normal p-value of the normalised score
+    ///
+    /// As rehh: two-sided 2 P(Z >= |z|), right P(Z >= z) or left
+    /// P(Z <= z). A column after crit in every .norm.
+    #[arg(long, value_enum, value_name = "TAIL")]
+    p_value: Option<TailArg>,
+    /// Add logp_adj, logp adjusted for the number of loci written
+    ///
+    /// bonferroni: min(1, m p); bh: Benjamini and Hochberg (1995), as R's
+    /// p.adjust; m the loci in the .norm (in houki norm, in all files). A
+    /// column after logp.
+    #[arg(long, value_enum, value_name = "METHOD", requires = "p_value")]
+    p_adjust: Option<AdjustArg>,
+    /// Normalise the whole genome together or each chromosome alone
+    ///
+    /// chrom: each chromosome gets its own bins, centre and scale. The
+    /// --crit-percent cutoffs, the window ranks and --p-adjust stay over
+    /// every locus.
+    #[arg(long, value_enum, value_name = "BY", default_value_t = NormByArg::Genome)]
+    norm_by: NormByArg,
+    /// Normalise groups of chromosomes, each group alone
+    ///
+    /// FILE has two columns, chromosome and group (e.g. macro and micro),
+    /// so that small chromosomes share bins. Chromosomes it does not list
+    /// form one more group, with a warning.
+    #[arg(long, value_name = "FILE", conflicts_with = "norm_by")]
+    norm_groups: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum BinModeArg {
+    Width,
+    Count,
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum NormByArg {
+    Genome,
+    Chrom,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum CenterArg {
+    Mean,
+    Median,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum ScaleArg {
+    Sd,
+    Mad,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum TailArg {
+    TwoSided,
+    Right,
+    Left,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum AdjustArg {
+    Bonferroni,
+    Bh,
 }
 
 impl NormOptions {
+    /// The centre, scale and p-value columns.
+    fn method(&self) -> NormMethod {
+        NormMethod {
+            center: match self.norm_center {
+                CenterArg::Mean => Center::Mean,
+                CenterArg::Median => Center::Median,
+            },
+            scale: match self.norm_scale {
+                ScaleArg::Sd => Scale::Sd,
+                ScaleArg::Mad => Scale::Mad,
+            },
+            p_value: self.p_value.map(|t| match t {
+                TailArg::TwoSided => Tail::Both,
+                TailArg::Right => Tail::Right,
+                TailArg::Left => Tail::Left,
+            }),
+            adjust: self.p_adjust.map(|a| match a {
+                AdjustArg::Bonferroni => Adjust::Bonferroni,
+                AdjustArg::Bh => Adjust::Bh,
+            }),
+        }
+    }
+
+    /// Which chromosomes share bins; an error names the groups file.
+    fn grouping(&self) -> Result<Grouping, String> {
+        match (&self.norm_groups, self.norm_by) {
+            (Some(file), _) => Grouping::read(file),
+            (None, NormByArg::Chrom) => Ok(Grouping::Chrom),
+            (None, NormByArg::Genome) => Ok(Grouping::Genome),
+        }
+    }
+
     /// --density-norm and its window.
     fn density(&self) -> Option<DensitySpec> {
         self.density_norm.then_some(DensitySpec {
@@ -720,6 +864,7 @@ impl NormOptions {
             Some(w) if w > 0.0 && w <= 1.0 => BinSpec::Width(w),
             Some(w) => return Err(format!("--bin-width {w} is not in (0, 1]")),
             None if self.bins == 0 => return Err("--bins must be at least 1".into()),
+            None if self.bin_mode == BinModeArg::Count => BinSpec::Quantile(self.bins),
             None => BinSpec::Count(self.bins),
         };
         let crit = match self.crit_percent {
@@ -809,14 +954,14 @@ enum Command {
 /// Normalise outputs of one statistic jointly
 ///
 /// One set of frequency bins from every row of every file (XP-EHH, XP-nSL,
-/// iHH12: one bin of every row), then each file written as
-/// <file>.<BINS>bins.norm (XP-EHH, XP-nSL, iHH12: <file>.norm) beside it
+/// Rsb, iHH12: one bin of every row), then each file written as
+/// <file>.<BINS>bins.norm (XP-EHH, XP-nSL, Rsb, iHH12: <file>.norm) beside it
 /// (BGZF for a .gz input). For
 /// runs split over machines: houki --ihs --no-norm --chrom 1 ..., one per
 /// chromosome, then houki norm --ihs --files on all of them. Reads houki's
 /// and selscan's outputs, plain or detail layout, plain or gzip.
 #[derive(clap::Args)]
-#[command(group(ArgGroup::new("statistic").required(true).args(["ihs", "nsl", "xpehh", "xpnsl", "ihh12"])))]
+#[command(group(ArgGroup::new("statistic").required(true).args(["ihs", "nsl", "xpehh", "xpnsl", "rsb", "ihh12"])))]
 struct NormCommand {
     /// The files are iHS outputs
     #[arg(long)]
@@ -830,6 +975,9 @@ struct NormCommand {
     /// The files are XP-nSL outputs: one bin of every locus
     #[arg(long, conflicts_with_all = ["bins", "bin_width"])]
     xpnsl: bool,
+    /// The files are Rsb outputs: one bin of every locus
+    #[arg(long, conflicts_with_all = ["bins", "bin_width"])]
+    rsb: bool,
     /// The files are iHH12 outputs: one bin of every locus, crit for the top
     /// tail only
     #[arg(long, conflicts_with_all = ["bins", "bin_width"])]
@@ -959,6 +1107,7 @@ impl Args {
             (s.ihh12, Key::Ihh12),
             (s.xpehh, Key::XpEhh),
             (s.xpnsl, Key::XpNsl),
+            (s.rsb, Key::Rsb),
         ]
         .into_iter()
         .filter_map(|(on, k)| on.then_some(k))
@@ -1085,10 +1234,11 @@ impl Args {
         let (input, stats) = (&self.input, &self.statistics);
         let regions = input.regions()?;
         let (bins, crit) = self.norm.options.parse()?;
+        let grouping = self.norm.options.grouping()?;
         let windows = self.norm.windows.parse()?;
         let names = stats.names();
         let mut files = output_paths(&self.output.out, &names, self.output.gzip)?.into_iter();
-        // iHS and nSL by frequency bin; XP-EHH, XP-nSL and iHH12 in one
+        // iHS and nSL by frequency bin; XP-EHH, XP-nSL, Rsb and iHH12 in one
         // genome-wide bin, as selscan norm --xpehh, named <file>.norm.
         if self.norm.options.density().is_some() && !stats.ihh12 {
             return Err("--density-norm standardises iHH12: it needs --ihh12".into());
@@ -1112,6 +1262,8 @@ impl Args {
                     crit,
                     windows,
                     density,
+                    method: self.norm.options.method(),
+                    grouping: grouping.clone(),
                 }),
                 file,
                 layout: self.output.layout.into(),
@@ -1198,7 +1350,7 @@ impl Args {
             let keys: Vec<Key> = self
                 .keys()
                 .into_iter()
-                .filter(|k| !matches!(k, Key::XpEhh | Key::XpNsl))
+                .filter(|k| !matches!(k, Key::XpEhh | Key::XpNsl | Key::Rsb))
                 .collect();
             let flank = if !keys.is_empty() {
                 self.flank_bp(&keys)
@@ -1211,10 +1363,10 @@ impl Args {
                 core_maf,
             });
         }
-        // XP-EHH and XP-nSL: both populations, their polymorphic sites.
-        if stats.xpehh || stats.xpnsl {
+        // XP-EHH, XP-nSL and Rsb: both populations, their polymorphic sites.
+        if stats.xpehh || stats.xpnsl || stats.rsb {
             let (Some(pop), Some(path)) = (pop, input.ref_pop.as_deref()) else {
-                unreachable!("clap requires --pop and --ref-pop with --xpehh, --xpnsl");
+                unreachable!("clap requires --pop and --ref-pop with --xpehh, --xpnsl, --rsb");
             };
             let populations = Populations {
                 pop,
@@ -1242,10 +1394,19 @@ impl Args {
                     });
                 }
             }
+            if stats.rsb {
+                list.push(StatSpec {
+                    stat: Stat::Rsb(RsbParams {
+                        unphased: input.unphased,
+                        ..self.ehh(Key::Rsb).rsb()
+                    }),
+                    output: output(files.next().unwrap(), true, None),
+                });
+            }
             let keys: Vec<Key> = self
                 .keys()
                 .into_iter()
-                .filter(|k| matches!(k, Key::XpEhh | Key::XpNsl))
+                .filter(|k| matches!(k, Key::XpEhh | Key::XpNsl | Key::Rsb))
                 .collect();
             let flank = self.flank_bp(&keys);
             reads.push(ReadSpec {
@@ -1325,7 +1486,7 @@ impl Args {
                 format!("{} sites, every {}", stats.h12_window, stats.h12_step),
             ));
         }
-        if stats.xpehh || stats.xpnsl {
+        if stats.xpehh || stats.xpnsl || stats.rsb {
             lines.push((
                 "xp sites",
                 "polymorphic in both populations (no MAF)".into(),
@@ -1350,8 +1511,8 @@ impl Args {
             }
         };
         use Key::*;
-        let all = [Ihs, Nsl, UnphasedIhs, UnphasedNsl, Ihh12, XpEhh, XpNsl];
-        let cutoff = [Ihs, UnphasedIhs, Ihh12, XpEhh];
+        let all = [Ihs, Nsl, UnphasedIhs, UnphasedNsl, Ihh12, XpEhh, XpNsl, Rsb];
+        let cutoff = [Ihs, UnphasedIhs, Ihh12, XpEhh, Rsb];
         lines.push((
             "cutoff",
             self.per_key(&cutoff, |e| e.cutoff.to_string())
@@ -1405,11 +1566,15 @@ impl Args {
                 "within each population's core alleles (--wagh)".into(),
             ));
         }
-        if (stats.ihs && stats.nsl) || (stats.xpehh && stats.xpnsl) {
+        let xp = [stats.xpehh, stats.xpnsl, stats.rsb]
+            .into_iter()
+            .filter(|&b| b)
+            .count();
+        if (stats.ihs && stats.nsl) || xp > 1 {
             let passes = if stats.separate_passes {
                 "one per statistic (--separate-passes)"
             } else {
-                "iHS with nSL, XP-EHH with XP-nSL"
+                "iHS with nSL, XP-EHH and XP-nSL with Rsb"
             };
             lines.push(("passes", passes.into()));
         }
@@ -1514,19 +1679,32 @@ fn main() {
 /// houki norm: normalise iHS or nSL outputs jointly. Returns the exit status.
 fn norm_files(cmd: NormCommand) -> i32 {
     let (bins, crit) = match cmd.norm.parse() {
-        Ok((_, crit)) if cmd.xpehh || cmd.xpnsl || cmd.ihh12 => (BinSpec::Single, crit),
+        Ok((_, crit)) if cmd.xpehh || cmd.xpnsl || cmd.rsb || cmd.ihh12 => (BinSpec::Single, crit),
         Ok(v) => v,
         Err(e) => {
             eprintln!("error: {e}");
             return 2;
         }
     };
-    let stat = match (cmd.ihs, cmd.nsl, cmd.xpehh, cmd.xpnsl) {
-        (true, ..) => "ihs",
-        (_, true, ..) => "nsl",
-        (_, _, true, _) => "xpehh",
-        (.., true) => "xpnsl",
-        _ => "ihh12",
+    let grouping = match cmd.norm.grouping() {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return 2;
+        }
+    };
+    let stat = if cmd.ihs {
+        "ihs"
+    } else if cmd.nsl {
+        "nsl"
+    } else if cmd.xpehh {
+        "xpehh"
+    } else if cmd.xpnsl {
+        "xpnsl"
+    } else if cmd.rsb {
+        "rsb"
+    } else {
+        "ihh12"
     };
     let density = cmd.norm.density();
     if density.is_some() && !cmd.ihh12 {
@@ -1588,6 +1766,7 @@ fn norm_files(cmd: NormCommand) -> i32 {
         match bins {
             BinSpec::Width(w) => format!(" (width {w})"),
             BinSpec::Count(_) => String::new(),
+            BinSpec::Quantile(_) => " (equal-count)".to_string(),
             BinSpec::Single => " (XP-EHH: one genome-wide bin)".to_string(),
         },
         crit,
@@ -1599,6 +1778,8 @@ fn norm_files(cmd: NormCommand) -> i32 {
         crit,
         windows,
         density,
+        method: cmd.norm.method(),
+        grouping,
         detail: matches!(cmd.layout, Layout::Detail),
         threads,
         log_file,

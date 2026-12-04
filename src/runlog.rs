@@ -241,7 +241,7 @@ impl RunLog {
         self.write(&format!("{line}\n"));
     }
 
-    /// The first line of a report: `houki 1.0.0`, or `houki 1.0.0 norm`.
+    /// The first line of a report: `houki 1.1.0`, or `houki 1.1.0 norm`.
     pub fn title(&mut self, text: impl Display) {
         self.emit(&text.to_string(), Some(Style::Bold));
     }

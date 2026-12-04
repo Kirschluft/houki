@@ -1009,6 +1009,35 @@ mod tests {
     }
 
     #[test]
+    fn chunked_rsb_equals_whole_rsb() {
+        use crate::integrate::rsb::RsbParams;
+        let mut p = random_panel(9, 40, 400);
+        for (split, max_gap_bp, trunc, unphased) in [
+            (14, None, false, false),
+            (14, Some(48_000), false, false),
+            (20, Some(48_000), true, false),
+            (2, None, false, false),
+            (14, Some(48_000), false, true),
+            (4, None, true, true),
+        ] {
+            p.split = Some(split);
+            let prm = RsbParams {
+                cutoff: 0.05,
+                extend: Reach::Bp(500_000),
+                gaps: Gaps::new(20_000.0, max_gap_bp).with_trunc_ok(trunc),
+                unphased,
+            };
+            let whole = scan(&p, &plan_chunks(&p, 1, prm.reach()), 1, &prm);
+            assert!(whole.iter().any(|l| l.reported()));
+            chunked_equals_whole(
+                &p,
+                &prm,
+                &format!("split {split}, gap {max_gap_bp:?}, trunc {trunc}, unphased {unphased}"),
+            );
+        }
+    }
+
+    #[test]
     fn chunked_unphased_equals_whole_unphased() {
         use crate::integrate::unphased::UnphasedParams;
         let p = random_panel(9, 40, 400);

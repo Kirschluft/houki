@@ -2,7 +2,10 @@
 //! --ihs` (`--nsl`) `--files ...`, so that runs split over machines (one
 //! chromosome each, say) share one set of frequency bins.
 
-use super::norm::{BinSpec, BinSums, Bins, Crit, CritKind, DensitySpec, NormFormat};
+use super::norm::{
+    BinSpec, ChromScales, Crit, CritKind, DensitySpec, GroupSums, GroupedBins, Grouping, Moments,
+    NormFormat, NormMethod,
+};
 use super::windows::{Window, WindowMaker, WindowSpec};
 use crate::output::{density_norm_path, norm_header, norm_path, xp_norm_path};
 use crate::textio::{Encoding, OutFile, open_input};
@@ -16,7 +19,7 @@ fn plain_header(stat: &str) -> String {
 
 /// The output of statistic `stat`, one `houki norm` reads.
 fn output(stat: &str) -> &'static dyn crate::output::Output {
-    crate::output::output_named(stat).expect("houki norm reads ihs, nsl, xpehh, xpnsl, ihh12")
+    crate::output::output_named(stat).expect("houki norm reads ihs, nsl, xpehh, xpnsl, rsb, ihh12")
 }
 
 /// selscan's marker for a missing score; such rows are skipped, as selscan
@@ -150,15 +153,24 @@ pub struct FileNorm {
     pub written: usize,
     /// Its windows, unranked (rank all files' together), when asked for.
     pub windows: Vec<Window>,
+    /// Its written scores' moments per chromosome.
+    pub scales: ChromScales,
+}
+
+/// The chromosome of an output row: its first column.
+fn chrom_of(line: &str) -> &str {
+    line.split('\t').next().unwrap_or("")
 }
 
 /// The result of a joint normalisation.
 pub struct Normalised {
-    pub bins: Bins,
+    pub bins: GroupedBins,
     pub cutoffs: (f64, f64),
     pub files: Vec<FileNorm>,
     /// Written rows at or beyond a cutoff, over all files.
     pub extreme: usize,
+    /// The written scores' moments per chromosome, over all files.
+    pub scales: ChromScales,
 }
 
 /// Normalise the outputs `paths` of statistic `stat` jointly: one set of bins from every
@@ -168,7 +180,10 @@ pub struct Normalised {
 /// copied as they are. With `windows`, each file's written loci are also
 /// gathered into windows, returned unranked. With `density` (iHH12), the
 /// score standardised is `DensitySpec::scores`' and the files are named
-/// `<file>.density.norm`.
+/// `<file>.density.norm`. `method` sets the centre and scale and the
+/// p-value columns; median and MAD hold every score. `grouping` sets
+/// which chromosomes share bins.
+#[allow(clippy::too_many_arguments)]
 pub fn normalise_files(
     paths: &[String],
     stat: &str,
@@ -176,6 +191,8 @@ pub fn normalise_files(
     crit: Crit,
     windows: Option<WindowSpec>,
     density: Option<DensitySpec>,
+    method: NormMethod,
+    grouping: Grouping,
     threads: usize,
 ) -> std::io::Result<Normalised> {
     // With --density-norm, one read more: every file's scores, kept.
@@ -184,11 +201,33 @@ pub fn normalise_files(
         .transpose()?;
     let scores_of = |k: usize| scores.as_ref().map(|s| s[k].as_slice());
     // Pass 1 sums the bins, in file and row order, as selscan does.
-    let mut sums = BinSums::new(spec);
-    for (k, path) in paths.iter().enumerate() {
-        for_each_scored(path, stat, scores_of(k), |_, _, f, x| sums.add(f, x))?;
+    let mut sums = GroupSums::new(grouping, spec, method);
+    // Equal-count bins: every frequency first, one more read.
+    if sums.wants_freqs() {
+        for (k, path) in paths.iter().enumerate() {
+            for_each_scored(path, stat, scores_of(k), |_, line, f, _| {
+                sums.count_freq(chrom_of(line), f)
+            })?;
+        }
     }
-    let bins = sums.finish();
+    for (k, path) in paths.iter().enumerate() {
+        for_each_scored(path, stat, scores_of(k), |_, line, f, x| {
+            sums.add(chrom_of(line), f, x)
+        })?;
+    }
+    let mut bins = sums.finish();
+    // --p-adjust is over every written score: one more read.
+    if bins.adjusts() {
+        let mut written = Vec::new();
+        for (k, path) in paths.iter().enumerate() {
+            for_each_scored(path, stat, scores_of(k), |_, line, f, x| {
+                if let Some((z, true)) = bins.normalise(chrom_of(line), f, x) {
+                    written.push(z);
+                }
+            })?;
+        }
+        bins.adjust(written.into_iter());
+    }
     // --crit-percent needs every normalised score for its quantiles: one
     // more read.
     let one_tailed = NormFormat::of(stat).crit == CritKind::Upper;
@@ -197,8 +236,8 @@ pub fn normalise_files(
         Crit::Percent(_) => {
             let mut z = Vec::new();
             for (k, path) in paths.iter().enumerate() {
-                for_each_scored(path, stat, scores_of(k), |_, _, f, x| {
-                    z.extend(bins.normalise(f, x).map(|(z, _)| z))
+                for_each_scored(path, stat, scores_of(k), |_, line, f, x| {
+                    z.extend(bins.normalise(chrom_of(line), f, x).map(|(z, _)| z))
                 })?;
             }
             crit.cutoffs(&mut z, one_tailed)
@@ -206,7 +245,8 @@ pub fn normalise_files(
     });
 
     // Pass 2 writes each file; files are independent.
-    let nbins = bins.n.len();
+    // Named by the bins asked for, which equal-count bins may not all use.
+    let nbins = spec.step_and_count().1;
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results: Vec<Slot> = paths.iter().map(|_| std::sync::Mutex::new(None)).collect();
     std::thread::scope(|sc| {
@@ -230,8 +270,10 @@ pub fn normalise_files(
     });
     let mut files = Vec::new();
     let mut extreme = 0;
+    let mut scales = ChromScales::default();
     for r in results {
         let (file, e) = r.into_inner().unwrap().unwrap()?;
+        scales.merge(&file.scales);
         files.push(file);
         extreme += e;
     }
@@ -240,6 +282,7 @@ pub fn normalise_files(
         cutoffs,
         files,
         extreme,
+        scales,
     })
 }
 
@@ -249,7 +292,7 @@ fn write_one(
     path: &str,
     stat: &str,
     out: &str,
-    bins: &Bins,
+    bins: &GroupedBins,
     (lower, upper): (f64, f64),
     windows: Option<WindowSpec>,
     density: Option<&[f64]>,
@@ -263,13 +306,19 @@ fn write_one(
         Encoding::Plain
     };
     let mut w = OutFile::create(out, encoding).map_err(named(out))?;
-    w.text(&format!("{}\n", norm_header(output(stat))))
+    w.text(&format!("{}\n", norm_header(output(stat), bins.method)))
         .map_err(named(out))?;
     let mut text = Vec::new();
     let (mut written, mut extreme) = (0, 0);
+    // Moments of the chromosome being read; pushed when it changes.
+    let mut scales = ChromScales::default();
+    let (mut scale_chrom, mut moments) = (String::new(), Moments::default());
     let mut err = None;
     let rows = for_each_scored(path, stat, density, |number, line, f, x| {
-        let Some((z, true)) = bins.normalise(f, x) else {
+        let Some(group) = bins.of(chrom_of(line)) else {
+            return;
+        };
+        let Some((z, true)) = group.normalise(f, x) else {
             return;
         };
         // The plain columns, as they are: up to the last one's tab.
@@ -298,9 +347,22 @@ fn write_one(
         }
         let crit = format.crit(z, (lower, upper));
         text.extend_from_slice(plain.as_bytes());
-        let _ = writeln!(text, "\t{z:.6}\t{crit}");
+        let _ = write!(text, "\t{z:.6}\t{crit}");
+        let (lp, adj) = group.p_columns(z);
+        for v in [lp, adj].into_iter().flatten() {
+            let _ = write!(text, "\t{v:.6}");
+        }
+        text.push(b'\n');
         written += 1;
         extreme += (crit != 0) as usize;
+        let c = chrom_of(line);
+        if c != scale_chrom {
+            if moments.n > 0 {
+                scales.push(&scale_chrom, std::mem::take(&mut moments));
+            }
+            scale_chrom = c.to_string();
+        }
+        moments.add(z);
         if text.len() >= 1 << 20 && err.is_none() {
             err = w
                 .write_all(&encoding.encode(std::mem::take(&mut text)))
@@ -313,12 +375,16 @@ fn write_one(
     }
     w.write_all(&encoding.encode(text)).map_err(named(out))?;
     w.finish().map_err(named(out))?;
+    if moments.n > 0 {
+        scales.push(&scale_chrom, moments);
+    }
     let file = FileNorm {
         input: path.to_string(),
         output: out.to_string(),
         rows,
         written,
         windows: maker.map_or(Vec::new(), WindowMaker::finish),
+        scales,
     };
     Ok((file, extreme))
 }
@@ -326,6 +392,7 @@ fn write_one(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::post::norm::Bins;
 
     fn tmp(name: &str) -> String {
         let d = std::env::temp_dir().join(format!("houki-files-{}", std::process::id()));
@@ -361,17 +428,20 @@ mod tests {
             Crit::Value(2.0),
             None,
             None,
+            NormMethod::default(),
+            Grouping::Genome,
             2,
         )
         .unwrap();
         let all: Vec<f64> = (0..30).chain(0..10).map(|i| i as f64).collect();
         let want = Bins::new(all.iter().map(|&x| (0.3, x)), BinSpec::Count(10));
+        let got = &done.bins.groups[0].1;
         // 0.3 is in bin 3, [0.3, 0.4) (selscan 3.0.1 put it in bin 2: its
         // upper edge 3 * 0.1 is 0.30000000000000004).
-        assert_eq!(done.bins.n, want.n);
-        assert_eq!(done.bins.n[3], 40);
+        assert_eq!(got.n, want.n);
+        assert_eq!(got.n[3], 40);
         assert_eq!(
-            (done.bins.mean[3], done.bins.variance[3]),
+            (got.mean[3], got.variance[3]),
             (want.mean[3], want.variance[3])
         );
         // The missing score (-9999) is read but neither binned nor written.
@@ -402,6 +472,8 @@ mod tests {
             Crit::Value(2.0),
             None,
             None,
+            NormMethod::default(),
+            Grouping::Genome,
             1,
         )
         .unwrap();
@@ -429,6 +501,8 @@ mod tests {
                 Crit::Value(2.0),
                 None,
                 None,
+                NormMethod::default(),
+                Grouping::Genome,
                 1,
             )
             .err()

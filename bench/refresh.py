@@ -9,7 +9,8 @@ Stages, in order (each resumes: the scripts it calls skip every job that
 already has a record for the versions that would run):
 
   fixtures  regenerate the selscan references in tests/fixtures/
-            (bench/regen_fixtures.sh); the diff is for review
+            (bench/regen_fixtures.sh) and rehh's (bench/regen_rehh.R);
+            the diff is for review
   test      `make test`
   compat    every statistic against selscan on real data (bench/compat.py)
   tools     the tool comparison (bench/tools.py): chicken and YRI at 1 and
@@ -166,9 +167,13 @@ def repeat(db: dict, path: Path, key: str, cmd: list[str], n: int, log: Path | N
 
 
 def st_fixtures(a) -> None:
-    if "selscan" not in a.tools:
-        return say("fixtures: selscan not named, skipped")
-    sh(["sh", "bench/regen_fixtures.sh"])
+    if "selscan" not in a.tools and "rehh" not in a.tools:
+        return say("fixtures: neither selscan nor rehh named, skipped")
+    if "selscan" in a.tools:
+        sh(["sh", "bench/regen_fixtures.sh"])
+    if "rehh" in a.tools:
+        sh(["Rscript", "bench/regen_rehh.R", "tests/fixtures/tiny.vcf",
+            "tests/fixtures/tiny.rehh.rsb.tsv.gz"])
     diff = subprocess.run(["git", "diff", "--stat", "--", "tests/fixtures"], cwd=REPO,
                           capture_output=True, text=True).stdout.strip()
     say("fixtures: " + (f"CHANGED, review before committing:\n{diff}" if diff else "unchanged"))

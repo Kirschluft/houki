@@ -1065,6 +1065,89 @@ fn xp_matches_reference(name: &str, fixture: &str, cases: &[(&str, &[&str])], mi
     }
 }
 
+/// Rsb against rehh 3.2.3's `scan_hh` on tiny.vcf, the XP split above
+/// (`bench/regen_rehh.R`, tests/fixtures/README.md), unbounded as rehh, in
+/// three cases: no gap rules; a gap scale and a max gap small enough to act
+/// on tiny; and loci reaching the panel's ends kept. The same loci as those
+/// with a finite Rsb in rehh, both INES (bp there, Mb here) within houki's
+/// six decimals, and rsb within them of ln(ines1 / ines2). Normalised by
+/// the median (`--norm-center median`) with two-sided p-values, norm_rsb
+/// and logp are `ines2rsb`'s RSB and LOGPVALUE.
+#[test]
+fn rsb_matches_rehh_reference() {
+    let dir = tmp("rsb");
+    let (input, pop, ref_pop) = xp_input(&dir, u64::MAX);
+    let reference = gunzip("tiny.rehh.rsb.tsv.gz");
+    let off: &[&str] = &["--gap-scale", "0", "--max-gap", "0"];
+    let cases: [(&str, Vec<&str>); 3] = [
+        ("off", off.to_vec()),
+        ("gaps", vec!["--gap-scale", "2000", "--max-gap", "5000"]),
+        ("trunc", [off, &["--trunc-ok"]].concat()),
+    ];
+    for (case, args) in cases {
+        let theirs: BTreeMap<u64, [f64; 4]> = reference
+            .lines()
+            .skip(1)
+            .filter_map(|l| {
+                let f: Vec<&str> = l.split('\t').collect();
+                (f[0] == case).then(|| {
+                    let v = |j: usize| f[j].parse::<f64>().unwrap();
+                    (f[1].parse().unwrap(), [v(2) / 1e6, v(3) / 1e6, v(4), v(5)])
+                })
+            })
+            .collect();
+        assert!(theirs.len() > 500, "{case}: {} loci", theirs.len());
+        let out = dir.join(format!("r.{case}.rsb.out"));
+        let status = Command::new(env!("CARGO_BIN_EXE_houki"))
+            .arg("--rsb")
+            .arg(&input)
+            .arg("--pop")
+            .arg(&pop)
+            .arg("--ref-pop")
+            .arg(&ref_pop)
+            .args(["--max-extend", "0", "--layout", "plain"])
+            .args(["--norm-center", "median", "--p-value", "two-sided"])
+            .args(&args)
+            .arg("--out")
+            .arg(&out)
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{case}");
+        let norm = dir.join(format!("r.{case}.rsb.out.norm"));
+        let ours: BTreeMap<u64, [f64; 5]> = std::fs::read_to_string(&norm)
+            .unwrap()
+            .lines()
+            .skip(1)
+            .map(|l| {
+                let f: Vec<&str> = l.split('\t').collect();
+                let v = |j: usize| f[j].parse::<f64>().unwrap();
+                (f[2].parse().unwrap(), [v(5), v(6), v(7), v(8), v(10)])
+            })
+            .collect();
+        assert_eq!(
+            ours.keys().collect::<Vec<_>>(),
+            theirs.keys().collect::<Vec<_>>(),
+            "{case}: the same loci"
+        );
+        for (pos, &[a, b, z, logp]) in &theirs {
+            let [x1, x2, rsb, nz, nlogp] = ours[pos];
+            for (x, y) in [
+                (x1, a),
+                (x2, b),
+                (rsb, (a / b).ln()),
+                (nz, z),
+                (nlogp, logp),
+            ] {
+                assert!(
+                    (x - y).abs() <= 6e-7 + 1e-9 * y.abs(),
+                    "{case} {pos}: {x} vs {y}"
+                );
+            }
+        }
+    }
+}
+
 /// Every statistic, phased and unphased, under a grid of options and on a
 /// genetic map, against selscan v3.1.0 on tiny.vcf (`bench/regen_sweep.py`
 /// holds the grid; tests/fixtures/README.md). Per case: the same number of

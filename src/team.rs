@@ -142,7 +142,7 @@ const SPINS: u32 = 1 << 14;
 /// `SPINS`, except in the unit tests: their teams of up to 64 threads, three
 /// at once, oversubscribe a small machine, where every waiter spinning in
 /// turn makes a test run for hours. They yield at once unless
-/// `HOUKI_TEST_SPIN` is set (`make test-rust` sets it; CI does not).
+/// `HOUKI_TEST_SPIN` is set (`make test-spin` sets it).
 #[inline]
 fn spins() -> u32 {
     #[cfg(not(test))]
@@ -1033,6 +1033,7 @@ mod tests {
     use crate::integrate::ihh12::Ihh12Params;
     use crate::integrate::ihs::Params;
     use crate::integrate::nsl::NslParams;
+    use crate::integrate::rsb::{RsbParams, XpJointRsb, XpRsb};
     use crate::integrate::unphased::UnphasedParams;
     use crate::integrate::xpehh::XpParams;
 
@@ -1047,6 +1048,7 @@ mod tests {
 
     #[test]
     fn teams_equal_one_thread() {
+        let _serial = crate::testutil::many_threads();
         // Teams that do not divide the haplotypes, teams larger than them,
         // blocks with only one allele (small m); whole ranges and chunks
         // through the queue, every statistic of the engine.
@@ -1125,11 +1127,12 @@ mod tests {
 
     #[test]
     fn every_engine_on_teams_equals_one_thread() {
-        // XP-EHH, XP-nSL and both (`IncrementalPops`), iHH12
+        let _serial = crate::testutil::many_threads();
+        // XP-EHH, XP-nSL, both and Rsb (`IncrementalPops`), iHH12
         // (`IncrementalTop`: its largest families, with families beyond
         // `TRACKED` and stale cores at these sizes), unphased iHS and nSL
         // (`IncrementalGeno`, three symbols over individuals), unphased XP
-        // (`IncrementalGenoPops`).
+        // and Rsb (`IncrementalGenoPops`).
         let xp = |extend, max_gap_bp, unphased| XpParams {
             cutoff: 0.05,
             extend,
@@ -1146,6 +1149,12 @@ mod tests {
         let unphased_joint = XpJoint {
             xpehh: xp(Reach::Bp(2_000_000), Some(48_000), true),
             xpnsl: xp(Reach::Sites(20), None, true),
+        };
+        let rsb = RsbParams {
+            cutoff: 0.05,
+            extend: Reach::Bp(2_000_000),
+            gaps: Gaps::new(20_000.0, Some(48_000)),
+            unphased: false,
         };
         let ihh12 = Ihh12Params {
             cutoff: 0.05,
@@ -1169,6 +1178,14 @@ mod tests {
         let identical = |g: &Locus, w: &Locus| bits(g) == bits(w);
         let pair =
             |g: &(Locus, Locus), w: &(Locus, Locus)| identical(&g.0, &w.0) && identical(&g.1, &w.1);
+        let triple = |g: &(Locus, Locus, Locus), w: &(Locus, Locus, Locus)| {
+            identical(&g.0, &w.0) && identical(&g.1, &w.1) && identical(&g.2, &w.2)
+        };
+        let with_rsb = XpJointRsb {
+            xpehh: joint.xpehh,
+            xpnsl: joint.xpnsl,
+            rsb,
+        };
         for (seed, m, nsites) in [
             (1, 40, 200),
             (2, 6, 120),
@@ -1197,6 +1214,12 @@ mod tests {
                 same_on_teams(&p, &joint.xpehh, &what("XP-EHH"), identical);
                 same_on_teams(&p, &joint.xpnsl, &what("XP-nSL"), identical);
                 same_on_teams(&p, &joint, &what("XP joint"), pair);
+                same_on_teams(&p, &rsb, &what("Rsb"), identical);
+                for xp in [joint.xpehh, joint.xpnsl] {
+                    let pair_rsb = XpRsb { xp, rsb };
+                    same_on_teams(&p, &pair_rsb, &what("XP and Rsb"), pair);
+                }
+                same_on_teams(&p, &with_rsb, &what("XP joint and Rsb"), triple);
             }
             // Unphased XP: populations of whole individuals.
             for split in [2, m / 4 * 2, m - 2] {
@@ -1206,6 +1229,21 @@ mod tests {
                 same_on_teams(&p, &u.xpehh, &what("unphased XP-EHH"), identical);
                 same_on_teams(&p, &u.xpnsl, &what("unphased XP-nSL"), identical);
                 same_on_teams(&p, u, &what("unphased XP joint"), pair);
+                let rsb = RsbParams {
+                    unphased: true,
+                    ..rsb
+                };
+                same_on_teams(&p, &rsb, &what("unphased Rsb"), identical);
+                for xp in [u.xpehh, u.xpnsl] {
+                    let pair_rsb = XpRsb { xp, rsb };
+                    same_on_teams(&p, &pair_rsb, &what("unphased XP and Rsb"), pair);
+                }
+                let all = XpJointRsb {
+                    xpehh: u.xpehh,
+                    xpnsl: u.xpnsl,
+                    rsb,
+                };
+                same_on_teams(&p, &all, &what("unphased XP joint and Rsb"), triple);
             }
         }
     }

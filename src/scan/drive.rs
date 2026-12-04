@@ -259,3 +259,31 @@ pub fn pair_halves<A: LazyIntegrator, B: LazyIntegrator<Pairs = A::Pairs>>(
         .map(|(x, y)| (a.result(x), b.result(y)))
         .collect()
 }
+
+/// `halves` of three integrators sharing one direction's scan.
+pub fn triple_halves<A, B, C>(
+    p: &Panel,
+    order: &[usize],
+    ncores: usize,
+    a: &A,
+    b: &B,
+    c: &C,
+) -> Vec<(A::Half, B::Half, C::Half)>
+where
+    A: LazyIntegrator,
+    B: LazyIntegrator<Pairs = A::Pairs>,
+    C: LazyIntegrator<Pairs = A::Pairs>,
+{
+    let n = ncores.min(order.len());
+    let mut all = (
+        Lazy::new(a, n, order.len()),
+        (Lazy::new(b, n, order.len()), Lazy::new(c, n, order.len())),
+    );
+    drive_here(p, order, ncores, &mut all);
+    let (x, (y, z)) = (&all.0.cores, (&all.1.0.cores, &all.1.1.cores));
+    x.iter()
+        .zip(y)
+        .zip(z)
+        .map(|((x, y), z)| (a.result(x), b.result(y), c.result(z)))
+        .collect()
+}

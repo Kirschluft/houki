@@ -48,6 +48,7 @@ pub use input::{
 pub use integrate::ihh12::{Ihh12, Ihh12Params};
 pub use integrate::ihs::{Core, DEFAULT_GAP_SCALE_BP, DEFAULT_MAX_EXTEND_BP, Ihs, IhsNsl, Params};
 pub use integrate::nsl::{DEFAULT_MAX_EXTEND_NSL, Nsl, NslParams};
+pub use integrate::rsb::{DEFAULT_RSB_CUTOFF, Rsb, RsbParams, XpJointRsb, XpRsb};
 pub use integrate::unphased::{Unphased, UnphasedParams};
 pub use integrate::xpehh::{DEFAULT_MAX_GAP_BP, SiteSteps, XpEhh, XpJoint, XpParams};
 pub use integrate::{Gaps, Integrator, LazyIntegrator, Reach, UNLIMITED};

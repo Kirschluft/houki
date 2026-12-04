@@ -488,7 +488,7 @@ fn write_xp_window(c: &mut Cells, w: &Window, detail: bool) {
 }
 
 /// Write the windows of statistic `stat` to `path`, with a header; BGZF for
-/// a `.gz` name. XP-EHH and XP-nSL have selscan's XP columns.
+/// a `.gz` name. XP-EHH, XP-nSL and Rsb have selscan's XP columns.
 pub fn write_windows(
     path: &str,
     windows: &[Window],
@@ -496,7 +496,10 @@ pub fn write_windows(
     stat: &str,
 ) -> std::io::Result<()> {
     use crate::textio::{Encoding, OutFile};
-    let (xp, top) = (super::norm::is_xp(stat), super::norm::is_one_sided(stat));
+    let (xp, top) = (
+        super::norm::is_two_populations(stat),
+        super::norm::is_one_sided(stat),
+    );
     let (header, more) = if xp {
         (XP_WINDOW_HEADER, XP_WINDOW_DETAIL)
     } else {

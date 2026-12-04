@@ -4,7 +4,7 @@ houki follows selscan v3.1.0 for iHS (`--ihs`, `--ihs-detail`, `--pmap`),
 nSL, XP-EHH, XP-nSL, iHH12, unphased iHS and nSL, and their normalisation
 (`selscan norm`). This page shows how to get selscan's files from houki,
 lists every place where the two tools differ, and describes what houki
-adds.
+adds, including Rsb, which follows rehh.
 
 For every statistic and its normalisation, houki and selscan 3.1.0 write
 the same loci, with the same values to the precision both tools print.
@@ -254,11 +254,89 @@ None of these changes the output of a run that does not use them.
   every statistic, not only iHS. There are also extra window columns,
   `--win-step` for overlapping windows and `--win-crit` for a window
   threshold of its own.
+- **Rsb (`--rsb`).** selscan does not have it. houki follows rehh
+  3.2.3; see [Rsb and rehh](#rsb-and-rehh) below.
+- **Centre, scale and p-values of the normalisation.** `--norm-center
+  median`, `--norm-scale mad`, `--p-value` and `--p-adjust` apply to
+  every statistic, in a run and in `houki norm`. The p-value columns come
+  after `crit`, so the columns selscan writes keep their places.
+- **Grouping and equal-count bins.** `--norm-by chrom` and
+  `--norm-groups` normalise chromosomes or groups of them on their own.
+  `--bin-mode count` makes frequency bins that hold about as many loci
+  each. selscan always uses one set of equal-width bins for the whole
+  input, as houki does by default.
 - **Compressed output (`--gzip`).** `houki norm` reads it too.
 - **A run report** on stderr and a fuller log. They give the version, the
   command line, every parameter, the filter counts, the loci not written
   per chromosome, timings, peak memory, and hints where a default acts on
   the data.
+
+## Rsb and rehh
+
+Rsb has no selscan reference. houki follows rehh 3.2.3 (`scan_hh` with
+its defaults, then `ines2rsb`), with the rules cited by file and line in
+`src/integrate/rsb.rs`. It differs where houki's shared options or
+conventions apply.
+
+| Rule | rehh | houki | rehh's rule in houki |
+|---|---|---|---|
+| Step length | bp | Mb, or map units | Rsb is unchanged |
+| Reach | none | 1 Mb | `--max-extend 0` |
+| Long gaps | not capped | 20 kb cap | `--gap-scale 0` |
+| Gap limit | none | 200 kb | `--max-gap 0` |
+| Monomorphic sites | kept | dropped | none |
+| Missing data | per marker | row skipped | none |
+| Centre | median | mean | `--norm-center median` |
+| p-values | always | optional | `--p-value two-sided` |
+
+With rehh's rules set on both sides, the two tools write the same loci,
+and every INES and Rsb agrees to the six decimals houki prints. This holds
+on the test panel, on 1000 Genomes chr22 (YRI against CEU) and on two
+chicken chromosomes, with the gap rules on and off (`bench/rsb_rehh.py`).
+On those three real panels, the 1 Mb reach changed no locus, because each
+population's curve falls to the cutoff well within it.
+
+INES in houki is rehh's INES divided by 10⁶ without a map, so Rsb is the
+same. A site monomorphic in both populations is not a locus in either
+tool, but rehh keeps it as a marker that a curve can cross or end at. It
+changes the INES of the loci whose curves reach it. Remove such sites
+from rehh's input to get houki's values. Rows with missing genotypes,
+which houki skips, need the same treatment.
+
+**Rsb as rehh computes it.** Give rehh the sites houki keeps, and turn
+off houki's reach and gap rules:
+
+```r
+scan_hh(pop1, polarized = FALSE)   # and the same for pop2
+ines2rsb(scan1, scan2)
+```
+
+```sh
+houki --rsb x.vcf --pop A.txt --ref-pop B.txt --out p \
+    --max-extend 0 --gap-scale 0 --max-gap 0 \
+    --norm-center median --p-value two-sided
+```
+
+`ines1` × 10⁶ is rehh's INES of the first population. In `p.rsb.out.norm`,
+`norm_rsb` is rehh's RSB and `logp` its LOGPVALUE.
+Beyond |z| ≈ 38, rehh's p-value underflows to 0 and rehh writes the
+largest finite −log10 p plus 1, while houki computes −log10 p directly.
+
+**Unphased Rsb** (`--rsb --unphased`) has no reference. It uses the
+genotype groups of unphased XP-EHH: in each population, nEHHS at a site is
+the share of the pairs of individuals within the core's genotypes whose
+genotypes agree from the core to that site. The integration and every
+other rule are those of phased Rsb. A site where every individual of both
+populations has one genotype is not a locus, as for unphased XP-EHH.
+
+rehh's unphased rule (`scan_hh(phased = FALSE)`) is a different statistic.
+It counts only the individuals homozygous at the core, and an individual
+leaves its group once it becomes heterozygous, so EHHS is the share of them
+still homozygous over the whole stretch. On simulated neutral panels of 100
+haplotypes per population, the two unphased rules correlate at r
+0.55–0.60, and houki's follows phased Rsb more closely than rehh's does
+(r 0.85–0.86 against 0.67–0.70). See
+[research.md](research.md#331-unphased-rsb), Section 3.31.
 
 ## Not implemented
 

@@ -352,6 +352,7 @@ mod tests {
 
     #[test]
     fn teams_equal_one_thread() {
+        let _serial = crate::testutil::many_threads();
         // Teams that do not divide the haplotypes and teams larger than
         // them; windows of several sizes and steps; integer group sums, so
         // equal bit for bit.

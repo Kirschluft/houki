@@ -17,8 +17,9 @@ Scripts use `.venv/bin/python` when it exists.
 ## Tests
 
 ```sh
-make check          # fmt, clippy -D warnings, every test below, the docs checks (a few minutes)
-make test           # tests only: Rust (release and debug), Python oracles, bench and evaluation self-tests
+make check          # fmt, clippy -D warnings, the tests, the docs checks (a few minutes)
+make test           # tests only: Rust (release; unit tests in debug), Python oracles, bench and evaluation self-tests
+make test-spin      # the unit tests with spinning team members; before a release, on a quiet machine
 make test-counters  # the counters build as well; after a scan change
 make test-trace     # the trace build as well
 make hooks          # pre-commit hook running the same gates
@@ -86,9 +87,10 @@ run at once, and on which teams, is checked at the measured points.
 
 **Teams** (`src/team.rs`, `src/incremental/top.rs`). Every statistic on
 teams of 2–64 threads equals one thread bit for bit, whole and chunked.
-Under `make test`, team members wait by spinning. Under a plain `cargo
-test` they yield at once, which keeps the tests short on a machine with
-few cores. The team's recount of iHH12's largest families equals the whole
+In the tests, team members yield at once instead of spinning as they do
+in a run, and the tests with the largest teams run one at a time, which
+keeps them short on a machine with few cores or other work. `make
+test-spin` runs the unit tests with spinning team members. The team's recount of iHH12's largest families equals the whole
 recount.
 
 **H12** (`src/garud.rs`). The statistics of counts, window groups equal to
@@ -107,7 +109,8 @@ at any thread count, and a BGZF round trip.
 **Agreement with the references** (`tests/concordance.rs`). Every
 statistic, its normalisation and its windows are compared with committed
 selscan outputs, also with `--keep-low-freq`, with `--wagh`, under a grid
-of options and on a genetic map. H12 is compared with scikit-allel. Two
+of options and on a genetic map. H12 is compared with scikit-allel, and
+Rsb and its normalisation with rehh. Two
 chromosomes, unsorted input, haplotype order and the thread count are
 covered too.
 
@@ -141,8 +144,8 @@ point at their definitions.
 - **Option rules.** The parser checks the populations, and the help
   separates shared and iHS options.
 - **Several statistics in one run.** iHS with nSL, XP-EHH with XP-nSL,
-  iHS with XP-EHH, iHH12 beside iHS and nSL, and H12 beside iHS each equal
-  their own runs.
+  iHS with XP-EHH, iHH12 beside iHS and nSL, H12 beside iHS, and Rsb
+  beside XP-EHH and XP-nSL each equal their own runs.
 - **Threads.** The output is the same at any count, and the default is the
   number of physical cores.
 - **Input.** `-` reads standard input, and `--pop` equals a VCF cut to its
@@ -154,9 +157,10 @@ point at their definitions.
   AA is ALT, and `--map` changes only the integral. `--gzip`, `--layout
   plain` and `--density-norm` are covered too.
 - **Normalisation.** Windows are written by default, and their options
-  work. XP-EHH is normalised genome-wide. Split runs normalised together
-  equal one run. `houki norm` and its options work, and an unreadable file
-  is named.
+  work. XP-EHH and Rsb are normalised genome-wide. Split runs normalised
+  together equal one run. `houki norm` and its options work, and an
+  unreadable file is named. The median, MAD and p-value columns are the
+  same from a run and from `houki norm`.
 - **`--recommended`.** It equals the explicit options per statistic, with
   iHS and iHH12 at different cutoffs in one run. An option given on the
   command line overrides it, and the report lists what it applied.
@@ -174,7 +178,8 @@ Each module tests its own layer. Shared support for the unit tests is in
 built through the VCF parser, and the brute-force statistics. The
 integration tests share `tests/common/mod.rs`. A new statistic adds its
 brute-force definition to `src/testutil.rs` and tests its integrator
-against it.
+against it. The p-values are checked against values of R's `pnorm`, and
+their adjustment against a direct implementation of R's `p.adjust`.
 
 `tests/concordance.rs` sets how close the agreement with the references
 must be.
@@ -188,8 +193,10 @@ must be.
 - **Window files against `selscan norm --bp-win`.** Identical counts and
   ranks.
 - **H12 against scikit-allel.** Within 5 × 10⁻⁷.
+- **Rsb against rehh.** The same loci, and INES, Rsb, the normalised
+  score and the p-value within the six decimals houki prints.
 
-The references are made by selscan and scikit-allel, never by houki
+The references are made by selscan, scikit-allel and rehh, never by houki
 ([tests/fixtures/README.md](../tests/fixtures/README.md)).
 
 ## Fuzzing
@@ -228,7 +235,7 @@ found is fixed and kept as a unit test.
 - `{}` parsed as a region with an empty name
   ([`parses_regions`](../src/input/region.rs#L107)).
 - A position near the top of `u64` overflowed the density window
-  ([`density_scores_equal_the_brute_force`](../src/post/norm.rs#L514)).
+  ([`density_scores_equal_the_brute_force`](../src/post/norm.rs#L1396)).
 
 ## Golden outputs
 
@@ -462,7 +469,8 @@ faster without changing its output, set `houki.timing` in
 `bench/tools.json` to a new value, such as the date of the change.
 
 `make refresh` runs everything the docs report again, in stages that can
-resume (`bench/refresh.py --help`). The stages are the selscan fixtures,
+resume (`bench/refresh.py --help`). The stages are the selscan and rehh
+fixtures,
 `make test`, the real-data comparison of every statistic
 (`bench/compat.py`), the tool comparison (`bench/tools.py`), the simulated
 panels (`bench/headtohead.py`), the 1M-haplotype panel, the
@@ -567,9 +575,9 @@ sets to each kind of core. `report` prints these below the other jobs.
    hash too (nix reports the right one on the first `nix develop`).
 2. In `nix develop`, run `make refresh TOOLS=selscan` (or `hapbin`, `rehh`),
    detached. Only that tool's jobs run again, plus houki's where its output
-   has changed. For selscan, the fixtures are regenerated first and
+   has changed. For selscan and rehh, the fixtures are regenerated first and
    `make test` checks houki against them.
-3. Review what changed: `git diff tests/fixtures` (selscan only), the
+3. Review what changed: `git diff tests/fixtures` (selscan and rehh), the
    summary at the end of the log in `bench/results/refresh/`, and
    `report.txt` in the new `bench/results/compat/` directory, which says
    whether houki still agrees with selscan on every statistic.
@@ -592,6 +600,10 @@ whose data is absent.
   it.
 - **1000 Genomes, YRI**, in `1kGP/`, used by `bench/compat.py` and
   `bench/tools.py`.
+
+`bench/rsb_rehh.py` compares Rsb with rehh on chr22 (YRI against CEU) and
+on chicken chr16 and chr10. It uses the XP inputs that `bench/compat.py`
+prepares, so run that first.
 
 To time houki on any other VCF of your own, run
 

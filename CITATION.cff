@@ -7,8 +7,8 @@ title: "houki: PBWT-accelerated haplotype-based scans for positive selection"
 type: software
 authors:
   - alias: Kirschluft
-version: 1.0.0
-date-released: 2026-11-28
+version: 1.1.0
+date-released: 2026-12-04
 license: GPL-3.0-or-later
 repository-code: "https://github.com/Kirschluft/houki"
 contact:
@@ -76,3 +76,61 @@ references:
     start: e72
     year: 2006
     doi: 10.1371/journal.pbio.0040072
+  - type: article
+    title: "A new approach for using genome scans to detect recent positive selection in the human genome"
+    authors:
+      - family-names: Tang
+        given-names: Kun
+      - family-names: Thornton
+        given-names: Kevin R.
+      - family-names: Stoneking
+        given-names: Mark
+    journal: PLoS Biology
+    volume: 5
+    issue: 7
+    start: e171
+    year: 2007
+    doi: 10.1371/journal.pbio.0050171
+  - type: article
+    title: "rehh: an R package to detect footprints of selection in genome-wide SNP data from haplotype structure"
+    authors:
+      - family-names: Gautier
+        given-names: Mathieu
+      - family-names: Vitalis
+        given-names: Renaud
+    journal: Bioinformatics
+    volume: 28
+    issue: 8
+    start: 1176
+    end: 1177
+    year: 2012
+    doi: 10.1093/bioinformatics/bts115
+  - type: article
+    title: "rehh 2.0: a reimplementation of the R package rehh to detect positive selection from haplotype structure"
+    authors:
+      - family-names: Gautier
+        given-names: Mathieu
+      - family-names: Klassmann
+        given-names: Alexander
+      - family-names: Vitalis
+        given-names: Renaud
+    journal: Molecular Ecology Resources
+    volume: 17
+    issue: 1
+    start: 78
+    end: 90
+    year: 2017
+    doi: 10.1111/1755-0998.12634
+  - type: article
+    title: "Detecting selection using extended haplotype homozygosity (EHH)-based statistics in unphased or unpolarized data"
+    authors:
+      - family-names: Klassmann
+        given-names: Alexander
+      - family-names: Gautier
+        given-names: Mathieu
+    journal: PLOS ONE
+    volume: 17
+    issue: 1
+    start: e0262024
+    year: 2022
+    doi: 10.1371/journal.pone.0262024

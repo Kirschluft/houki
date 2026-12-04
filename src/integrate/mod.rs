@@ -4,6 +4,7 @@
 pub mod ihh12;
 pub mod ihs;
 pub mod nsl;
+pub mod rsb;
 mod steps;
 pub mod unphased;
 pub mod xpehh;

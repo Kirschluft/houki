@@ -128,7 +128,7 @@ distance (iHH) measures how far haplotypes typically stay identical.
 | gap scale | 20 kb |
 | H12 windows | 400 sites, every 50 sites |
 
-Experiment E4 varies the EHH cutoff. A locus whose curve crosses a gap
+Section 3.7 varies the EHH cutoff. A locus whose curve crosses a gap
 longer than the maximum gap is not written. Distance is physical, and a
 step over a gap longer than 20 kb counts as 20 kb.
 
@@ -205,8 +205,9 @@ forward in SLiM, and msprime completed the older history (ancestral size
 Region length, recombination and the two mutation rates are as in Table 1.
 Neutral sets are SLiM runs of the same demography without selection. Each
 scenario has 1,000 neutral and 500 sweep replicates, at 100 and 1,000
-haplotypes. For E21 the three two-population models were simulated again
-with 1 Mb added on each side.
+haplotypes. For Section 3.22 the three two-population models were
+simulated again with 1 Mb added on each side, and Section 3.30
+regenerated these runs from their seeds.
 
 *Table 3. SLiM models. Times are generations before the present, and each
 sweep is given as its selection coefficient s and when the allele arose.*
@@ -221,7 +222,7 @@ sweep is given as its selection coefficient s and when the allele arose.*
 - **Two populations (`xp`).** One population splits 2,001 generations ago
   into two of 10,000, and the sweep is in the first. Sweeps have s 0.005
   from 1,500 and 2,000 ago, 0.01 from 1,500, and 0.05 from 1,000 and 300.
-  E21 adds s 0.005 from 1,000 and 0.0025 from 2,000.
+  Section 3.22 adds s 0.005 from 1,000 and 0.0025 from 2,000.
 - **With migration (`xpmig`).** As `xp`, but the second population has
   size 2,000, and migration is 10⁻⁴ per generation each way. Sweeps have
   s 0.005 and 0.01 from 1,500 and 0.05 from 1,000.
@@ -247,9 +248,9 @@ switch swaps an individual's two haplotypes from a heterozygous site on.
 
 #### Recombination maps
 
-E13 repeats the constant-size, human-rate regions (1 Mb added on each
+Section 3.14 repeats the constant-size, human-rate regions (1 Mb added on each
 side) on seven recombination maps. Each map has its own neutral set (2,000
-replicates) and the seven sweep types of E11 (500 replicates each). These
+replicates) and the seven sweep types of Section 3.12 (500 replicates each). These
 are the maps.
 
 - **Uniform.** 1 cM/Mb throughout, the reference.
@@ -272,18 +273,18 @@ stdpopsim (`DeCodeSexAveraged_GRCh38`), in steps of 10 kb. Its mean rate is
 of the map (20,055 candidates). The simulations use only the map's rates,
 and no human genotypes are involved.
 
-E25 adds three sets on the same maps, again with 1 Mb added on each side.
+Section 3.26 adds three sets on the same maps, again with 1 Mb added on each side.
 
-- The E13 regions again, for unphased iHS.
+- The regions of Section 3.14 again, for unphased iHS.
 - Neutral msprime regions of two populations that split 2,001 generations
   ago from one of 10,000, as in SLiM `xp` (2,000 replicates per map).
-- SLiM `xp` with E21's two weak sweeps, run on each map except the
+- SLiM `xp` with the two weak sweeps of Section 3.22, run on each map except the
   any-segment one (300 replicates each), with SLiM neutral sets on the
   uniform map and on any segment (1,000 replicates each). SLiM simulates
   the map, and msprime completes the older history on it.
 
-On YRI against CEU, E25 uses the map's chromosome 22 as `--map`
-(Section 3.26).
+On YRI against CEU, Section 3.26 uses the map's chromosome 22 as
+`--map`.
 
 #### Scaling panels
 
@@ -319,7 +320,7 @@ Genomes high-coverage phased panel (release 2022-04-22), with the
 individuals unrelated and trio children removed. In neither dataset is the
 ancestral allele known, so allele 1 is the alternative allele.
 
-For the two-population comparison of E21, the 122 unrelated CEU
+For the two-population comparison of Section 3.22, the 122 unrelated CEU
 individuals of the same panel (244 haplotypes) were added on chromosome 22
 as the reference population, with YRI as the first.
 
@@ -355,72 +356,90 @@ the sign.
 
 ### 2.6 Experiments
 
-*Table 6. Experiments and the data they use.*
+*Table 6. Experiments, by the section that reports them, and the data
+they use.*
 
-- **E1.** Power, localisation and cost of each statistic. Data: msprime
-  regions, all 8 panels.
-- **E2.** Demographies msprime cannot model. Data: SLiM models.
-- **E3.** Robustness to data errors. Data: msprime constant-size panels with
-  errors.
-- **E4.** Effect of the EHH cutoff (0.01–0.5). Data: msprime constant-size
-  panels, 1 Mb added on each side.
-- **E5.** Effect of the EHH cutoff on real genomes. Data: chicken genome,
+- **3.1–3.4.** Power, localisation and cost of each statistic. Data:
+  msprime regions, all 8 panels.
+- **3.4–3.5.** Demographies msprime cannot model. Data: SLiM models.
+- **3.6.** Robustness to data errors. Data: msprime constant-size panels
+  with errors.
+- **3.7, Table 16.** Effect of the EHH cutoff (0.01–0.5). Data: msprime
+  constant-size panels, 1 Mb added on each side.
+- **3.7, Table 17.** Effect of the EHH cutoff (0.05–0.3) under a
+  domestication bottleneck. Data: SLiM `dom` model, the replicates of
+  Section 3.4.
+- **3.7, Table 18.** Effect of the EHH cutoff (0.05–0.3) under an old
+  bottleneck, with flanks. Data: msprime bottleneck panels, 1 Mb added on
+  each side.
+- **3.8.** Effect of the EHH cutoff on real genomes. Data: chicken genome,
   YRI chromosome 22.
-- **E6.** A known domestication locus. Data: chicken genome.
-- **E7.** Runtime and agreement with selscan. Data: scaling panels, chicken
-  genome.
-- **E8.** Effect of the EHH cutoff (0.05–0.3) under a domestication
-  bottleneck. Data: SLiM `dom` model, the E2 replicates.
-- **E9.** Effect of the EHH cutoff (0.05–0.3) under an old bottleneck, with
-  flanks. Data: msprime bottleneck panels, 1 Mb added on each side.
-- **E10.** Effect of marker density (random thinning, a higher MAF filter).
-  Data: msprime constant-size panels, 1 Mb added on each side.
-- **E11.** An extrapolated tail beyond the EHH cutoff, for iHS and iHH12.
+- **3.9.** Effect of marker density (random thinning, a higher MAF
+  filter). Data: msprime constant-size panels, 1 Mb added on each side.
+- **3.10.** A known domestication locus. Data: chicken genome.
+- **3.11.** Runtime and agreement with selscan. Data: scaling panels,
+  chicken genome.
+- **3.12.** An extrapolated tail beyond the EHH cutoff, for iHS and iHH12.
   Data: msprime constant-size regions with 1 Mb added on each side, seven
   sweep types.
-- **E12.** IHH12 standardised with the local marker density. Data: the E11
-  regions at 0.1 to 4 times the marker density; chicken genome.
-- **E13.** Effect of the local recombination rate on false positives and
+- **3.13.** IHH12 standardised with the local marker density. Data: the
+  regions of Section 3.12 at 0.1 to 4 times the marker density; chicken
+  genome.
+- **3.14.** Effect of the local recombination rate on false positives and
   power. Data: msprime constant-size regions on seven recombination maps
   (Section 2.3).
-- **E14.** Corrections for the local recombination rate: a genetic map, the
-  rate as a covariate. Data: the E13 replicates.
-- **E15.** The distance at which EHH falls to a quantile, against iHS
-  stopped at the same point. Data: the E11 regions.
-- **E16.** Merging the K most common haplotypes (K = 1 to 10), in windows
-  and integrated. Data: msprime constant-size regions with 1 Mb added on
-  each side, seven sweep types; the recurrent-mutation sweeps of E2.
-- **E17.** Which default bounds act, by dataset; a sample of the genome
-  against the whole. Data: chicken genome by chromosome, YRI chr22, four
-  simulated neutral regions.
-- **E18.** Effect of nSL's site limit. Data: the E16 sweep types at human
-  and chicken rates.
-- **E19.** Effect of the EHH cutoff on unphased iHS. Data: msprime
+- **3.15.** Corrections for the local recombination rate: a genetic map,
+  the rate as a covariate. Data: the replicates of Section 3.14.
+- **3.16.** The distance at which EHH falls to a quantile, against iHS
+  stopped at the same point. Data: the regions of Section 3.12.
+- **3.17.** Merging the K most common haplotypes (K = 1 to 10), in
+  windows and integrated. Data: msprime constant-size regions with 1 Mb
+  added on each side, seven sweep types; the recurrent-mutation sweeps of
+  Section 3.4.
+- **3.18, Table 33.** Which default bounds act, by dataset; a sample of
+  the genome against the whole. Data: chicken genome by chromosome, YRI
+  chr22, four simulated neutral regions.
+- **3.18, Table 34.** Effect of nSL's site limit. Data: the sweep types of
+  Section 3.17 at human and chicken rates.
+- **3.20.** Effect of the EHH cutoff on unphased iHS. Data: msprime
   constant-size and bottleneck panels with flanks; SLiM `dom`; chicken
   genome, YRI chromosome 22.
-- **E20.** Effect of unphased nSL's site limit. Data: the E18 sweep types,
-  constant size and the bottleneck; chicken genome, YRI chromosome 22.
-- **E21.** Settings of XP-EHH and XP-nSL, phased and unphased: cutoff, site
-  limit, `--alt`, `--wagh`. Data: SLiM `xp`, `xpmig`, `xpold` with flanks;
-  YRI against CEU, chromosome 22.
-- **E22.** `--alt` and `--keep-low-freq` for the one-population statistics.
-  Data: msprime regions, all 8 panels; chicken genome, YRI chromosome 22.
-- **E23.** H12's window (100 to 1,600 sites). Data: msprime regions, all 8
-  panels; SLiM `dom`.
-- **E24.** Which bounds act on the unphased statistics; loci added by
-  `--trunc-ok`. Data: as E17.
-- **E25.** A genetic map (`--map`) for XP-EHH and unphased iHS. Data: the
-  E13 maps: msprime one- and two-population regions, SLiM `xp`; YRI against
-  CEU, chromosome 22.
-- **E26.** Window size (50–500 kb) and `--crit-val` (2, 2.5). Data: the E22
-  default runs; chicken genome, YRI chromosome 22.
+- **3.21.** Effect of unphased nSL's site limit. Data: the sweep types of
+  Table 34, constant size and the bottleneck; chicken genome, YRI
+  chromosome 22.
+- **3.22.** Settings of XP-EHH and XP-nSL, phased and unphased: cutoff,
+  site limit, `--alt`, `--wagh`. Data: SLiM `xp`, `xpmig`, `xpold` with
+  flanks; YRI against CEU, chromosome 22.
+- **3.23.** `--alt` and `--keep-low-freq` for the one-population
+  statistics. Data: msprime regions, all 8 panels; chicken genome, YRI
+  chromosome 22.
+- **3.24.** H12's window (100 to 1,600 sites). Data: msprime regions, all
+  8 panels; SLiM `dom`.
+- **3.25.** Which bounds act on the unphased statistics; loci added by
+  `--trunc-ok`. Data: as Table 33.
+- **3.26.** A genetic map (`--map`) for XP-EHH and unphased iHS. Data: the
+  maps of Section 3.14: msprime one- and two-population regions, SLiM
+  `xp`; YRI against CEU, chromosome 22.
+- **3.27.** Window size (50–500 kb) and `--crit-val` (2, 2.5). Data: the
+  default runs of Section 3.23; chicken genome, YRI chromosome 22.
+- **3.28.** Normalising per chromosome or per chromosome class
+  (`--norm-by`, `--norm-groups`). Data: chicken genome.
+- **3.29.** Frequency bins of equal count (`--bin-mode count`) against
+  equal width, for iHS and nSL. Data: msprime regions, all 8 panels;
+  chicken genome, YRI chromosome 22.
+- **3.30.** Rsb against XP-EHH, XP-EHH `--wagh` and XP-nSL, each
+  normalised by mean and SD and by median and MAD. Data: the SLiM `xp`,
+  `xpmig`, `xpold` runs with flanks of Section 3.22.
+- **3.31.** Unphased Rsb against phased Rsb and the unphased XP
+  statistics, and against rehh's unphased rule. Data: the runs of Section
+  3.30; YRI against CEU, chromosome 22; chicken chromosomes 10 and 16.
 
 ## 3. Results
 
 ### 3.1 Overview
 
 *Table 7. Mean power over the 16 sweep scenarios at 100 and 1,000
-haplotypes, and power and cost relative to iHS (E1). Ranges are over the
+haplotypes, and power and cost relative to iHS. Ranges are over the
 eight panels. Cost is instructions per neutral region, excluding reading
 the file.*
 
@@ -462,7 +481,7 @@ the file.*
 
 ### 3.2 Sweep type
 
-*Table 9. Power by sweep group (E1), 100 / 1,000 haplotypes.*
+*Table 9. Power by sweep group, 100 / 1,000 haplotypes.*
 
 | group | iHS | nSL | iHH12 | H12 | unphased iHS | unphased nSL |
 |---|---|---|---|---|---|---|
@@ -491,7 +510,7 @@ the file.*
 ### 3.3 Localisation
 
 *Table 10. Median distance from the selected site to the highest-scoring
-locus, and the share within 100 kb (E1).*
+locus, and the share within 100 kb.*
 
 | sweeps | measure | iHS | nSL | iHH12 | H12 |
 |---|---|---|---|---|---|
@@ -508,7 +527,7 @@ locus, and the share within 100 kb (E1).*
 
 ### 3.4 Demography, sample size and marker density
 
-*Table 11. Mean power by panel property (E1). Each column averages over
+*Table 11. Mean power by panel property. Each column averages over
 the other properties.*
 
 | panel property | iHS | nSL | iHH12 | H12 | unphased iHS | unphased nSL |
@@ -527,8 +546,8 @@ the other properties.*
   their neutral scores have heavy tails (from rare homozygous genotype
   classes), which raises the threshold.
 
-*Table 12. Power for a sweep during a domestication-like bottleneck (E2,
-model `dom`). Ranges are over mutation rates and sample sizes. The old
+*Table 12. Power for a sweep during a domestication-like bottleneck (model
+`dom`). Ranges are over mutation rates and sample sizes. The old
 sweeps arose 2,000 generations ago, the recent one 250 generations ago.*
 
 | sweep | iHS | nSL | iHH12 | H12 |
@@ -547,7 +566,7 @@ sweeps arose 2,000 generations ago, the recent one 250 generations ago.*
 - nSL detects them rarely (0.04–0.19), most often at chicken-like density
   and 100 haplotypes.
 
-*Table 13. Power with soft sweeps from repeated mutation (E2, model
+*Table 13. Power with soft sweeps from repeated mutation (model
 `rec`). θ is the population mutation rate of the favoured allele.*
 
 | θ | iHS | nSL | iHH12 | H12 |
@@ -560,7 +579,7 @@ sweeps arose 2,000 generations ago, the recent one 250 generations ago.*
 
 ### 3.5 Two populations
 
-*Table 14. Power with a sweep in one of two populations (E2). Ranges are
+*Table 14. Power with a sweep in one of two populations. Ranges are
 over mutation rates and sample sizes. Each sweep is given by its model,
 *s* and when it arose, in generations ago. The `xpold` sweeps are fixed.*
 
@@ -577,7 +596,7 @@ over mutation rates and sample sizes. Each sweep is given by its model,
 
 ### 3.6 Data errors
 
-*Table 15. Mean power with errors (E3), 100 haplotypes, constant size.*
+*Table 15. Mean power with errors, 100 haplotypes, constant size.*
 
 | errors | iHS | nSL | iHH12 | H12 | unphased iHS | unphased nSL |
 |---|---|---|---|---|---|---|
@@ -601,7 +620,7 @@ over mutation rates and sample sizes. Each sweep is given by its model,
 
 ### 3.7 The EHH cutoff in simulation
 
-*Table 16. Power and work by EHH cutoff (E4), 100 / 1,000 haplotypes,
+*Table 16. Power and work by EHH cutoff, 100 / 1,000 haplotypes,
 constant size. Work and run time are relative to cutoff 0.05 (ranges over
 four panels). Run time is one thread, whole run.*
 
@@ -628,7 +647,7 @@ four panels). Run time is one thread, whole run.*
   each site and reading the file remain.
 
 *Table 17. Power and work by EHH cutoff under a domestication bottleneck
-(E8, SLiM `dom`, its three sweeps), 100 / 1,000 haplotypes. EHH work is
+(SLiM `dom`, its three sweeps), 100 / 1,000 haplotypes. EHH work is
 relative to cutoff 0.05 (ranges over four panels). Loci are the iHS loci
 kept per replicate as a share of nSL's, on the sweep from 250 generations
 ago.*
@@ -653,10 +672,10 @@ ago.*
 - nSL has no cutoff, so its values are the same at every cutoff.
 - Cutoff 0.1 lowers no statistic's power over all sweeps by more than
   0.02, in Table 16 or here.
-- The 0.05 values reproduce E2's replicates exactly.
+- The 0.05 values reproduce the replicates of Section 3.4 exactly.
 
-*Table 18. Power and work by EHH cutoff under an old bottleneck (E9,
-msprime, all 16 sweeps, 1 Mb added on each side), 100 / 1,000 haplotypes.
+*Table 18. Power and work by EHH cutoff under an old bottleneck
+(msprime, all 16 sweeps, 1 Mb added on each side), 100 / 1,000 haplotypes.
 Work and run time are relative to cutoff 0.05 (ranges over four panels).
 Run time is one thread, whole run.*
 
@@ -668,7 +687,7 @@ Run time is one thread, whole run.*
 | 0.3 | 0.74/0.79 | 0.66/0.69 | 0.79/0.79 | 0.23–0.42 | 0.81–0.89 | 0.15–0.26 |
 
 - The bottleneck (8,000 generations ago) is older than every sweep. Power
-  at 0.05 equals that at constant size (Table 16) within 0.02, as in E1.
+  at 0.05 equals that at constant size (Table 16) within 0.02, as in Table 11.
 - iHS gains power with the cutoff as at constant size (0.61 to 0.74 and
   0.72 to 0.79). The gain again comes from soft sweeps from 1% (0.55 to
   0.94 and 0.72 to 0.98) and old complete sweeps (0.41 to 0.54 and 0.57 to
@@ -684,7 +703,7 @@ Run time is one thread, whole run.*
 
 ### 3.8 The EHH cutoff on real genomes
 
-*Table 19. Agreement of each cutoff with cutoff 0.05 (E5), chicken /
+*Table 19. Agreement of each cutoff with cutoff 0.05, chicken /
 YRI chromosome 22. Window scores are the share of extreme loci in 100 kb
 windows. The chicken genome has 10,294 windows, 110 of them in the top 1%,
 and YRI 380 windows, 10 in the top 1%. The rank correlations are over the
@@ -708,8 +727,8 @@ scores per locus and the window scores. Kept counts the top-1% windows of
 
 ### 3.9 Marker density
 
-*Table 20. Power and work by marker thinning (E10), 100 / 1,000 haplotypes,
-constant size, the E4 replicates. rf keeps each VCF row with probability
+*Table 20. Power and work by marker thinning, 100 / 1,000 haplotypes,
+constant size, the replicates of Table 16. rf keeps each VCF row with probability
 f, and m0.1 raises the MAF filter to 0.1. H12 scaled shrinks its window
 and step (in sites) by f. EHH work and run time are relative to the full
 panel (ranges over four panels). Run time is one thread, whole run.*
@@ -722,7 +741,7 @@ panel (ranges over four panels). Run time is one thread, whole run.*
 | r0.1 | 0.60/0.66 | 0.58/0.65 | 0.79/0.78 | 0.15/0.21 | 0.52/0.56 | 0.03–0.08 | 0.04–0.08 | 0.09–0.11 |
 | m0.1 | 0.56/0.66 | 0.63/0.64 | 0.81/0.85 | 0.47/0.53 | – | 0.53–0.68 | 0.72–0.87 | 0.74–0.78 |
 
-- The full panel reproduces E4 at cutoff 0.05. Random thinning acts like
+- The full panel reproduces Table 16 at cutoff 0.05. Random thinning acts like
   a lower mutation rate. The chicken-rate panels at f = 0.25 match the
   human-rate panels at f = 1 within 0.03 for iHS, nSL, iHH12 and H12.
 - iHH12 keeps its power down to f = 0.25, at a quarter of the run time. At
@@ -749,7 +768,7 @@ panel (ranges over four panels). Run time is one thread, whole run.*
 ### 3.10 A known domestication locus
 
 *Table 21. Ranks of the 250 kb windows over TSHR (GRCg6a,
-5:40,973,083–41,021,853) in the chicken genome (E6). The rank is the share
+5:40,973,083–41,021,853) in the chicken genome. The rank is the share
 of windows scoring higher.*
 
 | statistic | rank of the windows over TSHR |
@@ -785,8 +804,8 @@ sparsest 10% of windows (chicken genome).*
 ### 3.11 Runtime and agreement with selscan
 
 <!-- gen:research-table23-caption -->
-*Table 23. iHS on one simulated chromosome of 1,000,000 haplotypes and 10 Mb
-(E7). selscan ran once. houki's times are the median of two runs at one
+*Table 23. iHS on one simulated chromosome of 1,000,000 haplotypes and 10
+Mb. selscan ran once. houki's times are the median of two runs at one
 thread, and of three runs at 22 threads, where iHS and nSL share one pass.*
 <!-- /gen:research-table23-caption -->
 
@@ -821,7 +840,7 @@ thread, and of three runs at 22 threads, where iHS and nSL share one pass.*
 
 ### 3.12 A tail term for the EHH integral
 
-The integral of EHH stops at the cutoff (0.05). E11 added the area of an
+The integral of EHH stops at the cutoff (0.05). This experiment added the area of an
 exponential tail beyond it. A line was fitted to log EHH over the last *K*
 integrated points, and EHH at the last point divided by the fitted decay
 rate was added to each integral (each allele for iHS, EHH12 for iHH12).
@@ -832,7 +851,7 @@ score is its most extreme locus. Under neutrality the uncut integral does
 not converge, so no true value exists, and the variants were judged by
 power.
 
-*Table 24. Power with and without the tail term (E11), mean of seven
+*Table 24. Power with and without the tail term, mean of seven
 sweep types (200 replicates each), 100 / 1,000 haplotypes. The last two
 columns give the tail as a share of the plain iHH12 on neutral loci, 100 /
 1,000 haplotypes.*
@@ -856,8 +875,8 @@ columns give the tail as a share of the plain iHH12 on neutral loci, 100 /
 
 ### 3.13 Marker density and the normalisation of iHH12
 
-iHH12 is standardised over all loci at once (`selscan norm --ihh12`). E12
-tested whether this holds when marker density varies along a genome, and
+iHH12 is standardised over all loci at once (`selscan norm --ihh12`). This
+experiment tested whether this holds when marker density varies along a genome, and
 a correction. Neutral regions were simulated at 0.1, 0.25, 0.5, 1 and 4
 times the human-rate marker density (random thinning, or the chicken
 mutation rate for 4, and at 1,000 haplotypes 0.25, 1 and 4 only), with
@@ -872,7 +891,7 @@ and equal houki's `--density-norm` on the chicken genome to the printed
 precision.
 
 *Table 25. False-positive rate of neutral regions by marker density, and
-power by the density at the sweep (E12), on a genome that mixes all
+power by the density at the sweep, on a genome that mixes all
 densities, 100 / 1,000 haplotypes. Densities are relative to the
 human-rate panel. The reference row scores each density against its own
 neutral set. The bold row is the normalisation of selscan and of houki's
@@ -912,7 +931,7 @@ default.*
   on neutral loci, 100 haplotypes) with either normalisation. The density
   does not capture the recombination rate.
 
-*Table 26. iHH12 on the chicken genome with both normalisations (E12),
+*Table 26. iHH12 on the chicken genome with both normalisations,
 with 250 kb windows ranked by the share of loci with z ≥ 2. The first row
 is the share of the 42 top-1% windows that lie in the sparsest 10% of
 windows. The slope is the least-squares slope of ln iHH12 on ln density.*
@@ -936,7 +955,7 @@ windows. The slope is the least-squares slope of ln iHH12 on ln density.*
 
 ### 3.14 Recombination-rate variation
 
-E13 asked how each statistic behaves where the recombination rate differs
+This experiment asked how each statistic behaves where the recombination rate differs
 from the rest of the genome. A scan standardises and sets its threshold
 over the whole genome, so each set was scored against the neutral set of
 its genome. That is the uniform map for the cold stretch and the hotspot,
@@ -945,7 +964,7 @@ reference scores each set against the neutral set of its own map, which a
 scan cannot do. iHH12 was scored with both normalisations of Section 3.13.
 
 *Table 27. Share of neutral regions above the genome's 1% threshold, by
-the recombination map at the region (E13), 100 / 1,000 haplotypes, 2,000
+the recombination map at the region, 100 / 1,000 haplotypes, 2,000
 regions each. Without an effect of the rate, 0.010 is expected, and 95%
 intervals are about ±0.005 at 0.010. The maps are described in
 Section 2.3.*
@@ -958,7 +977,7 @@ Section 2.3.*
 | pedigree, middle tenth | 0.007/0.006 | 0.011/0.009 | 0.000/0.000 | 0.000/0.000 | 0.009/0.005 |
 | pedigree, highest tenth | 0.006/0.021 | 0.004/0.006 | 0.000/0.000 | 0.000/0.000 | 0.002/0.003 |
 
-*Table 28. Power by the recombination map at the sweep (E13), mean over
+*Table 28. Power by the recombination map at the sweep, mean over
 seven sweep types, 100 / 1,000 haplotypes. Upper block: against the
 genome's neutral set, as a scan sees it. Lower block: against the neutral
 set of the same map.*
@@ -995,7 +1014,7 @@ set of the same map.*
   of cases against 0.57 / 0.57 with a neutral set of the same map, and at
   a high rate in 0.05 / 0.04. iHS and nSL keep 0.42–0.61 at every rate
   and are above iHH12 at average and high rates. On the uniform map
-  iHH12 is the most powerful statistic (0.78 / 0.81), as in E1.
+  iHH12 is the most powerful statistic (0.78 / 0.81), as in Table 7.
 - **iHH12 cannot be judged against the neutral set of the lowest tenth at
   1,000 haplotypes** (– in Table 28). More than 1% of those neutral
   regions have every locus at z ≥ 2, so the threshold is the highest
@@ -1014,7 +1033,8 @@ set of the same map.*
 
 ### 3.15 Corrections for the recombination rate
 
-E14 tested three corrections of iHH12 on the E13 replicates.
+This experiment tested three corrections of iHH12 on the replicates of
+Section 3.14.
 
 1. houki was given each replicate's exact genetic map (`--map`), so that
    iHH is integrated over genetic distance.
@@ -1027,7 +1047,7 @@ E14 tested three corrections of iHH12 on the E13 replicates.
 
 Scoring is as in Table 27, against the neutral set of the genome.
 
-*Table 29. iHH12 with corrections for the recombination rate (E14), 100 /
+*Table 29. iHH12 with corrections for the recombination rate, 100 /
 1,000 haplotypes. The false-positive rate (FPR) is the share of neutral
 regions above the genome's 1% threshold, and power is the mean over seven
 sweep types. Lowest, middle and highest are the tenths of the pedigree
@@ -1082,7 +1102,7 @@ score against the neutral set of the same map, without a correction.*
 
 ### 3.16 EHH quantile distances
 
-E15 tested a statistic that keeps one point of each EHH curve instead of
+This experiment tested a statistic that keeps one point of each EHH curve instead of
 its area. For each allele of a locus, *x_q* is the distance from the locus
 at which the allele's EHH first is at or below *q*, with both sides
 summed. The score is log10 of *x_q* of the derived allele over *x_q* of
@@ -1092,13 +1112,13 @@ cutoff *q* stops, so the two do the same EHH work and differ only in what
 they keep. Two forms were scored, the distance in base pairs with iHS's
 gap scaling, interpolated between sites, and the distance counted in
 sites, as nSL counts. Scores were computed by brute force in Python on the
-loci of the E11 regions within 25 kb of the selected site, and iHS at
+loci of the regions of Section 3.12 within 25 kb of the selected site, and iHS at
 cutoff 0.3 equals houki's. Each score was standardised against its own 500
 neutral replicates. A replicate's score is the share of its loci with
 |z| ≥ 2, or its most extreme locus.
 
 *Table 30. Power of the EHH quantile distances and of iHS stopped at the
-same EHH level (E15), mean of seven sweep types (200 replicates each),
+same EHH level, mean of seven sweep types (200 replicates each),
 100 / 1,000 haplotypes. EHH work is the evaluations per neutral locus
 relative to iHS at cutoff 0.05.*
 
@@ -1134,7 +1154,7 @@ relative to iHS at cutoff 0.05.*
 
 ### 3.17 Merging the K most common haplotypes
 
-E16 varied the number of haplotype classes that are merged. Take class
+This experiment varied the number of haplotype classes that are merged. Take class
 sizes *c* among *n* haplotypes, with *t*₁ ≥ *t*₂ ≥ … the largest. Then
 H1K = [Σ *c*² + 2 Σ*ᵢ*<*ⱼ*≤K *tᵢtⱼ*] / *n*² in a window, and EHH1K is the
 same over pairs, [Σ *c*(*c*−1) + 2 Σ*ᵢ*<*ⱼ*≤K *tᵢtⱼ*] / *n*(*n*−1), from a
@@ -1147,13 +1167,13 @@ Scores were computed by brute force in Python. K = 2 equals houki's iHH12,
 and K = 1, 2 and 3 its H1, H12 and H123. The data were constant-size
 regions at human rates with 1 Mb added on each side (seven sweep types,
 200 replicates each, 500 neutral), and the recurrent-mutation sweeps of
-E2 (200 replicates, 500 neutral). iHH1K was standardised in one bin
+Section 3.4 (200 replicates, 500 neutral). iHH1K was standardised in one bin
 against the neutral replicates, over the loci within 250 kb of the site,
 and a replicate's score is the share of those loci with z ≥ 2. For H1K,
 the score is the largest value of the windows (400 sites, every 50) that
 overlap the same 500 kb.
 
-*Table 31. Power at 1% FPR by the number of merged classes K (E16), 100 /
+*Table 31. Power at 1% FPR by the number of merged classes K, 100 /
 1,000 haplotypes. Hard: the mean of an ongoing sweep (s 0.01, at 0.7) and
 a complete one (s 0.05). Old: a complete sweep (s 0.01) 2,000 generations
 ago. Soft: the mean of two sweeps (to 0.9 and complete, s 0.05) from each
@@ -1202,13 +1222,13 @@ starting frequency.*
   K.
 
 The same scores were then judged as a genome scan judges them, on the
-recombination maps of E13. The neutral reference is random segments of
+recombination maps of Section 3.14. The neutral reference is random segments of
 the pedigree map (1,000 replicates). The regions scored are neutral ones
 in the lowest and the middle tenth of the local rate (1,000 each), and
 the seven sweep types at a middle and at a high rate (200 each).
 
 *Table 32. iHH1K against a genome-wide neutral reference on the pedigree
-map (E16), 1% FPR, 100 / 1,000 haplotypes. The neutral columns are
+map, 1% FPR, 100 / 1,000 haplotypes. The neutral columns are
 false-positive rates at a low and a middle rate. Hard and soft are as in
 Table 31, at a middle rate. The last two columns are the mean of seven
 sweep types at a middle and at a high rate.*
@@ -1238,13 +1258,13 @@ sweep types at a middle and at a high rate.*
 
 ### 3.18 Dataset descriptors and the bounds of the defaults
 
-E17 asked which of houki's defaults act differently on different data.
+This experiment asked which of houki's defaults act differently on different data.
 Each chicken chromosome, YRI chromosome 22 and four simulated neutral
 regions were scanned at the defaults and again with one bound lifted. A
 bound's effect is the share of loci whose printed values differ between
 the two runs, or that only one run writes.
 
-*Table 33. Descriptors at the default settings (E17). EHH evaluations are
+*Table 33. Descriptors at the default settings. EHH evaluations are
 per locus (iHS / nSL / iHH12). The chicken range is over its 33
 chromosomes. Density and gaps are measured between the loci that iHS
 writes, so they differ slightly from the run report, which counts all
@@ -1285,12 +1305,13 @@ loci kept (442 gaps over 20 kb on the chicken genome).*
   concentrated where loci are sparse (the sparsest 10% of windows hold
   1.8% of them).
 
-E18 measured nSL's power at other limits, on the sweep types of E16 at
+A second experiment measured nSL's power at other limits, on the sweep
+types of Section 3.17 at
 human and chicken mutation rates (200 replicates each, 500 neutral). nSL
 was standardised in frequency bins of the neutral replicates at the same
 limit, and the score is the share of loci with |z| ≥ 2 within 250 kb.
 
-*Table 34. Power of nSL at 1% FPR by `--max-extend-nsl` (E18), 100 / 1,000
+*Table 34. Power of nSL at 1% FPR by `--max-extend-nsl`, 100 / 1,000
 haplotypes. EHH work is relative to the default, 100 sites. Columns as in
 Table 31.*
 
@@ -1329,11 +1350,11 @@ Table 31.*
 
 ### 3.19 Settings compared against the defaults
 
-E19–E26 compared the options that change a score against their default,
+Sections 3.20–3.27 compared the options that change a score against their default,
 for the statistics that had no evaluated setting: the unphased and the
 two-population statistics, the options `--alt`, `--keep-low-freq`,
 `--wagh` and H12's window for every statistic they apply to, the genetic
-map for XP-EHH and unphased iHS (E25), and the window summary (E26). Each
+map for XP-EHH and unphased iHS (Section 3.26), and the window summary (Section 3.27). Each
 setting was compared with the default on the same replicates, each against
 its own neutral reference. Before the runs, the panels were split into
 design panels and held-out panels, and four criteria were fixed.
@@ -1349,13 +1370,13 @@ design panels and held-out panels, and four criteria were fixed.
    the top 1% (as in Table 19).
 
 A sweep group is one of Table 2's six for msprime, and a single sweep for
-SLiM. The realised FPR was 0.008–0.010 for every setting of E19–E24, and
-0.008–0.011 for every window setting of E26 (the share of neutral windows
-in the top 1%), so criterion 3 held throughout. E25 has no design and
+SLiM. The realised FPR was 0.008–0.010 for every setting of Sections
+3.20–3.25, and 0.008–0.011 for every window setting of Section 3.27 (the share of neutral windows
+in the top 1%), so criterion 3 held throughout. Section 3.26 has no design and
 held-out panels. Its map settings were judged by their false-positive
 rates on each map, their power, and criterion 4.
 
-*Table 35. Settings that met the criteria (E19–E26). Every other setting
+*Table 35. Settings that met the criteria. Every other setting
 tested failed criterion 1, 2 or both.*
 
 - **Unphased iHS, `--cutoff`** 0.025–0.3: no value met criteria 1–3.
@@ -1384,9 +1405,9 @@ tested failed criterion 1, 2 or both.*
   criteria 1–3, overlapping 56–62% and 5–6 of 10.
 - **iHH12, `--winsize` and `--crit-val`**: none.
 
-Two settings of E19–E24 met criteria 1–3. Neither met criterion 4, since
+Two settings of Sections 3.20–3.25 met criteria 1–3. Neither met criterion 4, since
 on YRI chromosome 22 they keep none of 10 and one of 5 of the default's
-top-1% windows. Of E25 and E26, the true map for XP-EHH and windows of
+top-1% windows. Of Sections 3.26 and 3.27, the true map for XP-EHH and windows of
 250 kb (500 kb at critical value 2.5) gained power, but none met criterion
 4. Windows of another size are not the default's windows, so for them
 criterion 4 counts the default's top-1% windows that a top-1% window of
@@ -1394,12 +1415,13 @@ the setting overlaps.
 
 ### 3.20 The EHH cutoff for unphased iHS
 
-E19 repeated the cutoff study of E4, E8 and E9 for unphased iHS. The
+This experiment repeated the cutoff study of Section 3.7 for unphased
+iHS. The
 design panels were the msprime constant-size panels with 1 Mb added on
 each side. The bottleneck panels with the same flanks and the SLiM `dom`
 model were held out.
 
-*Table 36. Power of unphased iHS at 1% FPR by cutoff (E19), 100 / 1,000
+*Table 36. Power of unphased iHS at 1% FPR by cutoff, 100 / 1,000
 haplotypes, mean over the 16 sweeps of a panel (for `dom`, its three).
 EHH work is relative to the default, over the design panels. The panels
 are named by demography and rate. The last column counts the default's
@@ -1425,11 +1447,11 @@ chromosome 22.*
 
 ### 3.21 The site limit of unphased nSL
 
-E20 repeated E18 with unphased nSL, with the same sweep types (200
+This experiment repeated the study of Table 34 with unphased nSL, with the same sweep types (200
 replicates each, 500 neutral). The design set was constant-size regions,
 and the bottleneck panels' demography was held out.
 
-*Table 37. Power of unphased nSL at 1% FPR by `--max-extend-nsl` (E20),
+*Table 37. Power of unphased nSL at 1% FPR by `--max-extend-nsl`,
 100 / 1,000 haplotypes. EHH work is relative to 100 sites. Hard, old and
 the soft groups are as in Table 31. EHH work and these groups are on the
 constant-size regions. The last two columns are the mean of seven sweep
@@ -1466,7 +1488,7 @@ types at constant size and with the bottleneck.*
 
 ### 3.22 Two populations
 
-E21 compared the settings of XP-EHH and XP-nSL, phased and unphased, on
+This experiment compared the settings of XP-EHH and XP-nSL, phased and unphased, on
 the three SLiM two-population models, regenerated with 1 Mb added on each
 side (Section 2.3). `xp` was the design model, `xpmig` and `xpold` were
 held out. `xp`'s own five sweeps are detected at 0.95–0.98 by every
@@ -1474,11 +1496,11 @@ setting, so two weaker sweeps were added to it (Table 3). On real data the
 settings were compared on 1000 Genomes chromosome 22, YRI against CEU
 (Section 2.4).
 
-*Table 38. Power of the two-population statistics at 1% FPR (E21), 100 /
+*Table 38. Power of the two-population statistics at 1% FPR, 100 /
 1,000 haplotypes per population, mean over the sweeps of a model and
 both mutation rates. EHH work is relative to the default, over the design
-panels. The `xp` columns are its five sweeps and the two weak ones added in
-E21. The last column counts the default's 10 top-1% windows on YRI against
+panels. The `xp` columns are its five sweeps and the two weak ones added
+for this comparison. The last column counts the default's 10 top-1% windows on YRI against
 CEU, chromosome 22, that stay in the top 1%.*
 
 | statistic | setting | EHH work | `xp` | `xp`, weak | `xpmig` | `xpold` | YRI |
@@ -1533,13 +1555,13 @@ CEU, chromosome 22, that stay in the top 1%.*
 
 ### 3.23 The alternative EHH and sites below the MAF
 
-E22 compared `--alt` (EHH as the sum of squared haplotype frequencies)
+This experiment compared `--alt` (EHH as the sum of squared haplotype frequencies)
 and `--keep-low-freq` (sites below the MAF kept for the curves and H12's
-windows, without being scored) with the default, on E1's panels without
-flanks. The constant-size panels were the design panels, and the
+windows, without being scored) with the default, on the eight msprime panels
+without flanks. The constant-size panels were the design panels, and the
 bottleneck panels were held out.
 
-*Table 39. Power at 1% FPR with `--alt` and `--keep-low-freq` (E22), 100
+*Table 39. Power at 1% FPR with `--alt` and `--keep-low-freq`, 100
 / 1,000 haplotypes, mean over the 16 sweeps of a panel. EHH work is
 relative to the default, over the design panels. The real column is as in
 Table 36, with the work on YRI chromosome 22 in brackets.*
@@ -1581,11 +1603,11 @@ Table 36, with the work on YRI chromosome 22 in brackets.*
 
 ### 3.24 H12's window
 
-E23 compared H12 windows of 100 to 1,600 sites, each with a step of an
-eighth of its length, with the default (400 sites, every 50), on E1's
-panels and the SLiM `dom` model.
+This experiment compared H12 windows of 100 to 1,600 sites, each with a step of an
+eighth of its length, with the default (400 sites, every 50), on the eight
+msprime panels and the SLiM `dom` model.
 
-*Table 40. Power of H12 at 1% FPR by window (E23), 100 / 1,000
+*Table 40. Power of H12 at 1% FPR by window, 100 / 1,000
 haplotypes, mean over the sweeps of a panel.*
 
 | sites | constant, human | constant, chicken | bottleneck, human | bottleneck, chicken | `dom`, human | `dom`, chicken |
@@ -1607,12 +1629,12 @@ haplotypes, mean over the sweeps of a panel.*
 
 ### 3.25 Bounds of the unphased statistics
 
-E24 repeated E17's comparison (Table 33) for unphased iHS and nSL, and
+This experiment repeated the comparison of Table 33 for unphased iHS and nSL, and
 counted the loci `--trunc-ok` adds: those whose curve reaches a
 chromosome's end before it ends.
 
 *Table 41. Effect of the bounds on the unphased statistics, and loci added
-by `--trunc-ok` (E24). Values are shares of loci, except for the counts of
+by `--trunc-ok`. Values are shares of loci, except for the counts of
 loci added, and the chicken range is over its 33 chromosomes.*
 
 | | chicken, genome | chicken, range | YRI chr22 |
@@ -1637,20 +1659,21 @@ loci added, and the chicken range is over its 33 chromosomes.*
 
 ### 3.26 A genetic map for XP-EHH and unphased iHS
 
-E25 repeated E14's map settings for the statistics E14 did not test:
+This experiment repeated the map settings of Section 3.15 for the
+statistics that section did not test:
 houki without a map, with each replicate's true map, and with the true map
-read every 1 Mb. Unphased iHS ran on the E13 regions. XP-EHH, phased and
+read every 1 Mb. Unphased iHS ran on the regions of Section 3.14. XP-EHH, phased and
 unphased, needs two populations, which msprime cannot combine with a
 sweep. Its false-positive rates therefore come from neutral msprime
 regions on two populations, and its power from SLiM `xp` sweeps on the
 same maps (Section 2.3), each judged against neutral sets from its own
-simulator. As in E13, every set was normalised and thresholded on the
+simulator. As in Section 3.14, every set was normalised and thresholded on the
 neutral set of its genome, with the same map setting. That is the uniform
 map for the cold stretch and the hotspot, and any segment for the
 pedigree-map tenths.
 
 *Table 42. Share of neutral regions above the genome's 1% threshold, by
-the recombination map at the region and the map given to houki (E25), 100
+the recombination map at the region and the map given to houki, 100
 / 1,000 haplotypes (per population for XP-EHH), 2,000 regions each.*
 
 | statistic | map at the region | no map | true map | true map every 1 Mb |
@@ -1672,9 +1695,9 @@ the recombination map at the region and the map given to houki (E25), 100
 | | pedigree, highest tenth | 0.004/0.003 | 0.002/0.003 | 0.004/0.003 |
 
 *Table 43. Power by the recombination map at the sweep and the map given
-to houki (E25), against the genome's neutral set, 100 / 1,000 haplotypes.
-For unphased iHS, the mean is over E13's seven sweep types (msprime). For
-XP-EHH, it is over E21's two weak `xp` sweeps (SLiM, 300 replicates
+to houki, against the genome's neutral set, 100 / 1,000 haplotypes.
+For unphased iHS, the mean is over the seven sweep types of Section 3.14 (msprime).
+For XP-EHH, it is over the two weak `xp` sweeps of Section 3.22 (SLiM, 300 replicates
 each).*
 
 | statistic | map at the sweep | no map | true map | true map every 1 Mb |
@@ -1725,9 +1748,9 @@ each).*
 
 ### 3.27 Window size and the critical value
 
-E26 compared window summaries of 50, 100, 250 and 500 kb, each with
+This experiment compared window summaries of 50, 100, 250 and 500 kb, each with
 `--crit-val` 2 and 2.5, against the default (100 kb, 2). The runs were
-E22's default runs on E1's panels, and nothing was simulated again. Each
+the default runs of Section 3.23 on the eight msprime panels, and nothing was simulated again. Each
 2 Mb region was divided into windows as houki's window summary does
 ([usage.md](usage.md), Windows). A locus counts as extreme at |z| ≥ the
 critical value (for iHH12, z ≥ it). Windows with fewer than 10 loci are
@@ -1745,7 +1768,7 @@ stored default outputs were normalised again with `houki norm` at each
 setting.
 
 *Table 44. Power of the window holding the selected site, at the top 1% of
-windows (E26), mean over the sweeps and the four panels of each
+windows, mean over the sweeps and the four panels of each
 demography, constant size / bottleneck. The last column is the share of
 neutral windows in the top 1%, over every statistic and panel.*
 
@@ -1760,7 +1783,7 @@ neutral windows in the top 1%, over every statistic and panel.*
 | 500 | 2 | 0.59/0.58 | 0.62/0.62 | 0.74/0.76 | 0.49/0.47 | 0.48/0.47 | 0.010–0.011 |
 | 500 | 2.5 | 0.61/0.59 | 0.62/0.62 | 0.76/0.77 | 0.43/0.41 | 0.41/0.39 | 0.010–0.011 |
 
-*Table 45. Real genomes (E26): the default's top-1% windows overlapped by a
+*Table 45. Real genomes: the default's top-1% windows overlapped by a
 top-1% window of the setting, chicken genome / YRI chromosome 22.*
 
 | kb | crit | iHS | nSL | iHH12 | unphased iHS | unphased nSL |
@@ -1802,6 +1825,327 @@ top-1% window of the setting, chicken genome / YRI chromosome 22.*
   also 2.5 for iHS and nSL) and of 500 kb at 2.5 (iHS, nSL) met criteria
   1–3. None met criterion 4.
 
+### 3.28 Normalising per chromosome or per class
+
+This experiment asked whether one set of genome-wide bins treats chromosomes of
+different size alike. The chicken genome has five macrochromosomes, five
+intermediate ones (6–10), 22 microchromosomes (11–33, without 29) and Z.
+Microchromosomes recombine faster and are denser in genes. iHS was
+scanned once without normalisation and then normalised by `houki norm`
+three ways: over the whole genome (the default), per chromosome
+(`--norm-by chrom`) and per class (`--norm-groups` with the four classes
+above). XP-EHH compared two halves of the 49 birds drawn at random (25
+and 24). They come from one breed, so XP-EHH has no signal here and shows
+how a null spreads over the classes. The top 1% of loci was marked with
+`--crit-percent 0.01`, whose cutoffs stay genome-wide under every
+setting. The top 1% of windows is houki's window ranking (100 kb,
+ranked within groups of similar locus count). Its baseline is each
+class's share of the ranked windows, not of the loci.
+
+*Table 46. iHS on the chicken genome, per chromosome class: share
+of loci, of the top-1% loci and of the top-1% windows, in %, normalised
+over the genome / per chromosome / per class.*
+
+| class | loci | top-1% loci | windows | top-1% windows |
+|---|---|---|---|---|
+| macro | 62.5 | 64.9/60.8/62.5 | 58.9 | 71.8/70.9/69.1 |
+| intermediate | 15.0 | 7.7/15.7/15.6 | 14.2 | 1.8/15.5/13.6 |
+| micro | 19.0 | 26.1/20.3/18.9 | 19.3 | 19.1/9.1/13.6 |
+| Z | 3.6 | 1.4/3.2/3.0 | 7.7 | 7.3/4.5/3.6 |
+| n | 11.27 M | 112,686 | 10,294 | 110 |
+
+*Table 47. XP-EHH between two random halves of the birds, as
+Table 46.*
+
+| class | loci | top-1% loci | windows | top-1% windows |
+|---|---|---|---|---|
+| macro | 62.4 | 60.7/62.4/62.7 | 58.8 | 55.0/57.7/57.3 |
+| intermediate | 15.1 | 11.4/15.0/14.4 | 14.2 | 8.2/10.9/11.8 |
+| micro | 19.1 | 25.7/20.7/20.9 | 19.3 | 32.3/28.6/25.9 |
+| Z | 3.4 | 2.3/1.9/2.0 | 7.7 | 4.5/2.7/5.0 |
+| n | 12.15 M | 121,520 | 10,313 | 220 |
+
+- **Genome-wide bins put iHS's top loci on the microchromosomes.** They
+  hold 19.0% of the loci and 26.1% of the top 1%. The intermediate
+  chromosomes hold 15.0% and 7.7%, and 2 of the 110 top windows.
+- **Per chromosome or per class, iHS's top loci follow the loci.** Each
+  class's share of the top 1% is within 1.7 points of its share of the
+  loci per chromosome, and within 0.6 points per class.
+- **The top windows move with the loci, but macrochromosomes keep more
+  than their share.** The intermediate class gains 15 windows per
+  chromosome and 13 per class. Microchromosomes fall from 21 windows to
+  10 and 15, below their 19.3% of the ranked windows. Macrochromosomes
+  hold 69–72% of the top windows under every setting, against 59% of the
+  ranked windows. With 110 windows, one window is 0.9 points.
+- **The XP-EHH null is uneven over the classes too.** Genome-wide, the
+  microchromosomes hold 25.7% of the top loci and 32.3% of the top
+  windows, against 19.1% of the loci. Per chromosome and per class, the
+  top loci come within 2 points of the locus shares, while the
+  microchromosomes still hold 26–29% of the top windows.
+- **Per chromosome, small chromosomes lose loci.** 247 iHS loci on
+  chromosomes 30 and 32 fall in frequency bins of fewer than 20 loci and
+  are not normalised. Per class, none is lost. XP-EHH, with one bin per
+  group, loses none either way.
+- The genome-wide cutoffs move little: |z| from 2.78 to 2.74 (lower) and
+  from 2.39 to 2.36 (upper) for iHS.
+
+The same outputs set the threshold of the report's hint to normalise
+chromosomes apart. Under one genome-wide scale, the SD of a chromosome's
+normalised scores shows how well that scale fits it. Table 48 gives the
+mean of |SD − 1| over the chromosomes with at least 1,000 loci, weighted
+by their loci. For a human baseline with several chromosomes, iHS and
+nSL were run on the 1000 Genomes YRI samples, chromosomes 13–22, and
+normalised together by `houki norm`.
+
+*Table 48. Spread of the chromosomes' SD of normalised scores:
+range and loci-weighted mean of |SD − 1|.*
+
+| data | statistic | normalised | SD range | mean \|SD − 1\| |
+|---|---|---|---|---|
+| chicken, 33 chr. | iHS | genome | 0.84–1.51 | 0.060 |
+| | iHS | per class | 0.86–1.41 | 0.047 |
+| | iHS | per chromosome | 0.99–1.00 | 0.000 |
+| | XP-EHH | genome | 0.64–1.15 | 0.083 |
+| YRI, chr. 13–22 | iHS | genome | 0.94–1.10 | 0.031 |
+| | nSL | genome | 0.95–1.14 | 0.035 |
+
+- Chicken's genome-wide scale fits its chromosomes about twice as
+  unevenly as the human one fits chromosomes 13–22. The hint fires from
+  0.05, which separates the two, and needs at least three chromosomes of
+  1,000 loci.
+- The share of extreme loci in the smallest, middle and largest third of
+  the chicken loci (ordered by chromosome length) does not separate
+  them: 1.0%, 0.9% and 1.1% for iHS. The microchromosomes' excess and the
+  intermediate chromosomes' deficit fall in the same third.
+
+### 3.29 Frequency bins of equal count
+
+This experiment compared houki's 100 frequency bins of equal width with 100 bins
+holding about as many loci each (`--bin-mode count`), for iHS and nSL.
+The eight msprime panels were simulated again from their seeds (2,000 neutral
+replicates and 500 per sweep), and each panel was normalised against its
+neutral replicates as in Section 3.1, once per mode. Equal-count edges came from
+the neutral loci's frequencies. Power is the region score of Section 2.5 at 1% FPR,
+the mean over the sweeps. On the real genomes, the default outputs were
+normalised again with `houki norm` in each mode.
+
+*Table 49. Equal-width / equal-count bins: bins holding loci, and
+power at 1% FPR, mean over the sweeps of each panel.*
+
+| panel | iHS bins | iHS power | nSL bins | nSL power |
+|---|---|---|---|---|
+| const human 100 | 91/71 | 0.567/0.566 | 91/63 | 0.638/0.640 |
+| const human 1,000 | 91/100 | 0.680/0.683 | 91/100 | 0.687/0.680 |
+| const chicken 100 | 91/71 | 0.566/0.567 | 91/63 | 0.693/0.692 |
+| const chicken 1,000 | 91/100 | 0.693/0.692 | 91/100 | 0.690/0.689 |
+| bottleneck human 100 | 91/72 | 0.566/0.569 | 91/64 | 0.635/0.634 |
+| bottleneck human 1,000 | 91/100 | 0.680/0.673 | 91/100 | 0.662/0.662 |
+| bottleneck chicken 100 | 91/72 | 0.561/0.558 | 91/64 | 0.687/0.683 |
+| bottleneck chicken 1,000 | 91/100 | 0.697/0.700 | 91/100 | 0.684/0.688 |
+
+- **Equal-count bins change power by at most 0.007** on every panel and
+  for both statistics, within the confidence intervals of ±0.02. The
+  realised FPR is 0.0100 in both modes.
+- **No locus is lost in either mode.** With the MAF filter at 0.05, every
+  bin of equal width holds at least 20 neutral loci on every panel, and
+  on the chicken genome and YRI chromosome 22 as well.
+- **With 100 haplotypes there are fewer bins.** Frequencies are
+  multiples of 1/100, and the low ones each hold more than 1% of the
+  loci, so equal-count bins merge into 63–72. On the real genomes they
+  are 75 (chicken, 98 haplotypes) and 78 (YRI, 240 haplotypes).
+- **On YRI chromosome 22 the bins are more even**: 682–4,334 loci per
+  bin, against 163–12,208 with equal width. The number of extreme iHS
+  loci changes by less than 1% on both genomes.
+
+### 3.30 Rsb against the XP statistics
+
+This experiment compared Rsb with XP-EHH, XP-EHH `--wagh` and XP-nSL, all at houki's
+defaults (Rsb with the 1 Mb reach and the gap rules), on the three
+two-population models with flanks and the same replicates as Section
+3.22.
+Each statistic was normalised against its model's neutral replicates in
+one bin, once by mean and SD and once by median and MAD (`--norm-center
+median --norm-scale mad`). The region score is that of Section 3.22, the share of loci
+with *z* ≥ 2 within 250 kb of the centre, since the sweep is in `--pop`.
+XP-EHH, `--wagh` and XP-nSL reproduce the thresholds and power exactly
+(Table 38).
+
+*Table 50. Power at 1% FPR, 100 / 1,000 haplotypes per population,
+mean over the sweeps of a model and both mutation rates. Columns as in
+Table 38.*
+
+| statistic | normalisation | `xp` | `xp`, weak | `xpmig` | `xpold` |
+|---|---|---|---|---|---|
+| XP-EHH | mean/SD | 0.97/0.98 | 0.37/0.38 | 0.65/0.69 | 0.94/0.96 |
+|  | median/MAD | 0.97/0.98 | 0.37/0.39 | 0.65/0.69 | 0.94/0.96 |
+| XP-EHH `--wagh` | mean/SD | 0.97/0.98 | 0.38/0.40 | 0.66/0.71 | 0.94/0.96 |
+|  | median/MAD | 0.97/0.98 | 0.38/0.40 | 0.66/0.70 | 0.94/0.96 |
+| XP-nSL | mean/SD | 0.97/0.97 | 0.36/0.34 | 0.75/0.80 | 0.94/0.97 |
+|  | median/MAD | 0.97/0.97 | 0.36/0.35 | 0.75/0.80 | 0.94/0.96 |
+| Rsb | mean/SD | 0.98/0.98 | 0.40/0.45 | 0.77/0.82 | 0.86/0.93 |
+|  | median/MAD | 0.98/0.98 | 0.40/0.45 | 0.78/0.82 | 0.85/0.93 |
+
+*Table 51. Power at 1% FPR per sweep, mean/SD, 100 / 1,000
+haplotypes, mean over both mutation rates. The first two `xp` rows are
+the weak sweeps.*
+
+| model | s | t | XP-EHH | `--wagh` | XP-nSL | Rsb |
+|---|---|---|---|---|---|---|
+| `xp` | 0.0025 | 2000 | 0.38/0.41 | 0.39/0.42 | 0.37/0.37 | 0.39/0.46 |
+|  | 0.005 | 1000 | 0.35/0.36 | 0.37/0.37 | 0.34/0.32 | 0.42/0.44 |
+|  | 0.005 | 1500 | 0.88/0.90 | 0.89/0.90 | 0.87/0.87 | 0.90/0.92 |
+|  | 0.005 | 2000 | 0.98/0.98 | 0.98/0.99 | 0.98/0.98 | 0.98/0.99 |
+|  | 0.01 | 1500 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 |
+|  | 0.05 | 300 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 |
+|  | 0.05 | 1000 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 |
+| `xpmig` | 0.005 | 1500 | 0.70/0.72 | 0.72/0.75 | 0.74/0.78 | 0.74/0.78 |
+|  | 0.01 | 1500 | 0.49/0.54 | 0.49/0.55 | 0.66/0.73 | 0.63/0.70 |
+|  | 0.05 | 1000 | 0.76/0.81 | 0.76/0.82 | 0.84/0.89 | 0.95/0.98 |
+| `xpold` | 0.005 | 4000 | 0.86/0.90 | 0.85/0.90 | 0.85/0.91 | 0.69/0.84 |
+|  | 0.01 | 4000 | 0.97/0.99 | 0.97/0.99 | 0.97/0.99 | 0.89/0.96 |
+|  | 0.05 | 3000 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 |
+
+*Table 52. Pearson correlation of Rsb with each XP statistic on the
+neutral replicates, over the loci both write, range over the two
+mutation rates. Spearman's is within 0.02 of it.*
+
+| model | haplotypes | XP-EHH | `--wagh` | XP-nSL |
+|---|---|---|---|---|
+| `xp` | 100 | 0.73 | 0.97 | 0.72 |
+|  | 1,000 | 0.81 | 0.98 | 0.77–0.79 |
+| `xpmig` | 100 | 0.68–0.70 | 0.93 | 0.60–0.64 |
+|  | 1,000 | 0.75–0.76 | 0.93–0.94 | 0.64–0.68 |
+| `xpold` | 100 | 0.67–0.68 | 0.96–0.97 | 0.65–0.67 |
+|  | 1,000 | 0.76–0.77 | 0.97–0.98 | 0.73–0.75 |
+
+- **Rsb has the highest power with migration and on the weak sweeps, and
+  the lowest after the old split.** With migration it reaches 0.77/0.82,
+  against 0.65/0.69 for XP-EHH and 0.75/0.80 for XP-nSL; its gain is in
+  the strong sweep (0.95/0.98 against 0.76–0.84/0.81–0.89). On `xpold` it
+  reaches 0.86/0.93 against 0.94–0.96, and on the oldest weak sweep
+  0.69/0.84 against 0.85–0.86/0.90–0.91.
+- **Median and MAD change power by at most 0.01** for every statistic and
+  model. The realised FPR is 0.0100 in both.
+- **Rsb follows `--wagh` closely** (r 0.93–0.98). Both compute each
+  population's homozygosity over the pairs within its core alleles. With
+  XP-EHH and XP-nSL, r is 0.60–0.81, lowest with migration and at 100
+  haplotypes.
+
+### 3.31 Unphased Rsb
+
+This experiment compared unphased Rsb (`--rsb --unphased`) with phased
+Rsb on the runs and replicates of Section 3.30. Unphased Rsb groups individuals by genotype, as
+unphased XP-EHH does. In each population, nEHHS is the share of the pairs
+of individuals within the core's genotypes whose genotypes still agree.
+Normalisation, region score and FPR are as in Section 3.30. Phased Rsb
+reproduces its thresholds and power exactly. The unphased XP-EHH and XP-nSL columns
+are those of Table 38.
+
+*Table 53. Power at 1% FPR, 100 / 1,000 haplotypes per population,
+mean over the sweeps of a model and both mutation rates. Columns as in
+Table 38.*
+
+| statistic | `xp` | `xp`, weak | `xpmig` | `xpold` |
+|---|---|---|---|---|
+| Rsb | 0.98/0.98 | 0.40/0.45 | 0.77/0.82 | 0.86/0.93 |
+| Rsb unphased | 0.97/0.97 | 0.34/0.33 | 0.58/0.59 | 0.96/0.97 |
+| XP-EHH unphased | 0.96/0.96 | 0.28/0.27 | 0.49/0.52 | 0.96/0.98 |
+| XP-nSL unphased | 0.96/0.96 | 0.27/0.27 | 0.50/0.55 | 0.97/0.98 |
+
+*Table 54. Power at 1% FPR per sweep, 100 / 1,000 haplotypes, mean
+over both mutation rates. The first two `xp` rows are the weak sweeps.
+"u" marks the unphased statistics.*
+
+| model | s | t | Rsb | u Rsb | u XP-EHH | u XP-nSL |
+|---|---|---|---|---|---|---|
+| `xp` | 0.0025 | 2000 | 0.39/0.46 | 0.36/0.37 | 0.30/0.30 | 0.29/0.30 |
+|  | 0.005 | 1000 | 0.42/0.44 | 0.31/0.30 | 0.25/0.23 | 0.25/0.23 |
+|  | 0.005 | 1500 | 0.90/0.92 | 0.87/0.86 | 0.84/0.83 | 0.83/0.83 |
+|  | 0.005 | 2000 | 0.98/0.99 | 0.99/0.98 | 0.98/0.98 | 0.98/0.98 |
+|  | 0.01 | 1500 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 |
+|  | 0.05 | 300 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 |
+|  | 0.05 | 1000 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 |
+| `xpmig` | 0.005 | 1500 | 0.74/0.78 | 0.68/0.69 | 0.63/0.65 | 0.63/0.66 |
+|  | 0.01 | 1500 | 0.63/0.70 | 0.48/0.49 | 0.42/0.43 | 0.42/0.47 |
+|  | 0.05 | 1000 | 0.95/0.98 | 0.59/0.60 | 0.44/0.47 | 0.44/0.53 |
+| `xpold` | 0.005 | 4000 | 0.69/0.84 | 0.89/0.93 | 0.91/0.93 | 0.91/0.94 |
+|  | 0.01 | 4000 | 0.89/0.96 | 0.98/0.99 | 0.99/0.99 | 0.99/0.99 |
+|  | 0.05 | 3000 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 | 1.00/1.00 |
+
+*Table 55. Phased against unphased, each statistic on the neutral
+replicates, normalised scores over the loci both write, range over
+both mutation rates. Pearson r / share of the top 1% of loci.*
+
+| model | haplotypes | XP-EHH | XP-nSL | Rsb |
+|---|---|---|---|---|
+| `xp` | 100 | 0.86–0.87 / 0.50–0.52 | 0.87–0.88 / 0.52 | 0.83–0.85 / 0.44–0.46 |
+|  | 1,000 | 0.87–0.89 / 0.51–0.55 | 0.90 / 0.59 | 0.85–0.87 / 0.47–0.50 |
+| `xpmig` | 100 | 0.83–0.84 / 0.36–0.39 | 0.88 / 0.39–0.40 | 0.83–0.85 / 0.35–0.38 |
+|  | 1,000 | 0.84–0.85 / 0.36–0.39 | 0.92 / 0.44–0.45 | 0.85–0.86 / 0.37–0.39 |
+| `xpold` | 100 | 0.88–0.89 / 0.53–0.56 | 0.88–0.90 / 0.54–0.57 | 0.84–0.86 / 0.45–0.48 |
+|  | 1,000 | 0.89–0.90 / 0.55–0.58 | 0.91 / 0.60–0.61 | 0.86–0.88 / 0.48–0.51 |
+
+rehh's unphased rule (`scan_hh(phased = FALSE)`) counts only the
+individuals homozygous at the core, each in a group of its own, and EHHS
+is the share of them that stay homozygous. It was compared on a subset:
+20 neutral replicates and 20 of the strongest sweep of each model, human
+mutation rate, 100 haplotypes, both tools without a reach and with houki's
+gap rules. houki's phased Rsb equals rehh's there (r 1.000, every top-1%
+locus shared).
+
+*Table 56. Raw Rsb of houki's and rehh's unphased rules against phased Rsb
+and against each other (the subset above). Pearson r / share of the top 1% of
+loci.*
+
+| model | replicates | houki u ~ phased | rehh u ~ phased | houki u ~ rehh u |
+|---|---|---|---|---|
+| `xp` | neutral | 0.85 / 0.46 | 0.69 / 0.34 | 0.56 / 0.21 |
+|  | s 0.05, t 300 | 0.93 / 0.61 | 0.93 / 0.51 | 0.87 / 0.37 |
+| `xpmig` | neutral | 0.86 / 0.37 | 0.70 / 0.15 | 0.60 / 0.11 |
+|  | s 0.05, t 1000 | 0.89 / 0.56 | 0.85 / 0.28 | 0.76 / 0.23 |
+| `xpold` | neutral | 0.86 / 0.50 | 0.67 / 0.29 | 0.55 / 0.21 |
+|  | s 0.05, t 3000 | 0.92 / 0.57 | 0.84 / 0.45 | 0.77 / 0.32 |
+
+On real data, the phased and unphased statistics were run at the defaults
+on 1000 Genomes chromosome 22 (YRI against CEU, 120 and 122 individuals)
+and on chicken chromosomes 10 and 16, each split into two halves of 24
+individuals.
+
+*Table 57. Phased against unphased on real data, normalised scores over
+the loci both write. Pearson r / share of the top 1% of loci; for
+chromosome 22 also the shared top 5% of 100 kb windows (of 19). Chicken
+chromosome 16 has 24 windows.*
+
+| data | XP-EHH | XP-nSL | Rsb |
+|---|---|---|---|
+| YRI–CEU chr22 | 0.83 / 0.46 | 0.88 / 0.51 | 0.83 / 0.45 |
+| windows | 13 | 14 | 11 |
+| chicken chr10 | 0.72 / 0.03 | 0.84 / 0.34 | 0.71 / 0.14 |
+| chicken chr16 | 0.60 / 0.24 | 0.64 / 0.27 | 0.53 / 0.28 |
+
+- **Unphased Rsb has the highest power of the unphased statistics** on the
+  weak sweeps (0.34/0.33 against 0.27–0.28) and with migration (0.58/0.59
+  against 0.49–0.55). On the strong `xp` sweeps and on `xpold` all three
+  are within 0.01–0.02.
+- **Phase matters most for Rsb with migration.** Unphased Rsb loses 0.19
+  and 0.23 there, most in the strong sweep (0.95/0.98 to 0.59/0.60). On
+  `xpold` it gains 0.10 and 0.04, as the unphased XP statistics do (Table
+  38), and lacks phased Rsb's weakness there. It gains nothing from 1,000
+  haplotypes over 100, where phased Rsb gains up to 0.07.
+- **Unphased Rsb follows phased Rsb nearly as closely as the unphased XP
+  statistics follow theirs.** Its r is 0.83–0.88, against 0.83–0.90 for
+  XP-EHH and 0.87–0.92 for XP-nSL. The gap to XP-EHH is largest after the
+  old split (0.84–0.88 against 0.88–0.90), and with migration there is
+  none. The share of the top 1% follows from r: two normal scores at r
+  0.85 share 45% of their top 1%.
+- **houki's unphased rule is closer to phased Rsb than rehh's** on every
+  model, most on neutral loci (r 0.85–0.86 against 0.67–0.70) and with
+  migration. The two unphased rules correlate at r 0.55–0.87.
+- **On real data, the three statistics lose about as much without phase.**
+  On chromosome 22 unphased Rsb keeps r 0.83, as XP-EHH. In the chicken
+  halves of 24 individuals every statistic agrees less, and XP-EHH and Rsb
+  keep 3% and 14% of their top 1%.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.**
@@ -1811,13 +2155,13 @@ top-1% window of the setting, chicken genome / YRI chromosome 22.*
   but iHH12 and H12 do not (Tables 22 and 27). For iHH12, the marker
   density can be corrected (Table 25), but the recombination rate cannot
   be corrected in this way (Table 27), and no correction tested removed
-  its effect at every scale (Table 29). Only E13, E14 and E25 varied the
+  its effect at every scale (Table 29). Only Sections 3.14, 3.15 and 3.26 varied the
   recombination rate, and every other experiment used a uniform rate.
 - **The region score was chosen on the same simulations.** Absolute power
   is therefore slightly optimistic. Comparisons between statistics are not
   affected.
 - **Regions are 2 Mb.** Strong or old sweeps can reach the region's ends.
-  E4 added 1 Mb on each side to avoid this.
+  The cutoff study (Section 3.7) added 1 Mb on each side to avoid this.
 - **Scenarios are weighted equally.** How often each kind of sweep occurs
   in nature is not modelled.
 - **The cutoff study used constant size and two bottlenecks.** The recent
@@ -1838,64 +2182,91 @@ Every replicate's random seeds derive from its scenario name and number,
 so replicates are regenerated instead of stored. Each experiment runs from
 the repository after `nix develop` and `make venv`.
 
-*Table 46. Commands for each experiment.*
+*Table 58. Commands for each experiment, by the section that reports it,
+and its run time at 64 parallel jobs unless stated.*
 
-- **E1.** `make eval`
-- **E2.** `make eval-slim`
-- **E3.** `prototype/evaluate.py run --errors`, then `score --errors`,
-  `report --errors`
-- **E4.** `make eval-cutoffs`
-- **E5.** `prototype/evaluate.py analyse cutoffs-real`
-- **E6.** `prototype/evaluate.py tshr`
-- **E7.** `bench/scale_sim.py`, `bench/scale_run.py`; `docs/benchmarks.md`
-- **E8.** `prototype/evaluate.py run --cutoffs-dom`, then `score
-  --cutoffs-dom`, `report --cutoffs-dom` (after E2's `slim` step)
-- **E9.** `prototype/evaluate.py run --cutoffs-bottleneck`, then `score
-  --cutoffs-bottleneck`, `report --cutoffs-bottleneck`
-- **E10.** `prototype/evaluate.py run --thinning`, then `score --thinning`,
-  `report --thinning` (after E4, for its comparison)
-- **E11.** `prototype/evaluation/shape.py run --root bench/results/shape --n
-  100` (and `--n 1000`), then `analyse`
-- **E12.** `prototype/evaluation/shape.py run --density --root
+- **3.1–3.4.** `make eval` (half an hour)
+- **3.4–3.5.** `make eval-slim` (35 minutes)
+- **3.6.** `prototype/evaluate.py run --errors`, then `score --errors`,
+  `report --errors` (1.8 h)
+- **3.7, Table 16.** `make eval-cutoffs` (2.4 h)
+- **3.7, Table 17.** `prototype/evaluate.py run --cutoffs-dom`, then
+  `score --cutoffs-dom`, `report --cutoffs-dom`, after the `slim` step of
+  Section 3.4 (5 minutes)
+- **3.7, Table 18.** `prototype/evaluate.py run --cutoffs-bottleneck`,
+  then `score --cutoffs-bottleneck`, `report --cutoffs-bottleneck` (1.1 h)
+- **3.8.** `prototype/evaluate.py analyse cutoffs-real`
+- **3.9.** `prototype/evaluate.py run --thinning`, then `score
+  --thinning`, `report --thinning`, after Table 16 for its comparison
+  (1.4 h)
+- **3.10.** `prototype/evaluate.py tshr`
+- **3.11.** `bench/scale_sim.py`, `bench/scale_run.py`;
+  `docs/benchmarks.md`
+- **3.12.** `prototype/evaluation/shape.py run --root bench/results/shape
+  --n 100` (and `--n 1000`), then `analyse` (15 minutes with Section 3.16)
+- **3.13.** `prototype/evaluation/shape.py run --density --root
   bench/results/p2 --n 100` (and `--n 1000`), then
   `prototype/evaluation/density.py design`; `prototype/evaluation/density.py
-  real <iHH12 output>`
-- **E13.** `make eval-rmaps` (the map of Section 2.3 unpacked into
-  `data/maps/decode2010/`)
-- **E14.** after E13: `prototype/evaluate.py run --rmaps --gmap t
-  --neutral-reps 2000 --root bench/results/p3` (and `--gmap s`), then
+  real <iHH12 output>` (1.2 h)
+- **3.14.** `make eval-rmaps`, with the map of Section 2.3 unpacked into
+  `data/maps/decode2010/` (17 minutes)
+- **3.15.** after Section 3.14: `prototype/evaluate.py run --rmaps --gmap
+  t --neutral-reps 2000 --root bench/results/p3` (and `--gmap s`), then
   `prototype/evaluation/recomb.py --gmap t` (and `s`);
   `prototype/evaluation/recomb_cov.py`,
-  `prototype/evaluation/recomb_bins.py`
-- **E15.** after E11's `run`: `prototype/evaluation/shape.py quantiles` with
-  the same options
-- **E16.** `prototype/evaluation/merge.py run --root bench/results/s9 --n
-  100` (and `--n 1000`), then `prototype/evaluation/merge.py table` with the
-  same options (after E2's `slim` step); Table 32: both with `--rmaps
-  --neutral-reps 1000` (E13's map)
-- **E17.** `prototype/tune.py profile`, then `prototype/tune.py sample` (the
-  chicken genome split by chromosome in `data/bench/real_chr/`)
-- **E18.** `prototype/tune.py nsl`; on the real genomes
-  `prototype/evaluate.py analyse nsl-real`
-- **E19.** `prototype/evaluate.py run --exp x1`, then `score --exp x1`,
+  `prototype/evaluation/recomb_bins.py` (31 minutes)
+- **3.16.** after the `run` step of Section 3.12:
+  `prototype/evaluation/shape.py quantiles` with the same options
+- **3.17.** `prototype/evaluation/merge.py run --root bench/results/s9 --n
+  100` (and `--n 1000`), then `prototype/evaluation/merge.py table` with
+  the same options, after the `slim` step of Section 3.4 (23 minutes);
+  Table 32: both with `--rmaps --neutral-reps 1000`, on the map of
+  Section 3.14 (1.1 h)
+- **3.18, Table 33.** `prototype/tune.py profile`, then `prototype/tune.py
+  sample`, with the chicken genome split by chromosome in
+  `data/bench/real_chr/` (2 minutes)
+- **3.18, Table 34.** `prototype/tune.py nsl`; on the real genomes
+  `prototype/evaluate.py analyse nsl-real` (7 minutes)
+- **3.20.** `prototype/evaluate.py run --exp x1`, then `score --exp x1`,
   `report --exp x1`; on the real genomes `prototype/evaluate.py analyse
-  x1-real`
-- **E20.** `prototype/tune.py nsl --unphased --demography const` (and
-  `bottleneck`); `prototype/evaluate.py analyse x2-real`
-- **E21.** `prototype/evaluate.py slim --exp x3`, then `run`, `score`,
-  `report` with `--exp x3`; `prototype/evaluate.py analyse x3-real`
-- **E22.** as E19 with `--exp x4`; `prototype/evaluate.py analyse x4-real`
-- **E23.** as E19 with `--exp x5`
-- **E24.** `prototype/tune.py profile`
-- **E25.** `prototype/evaluate.py run --exp x7` (with `--match const-`,
+  x1-real` (2.2 h at 80 jobs)
+- **3.21.** `prototype/tune.py nsl --unphased --demography const` (and
+  `bottleneck`); `prototype/evaluate.py analyse x2-real` (10 minutes at 80
+  jobs)
+- **3.22.** `prototype/evaluate.py slim --exp x3`, then `run`, `score`,
+  `report` with `--exp x3`; `prototype/evaluate.py analyse x3-real` (3.9 h
+  of forward simulation and 9.4 h of scans at 80 jobs)
+- **3.23.** as Section 3.20 with `--exp x4`; `prototype/evaluate.py
+  analyse x4-real` (1.3 h at 80 jobs)
+- **3.24.** as Section 3.20 with `--exp x5` (1 h at 80 jobs)
+- **3.25.** `prototype/tune.py profile` (3 minutes at 80 jobs)
+- **3.26.** `prototype/evaluate.py run --exp x7` (with `--match const-`,
   `split-`), `slim --exp x7 --sweep-reps 300`, `run --exp x7 --match xp-
   --sweep-reps 300`, then `prototype/evaluation/recomb_x7.py`;
-  `prototype/evaluate.py analyse x7-real` (all in
-  `bench/results/rec/x7x8.sh`)
-- **E26.** after E22: `prototype/evaluation/windows_x8.py`;
-  `prototype/evaluate.py analyse x8-real`
+  `prototype/evaluate.py analyse x7-real`, all in
+  `bench/results/rec/x7x8.sh` (2.6 h of forward simulation and 1.6 h of
+  scans at 80 jobs)
+- **3.27.** after Section 3.23: `prototype/evaluation/windows_x8.py`;
+  `prototype/evaluate.py analyse x8-real` (6 minutes at 80 jobs)
+- **3.28.** `prototype/evaluation/normby.py`; Table 48
+  `prototype/evaluation/spread.py`, whose docstring has the YRI runs
+  (4 minutes, most of it the analysis)
+- **3.29.** `prototype/evaluation/bincount.py run`, then `score`
+  (28 minutes at 32 jobs)
+- **3.30.** `prototype/evaluate.py slim --exp x3`, then
+  `prototype/evaluation/rsb.py run`, then `score` (4.4 h of forward
+  simulation and 1.6 h of scans, on a machine shared with another job)
+- **3.31.** after Section 3.30: `prototype/evaluation/ursb.py run`,
+  `run-xp`, then `score`; `ursb.py rehh` for the rehh subset; real data:
+  houki with `--xpehh --xpnsl --rsb`, with and without `--unphased`, on
+  the panels of `bench/rsb_rehh.py` (at 32 jobs on a shared machine, 57
+  minutes of scans for Rsb, 31 minutes for the unphased XP statistics and
+  2 minutes for the rehh subset)
 
-E13 needs the pedigree map. Download
+The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
+at 80 jobs.
+
+Section 3.14 needs the pedigree map. Download
 `https://stdpopsim.s3.us-west-2.amazonaws.com/genetic_maps/HomSap/DeCodeSexAveraged_GRCh38.tar.gz`
 (SHA-256 `431feece641a720021b1834b97867cbc9842617a11aff6cdd4138af4ac910459`)
 and unpack it into `data/maps/decode2010/`.
@@ -1903,14 +2274,7 @@ and unpack it into `data/maps/decode2010/`.
 Run Python scripts as `.venv/bin/python -I`. Results are written to
 `bench/results/`, which is not versioned. The `metrics*.csv` files hold
 every power value with its confidence interval, AUC and localisation, at
-1% and 5% FPR. At 64 parallel jobs E1 takes half an hour, E2 35 minutes,
-E3 1.8 h, E4 2.4 h, E8 5 minutes, E9 1.1 h, E10 1.4 h, E11 and E15 together
-15 minutes, E12 1.2 h, E13 17 minutes, E14 31 minutes, E16 23 minutes and
-1.1 h on the maps, E17 2 minutes, E18 7 minutes. At 80 parallel jobs E19
-takes 2.2 h, E20 10 minutes, E21 3.9 h of forward simulation and 9.4 h of
-scans, E22 1.3 h, E23 1 h, E24 3 minutes, E25 2.6 h of forward simulation
-and 1.6 h of scans, E26 6 minutes, and the real-genome comparisons
-of E19–E22 4 minutes.
+1% and 5% FPR.
 
 ## 6. Open questions
 

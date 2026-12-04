@@ -7,7 +7,7 @@
 mod drive;
 mod eager;
 
-pub use drive::{Members, drive, halves, pair_halves};
+pub use drive::{Members, drive, halves, pair_halves, triple_halves};
 pub use eager::scan_direction;
 pub(crate) use eager::trace_halves;
 
@@ -101,7 +101,7 @@ impl Loci for Vec<Locus> {
 }
 
 /// A core's result as the loci of the statistics it holds: one for a single
-/// statistic, two for a joint scan (`IhsNsl`).
+/// statistic, two or three for a joint scan (`IhsNsl`, `XpJointRsb`).
 pub trait Outputs: Copy + Send + Sync {
     /// How many statistics.
     const N: usize;
@@ -122,6 +122,14 @@ impl Outputs for (Locus, Locus) {
     #[inline]
     fn output(&self, i: usize) -> Locus {
         if i == 0 { self.0 } else { self.1 }
+    }
+}
+
+impl Outputs for (Locus, Locus, Locus) {
+    const N: usize = 3;
+    #[inline]
+    fn output(&self, i: usize) -> Locus {
+        [self.0, self.1, self.2][i]
     }
 }
 
@@ -241,12 +249,25 @@ impl Join for Half {
     }
 }
 
-/// Two statistics scanned together (`IhsNsl`, `XpJoint`).
+/// Two statistics scanned together (`IhsNsl`, `XpJoint`, `XpRsb`).
 impl Join for (Half, Half) {
     type Out = (Locus, Locus);
     #[inline]
     fn join(r: (Half, Half), l: (Half, Half)) -> (Locus, Locus) {
         (Half::join(r.0, l.0), Half::join(r.1, l.1))
+    }
+}
+
+/// Three statistics scanned together (`XpJointRsb`).
+impl Join for (Half, Half, Half) {
+    type Out = (Locus, Locus, Locus);
+    #[inline]
+    fn join(r: (Half, Half, Half), l: (Half, Half, Half)) -> (Locus, Locus, Locus) {
+        (
+            Half::join(r.0, l.0),
+            Half::join(r.1, l.1),
+            Half::join(r.2, l.2),
+        )
     }
 }
 

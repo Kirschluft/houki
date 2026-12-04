@@ -55,6 +55,10 @@ STATS = {
     "xpnsl": (["--xpnsl"], "xpnsl"),
     "uxpehh": (["--xpehh", "--unphased"], "xpehh"),
     "uxpnsl": (["--xpnsl", "--unphased"], "xpnsl"),
+    # Rsb, A against B as XP (E30, prototype/evaluation/rsb.py).
+    "rsb": (["--rsb"], "rsb"),
+    # Unphased Rsb (E31, prototype/evaluation/ursb.py).
+    "ursb": (["--rsb", "--unphased"], "rsb"),
 }
 ONE_POP = ("ihs", "nsl", "ihh12", "h12", "uihs", "unsl")
 # xp: XP-EHH and XP-nSL, and the phased one-population statistics within A.
@@ -84,7 +88,9 @@ REC_STATS = {
 
 
 def is_xp_stat(st: str) -> bool:
-    return st.removeprefix("u").startswith("xp")
+    """Two-population statistics: --ref-pop, and p1 as the frequency."""
+    st = st.removeprefix("u")
+    return st == "rsb" or st.startswith("xp")
 
 
 # X7: the statistics --map changes, of those not evaluated with a map before.

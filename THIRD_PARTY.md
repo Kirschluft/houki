@@ -87,7 +87,7 @@ development shell (`flake.nix`) and `.venv` provide them.
 | scikit-allel | 1.3.13 | MIT | reference for H12 |
 | selscan | 3.1.0 | GPL-3.0 | reference and benchmarks (above) |
 | hapbin | 1.3.0 | GPL-3.0-or-later | benchmarks |
-| rehh | 3.2.3 | GPL (>= 2) | benchmarks |
+| rehh | 3.2.3 | GPL (>= 2) | reference for Rsb, benchmarks |
 | R | 4.6.1 | GPL-2.0-or-later | runs rehh |
 | data.table | | MPL-2.0 | rehh's VCF reader |
 | R.utils | | LGPL (>= 2.1) | rehh's VCF reader |

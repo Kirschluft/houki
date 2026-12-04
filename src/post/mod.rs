@@ -2,4 +2,5 @@
 
 pub mod files;
 pub mod norm;
+pub mod pvalue;
 pub mod windows;

@@ -2,7 +2,7 @@
 
 use crate::garud::GarudWindow;
 use crate::panel::Panel;
-use crate::post::norm::{Bins, NormFormat};
+use crate::post::norm::{Bins, NormFormat, NormMethod};
 use crate::runlog::Report;
 use crate::scan::{Ihh, Loci, Locus};
 use crate::textio::{Table, is_special};
@@ -550,6 +550,41 @@ impl Output for XpOutput {
     }
 }
 
+/// Rsb: chr, id, pos, p1, p2, ines1, ines2, rsb, 1 the population studied
+/// and 2 the reference; p1 and p2 the frequency of allele 1 in each, ines1
+/// and ines2 a `Locus`'s allele 1 and allele 0 sides, and rsb = ln(ines1 /
+/// ines2), as rehh's `ines2rsb`. Written where both INES are positive (rehh
+/// leaves the others NA) and the locus is not cut short.
+pub struct RsbOutput;
+pub const RSB: RsbOutput = RsbOutput;
+
+impl Output for RsbOutput {
+    fn name(&self) -> &'static str {
+        "rsb"
+    }
+    fn plain_header(&self) -> String {
+        "chr\tid\tpos\tp1\tp2\tines1\tines2\trsb".into()
+    }
+    fn detail_header(&self) -> &'static str {
+        "\tines1_left\tines1_right\tines2_left\tines2_right"
+    }
+    fn score(&self, k: Ihh) -> f64 {
+        (k.ihh1 / k.ihh0).ln()
+    }
+    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh) {
+        let split = p.split.expect("Rsb reads two populations");
+        let ones_a = p.ones_below(s, split);
+        c.text(&p.chrom)
+            .int(p.first_id + s)
+            .int(p.pos[s])
+            .float(ones_a as f64 / split as f64)
+            .float((p.n1[s] - ones_a) as f64 / (p.m - split) as f64)
+            .float(k.ihh1)
+            .float(k.ihh0)
+            .float(self.score(k));
+    }
+}
+
 /// iHH12, as selscan --ihh12: chr, id, pos, freq (of allele 1), ihh12;
 /// detail adds its left and right parts. Every locus not cut short is
 /// written, iHH12 0 included.
@@ -630,6 +665,7 @@ pub fn output_named(stat: &str) -> Option<&'static dyn Output> {
         "nsl" => &NSL,
         "xpehh" => &XPEHH,
         "xpnsl" => &XPNSL,
+        "rsb" => &RSB,
         "ihh12" => &IHH12,
         _ => return None,
     })
@@ -664,8 +700,13 @@ pub fn format_rows<R: Loci + ?Sized>(
 
 /// Column names of a normalised output, as `selscan norm`'s: the plain
 /// columns, `norm_<stat>`, `crit`.
-pub fn norm_header(o: &dyn Output) -> String {
-    format!("{}\tnorm_{}\tcrit", o.plain_header(), o.name())
+pub fn norm_header(o: &dyn Output, method: NormMethod) -> String {
+    format!(
+        "{}\tnorm_{}\tcrit{}",
+        o.plain_header(),
+        o.name(),
+        method.extra_header()
+    )
 }
 
 /// Rows `lo..hi` of the normalised output, from what normalisation kept
@@ -705,7 +746,12 @@ pub fn format_norm_rows(
             continue;
         };
         o.columns(&mut c, p, s, k);
-        c.float(z).int(format.crit(z, cutoffs)).end_row();
+        c.float(z).int(format.crit(z, cutoffs));
+        let (lp, adj) = bins.p_columns(z);
+        for v in [lp, adj].into_iter().flatten() {
+            c.float(v);
+        }
+        c.end_row();
         rows += 1;
     }
     (c.into_bytes(), rows)

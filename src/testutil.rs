@@ -3,14 +3,25 @@
 //! Compiled for tests only. A new statistic adds its brute-force definition
 //! here, next to `brute_ihs`, and tests its integrator against it.
 
-use crate::integrate::Gaps;
 use crate::integrate::ihh12::Ihh12Params;
 use crate::integrate::ihs::Params;
 use crate::integrate::nsl::NslParams;
+use crate::integrate::rsb::RsbParams;
 use crate::integrate::xpehh::XpParams;
+use crate::integrate::{Gaps, Reach};
 use crate::panel::Panel;
 use crate::scan::Locus;
 use std::collections::HashMap;
+
+/// Held by tests that start teams of many threads (up to 64), so that no
+/// two run at once: the test harness runs tests in parallel, and several
+/// such teams together oversubscribe the machine, which makes every one of
+/// them slow, most of all when it is busy with other work.
+pub fn many_threads() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // A failed test poisons the lock; the others still run.
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// xorshift64*, so the tests need no dependency.
 pub struct Rng(pub u64);
@@ -445,6 +456,109 @@ pub fn brute_xpehh(p: &Panel, prm: &XpParams) -> Vec<Locus> {
                 ihh0_left: l0,
                 ihh0_right: r0,
                 truncated: rt || lt,
+            }
+        })
+        .collect()
+}
+
+/// Rsb's INES by rehh 3.2.3's code (`integrate::rsb`): for each population
+/// and side, the groups of its haplotypes identical from the core on, nEHHS
+/// as calc_ehhs.c computes it, and integrate.c's interpolated area above the
+/// cutoff, step by step; plus houki's reach. INES of the first population in
+/// `ihh1_*`, of the second in `ihh0_*`. A locus whose curve crosses a gap
+/// over --max-gap or reaches a sequence end above the cutoff is truncated.
+/// Quadratic, and independent of the PBWT.
+pub fn brute_rsb(p: &Panel, prm: &RsbParams) -> Vec<Locus> {
+    // Unphased: the samples are individuals, haplotypes 2i and 2i+1, and
+    // their symbol the genotype (`integrate::rsb`).
+    let ploidy = if prm.unphased { 2 } else { 1 };
+    let split = p.split.expect("two populations") / ploidy;
+    let m = p.m / ploidy;
+    let symbol =
+        |site: usize, i: usize| -> u8 { (0..ploidy).map(|j| p.allele(site, ploidy * i + j)).sum() };
+    let floor = prm.cutoff;
+    // homozygosity.c:14-28, phased: sum g(g - 1) / (n (n - 1.0)), 0 below
+    // two haplotypes.
+    let homozygosity = |keys: &[Vec<u8>]| -> f64 {
+        let n = keys.len();
+        if n < 2 {
+            return 0.0;
+        }
+        let mut groups: HashMap<&[u8], usize> = HashMap::new();
+        for key in keys {
+            *groups.entry(key.as_slice()).or_default() += 1;
+        }
+        let sum: f64 = groups.values().map(|&g| g as f64 * (g as f64 - 1.0)).sum();
+        sum / (n as f64 * (n as f64 - 1.0))
+    };
+    // One side of one population's core: (area, cut).
+    let one_side = |core: usize, haps: std::ops::Range<usize>, path: &[usize]| -> (f64, bool) {
+        let mut keys: Vec<Vec<u8>> = haps.clone().map(|h| vec![symbol(core, h)]).collect();
+        // The homozygosity of the core's alleles; none where no allele
+        // occurs twice (calc_ehhs.c:113-116): INES 0.
+        let focal = homozygosity(&keys);
+        if focal == 0.0 {
+            return (0.0, false);
+        }
+        let (mut y0, mut area, mut prev) = (1.0, 0.0, core);
+        for (k, &site) in path.iter().enumerate() {
+            // integrate.c:18-24: a gap over --max-gap in the support.
+            if prm.gaps.crosses(p.pos[prev], p.pos[site]) {
+                return (area, true);
+            }
+            // :25-27: the step capped at the gap scale (Mb).
+            let dx = (p.coord[site] - p.coord[prev])
+                .abs()
+                .min(prm.gaps.scale_bp() / 1e6);
+            for (key, h) in keys.iter_mut().zip(haps.clone()) {
+                key.push(symbol(site, h));
+            }
+            // calc_ehhs.c:30 and :61-62, then the stop at :71-78.
+            let y = homozygosity(&keys) / focal;
+            if y <= prm.cutoff {
+                // integrate.c:32: down to 0 from y0, the area above the floor.
+                area += dx * (y0 - floor) * (y0 - floor) / (2.0 * y0);
+                return (area, false);
+            }
+            area += dx * ((y0 + y) / 2.0 - floor);
+            (y0, prev) = (y, site);
+            let reached = match prm.extend {
+                Reach::Bp(bp) => p.pos[site].abs_diff(p.pos[core]) >= bp,
+                Reach::Sites(s) => k + 1 >= s,
+                _ => false,
+            };
+            if reached {
+                return (area, false);
+            }
+        }
+        // integrate.c:8-10: above the cutoff at the sequence end.
+        (area, !prm.gaps.trunc_ok())
+    };
+    (0..p.nsites())
+        .map(|c| {
+            // Unphased, a core where every individual has one genotype is
+            // not scored (xpihh.cpp:697-707).
+            if prm.unphased && (0..m).all(|i| symbol(c, i) == symbol(c, 0)) {
+                return Locus {
+                    ihh1_left: 0.0,
+                    ihh1_right: 0.0,
+                    ihh0_left: 0.0,
+                    ihh0_right: 0.0,
+                    truncated: false,
+                };
+            }
+            let right: Vec<usize> = (c + 1..p.nsites()).collect();
+            let left: Vec<usize> = (0..c).rev().collect();
+            let (r1, rt1) = one_side(c, 0..split, &right);
+            let (l1, lt1) = one_side(c, 0..split, &left);
+            let (r0, rt0) = one_side(c, split..m, &right);
+            let (l0, lt0) = one_side(c, split..m, &left);
+            Locus {
+                ihh1_left: l1,
+                ihh1_right: r1,
+                ihh0_left: l0,
+                ihh0_right: r0,
+                truncated: rt1 || lt1 || rt0 || lt0,
             }
         })
         .collect()

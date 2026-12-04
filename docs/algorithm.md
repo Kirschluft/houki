@@ -165,8 +165,8 @@ double-double precision, and visits a core only in three cases.
 - At the end of the range.
 
 The rules of each statistic live in an integrator. The scan uses
-[`LazyIntegrator`](../src/integrate/mod.rs#L383). The trace build and the
-tests use [`Integrator`](../src/integrate/mod.rs#L243), which visits every
+[`LazyIntegrator`](../src/integrate/mod.rs#L384). The trace build and the
+tests use [`Integrator`](../src/integrate/mod.rs#L244), which visits every
 core at every step. [`Steps`](../src/integrate/steps.rs#L9) holds the
 shared step lengths, and [`halves`](../src/scan/drive.rs#L58) runs one
 direction of a chunk. Each allele's curve stops at the EHH cutoff, the
@@ -179,10 +179,10 @@ a step comes from a [`Distance`](../src/integrate/ihs.rs#L43), which is
 [`Genetic`](../src/integrate/ihs.rs#L80) from `--map`. How far a curve may
 reach is always physical. [`Nsl`](../src/integrate/nsl.rs#L60) counts
 steps in sites. Every statistic shares one
-[`Gaps`](../src/integrate/mod.rs#L24). `--gap-scale` shortens a step
+[`Gaps`](../src/integrate/mod.rs#L25). `--gap-scale` shortens a step
 across a long gap, with a formula that depends on what the step measures,
 and a curve that crosses a gap over `--max-gap` is not reported. A
-[`Homozygosity`](../src/integrate/mod.rs#L123) type forms EHH from the
+[`Homozygosity`](../src/integrate/mod.rs#L124) type forms EHH from the
 engines' pair counts, `Binomial` by default and `Squared` with `--alt`.
 Each integrator is compiled once for each type, so the default scan never
 tests the option. `--wagh` changes only XP's per-population normaliser,
@@ -204,9 +204,13 @@ hand each core's changed counts to both integrators
 ([`Members`](../src/scan/drive.rs#L14), a pair of
 [`Lazy`](../src/scan/drive.rs#L37)), each with its own step lengths and
 stops. A core leaves the engine when both are done with it. The chunk
-overlap covers both reaches ([`Reach`](../src/integrate/mod.rs#L312)`::Both`,
+overlap covers both reaches ([`Reach`](../src/integrate/mod.rs#L313)`::Both`,
 the reach in bp and in sites). The output is byte-identical to separate
-passes (`--separate-passes`).
+passes (`--separate-passes`). XP-EHH, XP-nSL and Rsb count the same pairs
+too, within each population, and share a pass the same way, any two or all
+three ([`XpJoint`](../src/integrate/xpehh.rs#L142),
+[`XpRsb`](../src/integrate/rsb.rs#L118),
+[`XpJointRsb`](../src/integrate/rsb.rs#L150)).
 
 The shared pass saves the second PBWT pass and the engine work on cores
 that both statistics still need. It costs memory, because the totals of
@@ -315,7 +319,7 @@ order as they become available. Pieces waiting for an earlier one are
 capped at 64 MiB + 4 MiB per thread. Above the cap, a thread waits before
 taking its next chunk. A run keeps no per-site results except what
 normalisation and windows need, which is two totals per site, 16 bytes
-([`Ihh`](../src/scan/mod.rs#L146)).
+([`Ihh`](../src/scan/mod.rs#L154)).
 
 Reading is parallel too. A bgzip-compressed VCF is cut into batches of
 whole BGZF blocks and a plain one into byte ranges, and each thread
