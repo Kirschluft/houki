@@ -30,7 +30,8 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-bin=$root/target/release/houki
+# HOUKI=path runs another binary, such as a build for another target.
+bin=${HOUKI:-$root/target/release/houki}
 fixtures=$root/tests/fixtures
 local_dir=$root/out/golden
 work=$root/out/golden/.work

@@ -28,16 +28,19 @@ jobs:
       fail-fast: false
       matrix:
         # Each target on a runner of its own architecture, so that the tests
-        # run on it. Pinned images, not -latest: the oldest Ubuntu, so that
-        # the Linux binaries need only an old glibc, and the oldest macOS
+        # run on it. Pinned images, not -latest: the oldest Ubuntu, macOS
         # and Windows images.
         include:
+          # glibc linked in: the binary needs no C library on the host, so
+          # it runs on any Linux of its architecture (old glibc, musl).
           - name: linux-x86_64
             target: x86_64-unknown-linux-gnu
             os: ubuntu-22.04
+            rustflags: -C target-feature=+crt-static
           - name: linux-arm64
             target: aarch64-unknown-linux-gnu
             os: ubuntu-22.04-arm
+            rustflags: -C target-feature=+crt-static
           - name: macos-x86_64
             target: x86_64-apple-darwin
             os: macos-15-intel
@@ -85,7 +88,14 @@ jobs:
         run: |
           bin=target/${{ matrix.target }}/release/houki
           case "$RUNNER_OS" in
-            Linux) ldd "$bin" ;;
+            Linux)
+              file "$bin"
+              # Static: no program interpreter (ld.so) to load libraries.
+              if readelf -l "$bin" | grep INTERP; then
+                echo "$bin is not static" >&2
+                exit 1
+              fi
+              ;;
             macOS) otool -L "$bin" ;;
             Windows) bin=$bin.exe ;;
           esac

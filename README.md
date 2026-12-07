@@ -86,9 +86,10 @@ chromosome, so on short inputs its gain from threads levels off sooner
 ## Install
 
 **Release binaries.** Each [release](https://github.com/Kirschluft/houki/releases)
-has a ready-to-run program for Linux (glibc 2.35 or newer), macOS and
-Windows, on x86_64 and arm64. Each archive holds the program, the licence
-texts and this README. The release page shows the SHA-256 of every file.
+has a ready-to-run program for Linux, macOS and Windows, on x86_64 and
+arm64. The Linux programs are linked statically, so they need no system
+libraries and run on old distributions and on Alpine alike. Each archive
+holds the program, the licence texts and this README. The release page shows the SHA-256 of every file.
 Compare it with the archive's before unpacking.
 
 ```sh

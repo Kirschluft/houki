@@ -17,7 +17,8 @@
       packages = forAll (system: pkgs: {
         default = pkgs.rustPlatform.buildRustPackage {
           pname = "houki";
-          version = "0.1.0";
+          # The version is Cargo.toml's, so the two cannot drift apart.
+          version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
           # The test suite needs the committed fixture, which is in src.

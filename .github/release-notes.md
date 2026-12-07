@@ -14,6 +14,7 @@ lists what changed.
 | Windows, x86_64 | `houki-{version}-windows-x86_64.zip` |
 | Windows, arm64 | `houki-{version}-windows-arm64.zip` |
 
-The Linux builds need glibc 2.35 or newer, as on Ubuntu 22.04 or Debian 12.
+The Linux builds are linked statically: they need no system libraries and
+run on any distribution, old ones and Alpine included.
 On macOS, a program downloaded with a browser may first need
 `xattr -d com.apple.quarantine houki`.

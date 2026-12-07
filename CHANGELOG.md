@@ -4,6 +4,15 @@ All notable changes to houki are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Install
+
+- The Linux release binaries are linked statically. They no longer need
+  glibc 2.35 or newer and run on older distributions and on musl-based
+  ones such as Alpine. On x86_64, output and speed are as before.
+- `nix build` labels the package with houki's version instead of 0.1.0.
+
 ## [1.1.0] - 2026-12-04
 
 ### Statistics
