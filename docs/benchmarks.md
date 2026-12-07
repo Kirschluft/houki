@@ -229,6 +229,40 @@ repeats on the shared machine (2.91–7.63 s and 5.02–10.79 s). `--ihs` with
 every default at one thread takes 35.5 s (minimum of three).
 <!-- /gen:bench-genome -->
 
+## Statistics
+
+<!-- gen:bench-stats -->
+houki ran each statistic alone and in the combinations that share a pass,
+without normalisation (`--no-norm`): on chicken chr10 at one thread, and on
+the whole chicken genome as one file at 44 threads. The XP statistics
+compare the first 24 samples with the other 25. Times are the minimum of
+five runs of houki 1.1.0, and the peak RSS is the genome run's.
+
+| Statistics | chr10, 1 thread | Genome, 44 threads | Peak RSS |
+|---|---:|---:|---:|
+| `--ihs` | 0.58 s | 1.14 s | 597 MiB |
+| `--nsl` | 0.32 s | 0.72 s | 523 MiB |
+| `--ihs --nsl` | 0.79 s | 1.49 s | 714 MiB |
+| `--ihh12` | 0.61 s | 1.16 s | 576 MiB |
+| `--h12` | 0.08 s | 0.34 s | 507 MiB |
+| `--ihs --nsl --ihh12 --h12` | 1.38 s | 2.48 s | 732 MiB |
+| `--xpehh` | 0.55 s | 1.11 s | 651 MiB |
+| `--xpnsl` | 0.42 s | 0.86 s | 580 MiB |
+| `--rsb` | 0.64 s | 1.25 s | 669 MiB |
+| `--xpehh --xpnsl` | 0.77 s | 1.51 s | 798 MiB |
+| `--xpehh --xpnsl --rsb` | 1.19 s | 2.37 s | 1,039 MiB |
+| the same, `--separate-passes` | 1.47 s | 2.64 s | 694 MiB |
+| `--unphased --ihs` | 0.61 s | 1.13 s | 676 MiB |
+| `--unphased --ihs --nsl` | 0.98 s | 1.74 s | 673 MiB |
+| `--unphased --rsb` | 0.55 s | 1.10 s | 680 MiB |
+| `--unphased --xpehh --xpnsl --rsb` | 0.97 s | 2.10 s | 1,061 MiB |
+
+XP-EHH, XP-nSL and Rsb share one pass. On chr10 the three take 1.19 s
+together, 1.47 s with `--separate-passes` and 1.61 s as three runs. On the
+genome the shared pass takes 2.37 s against 2.64 s, but holds more in memory
+(1,039 MiB against 694 MiB).
+<!-- /gen:bench-stats -->
+
 ## Haplotypes
 
 All four tools ran on the same 1 Mb with 10 to 1,000,000 haplotypes, at

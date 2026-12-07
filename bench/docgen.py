@@ -185,6 +185,13 @@ def collect(a) -> None:
         out["houki_ladder_date"] = max(v["date"] for v in json.loads(lad.read_text()).values()
                                        if isinstance(v, dict) and "date" in v)
 
+    # houki alone, per statistic set (stage `stats`); the newest record
+    stp = sorted((RES / "perstat").glob("houki-*.json"), key=lambda p: p.stat().st_mtime)
+    if stp:
+        st = json.loads(stp[-1].read_text())
+        out["stats"] = {"version": stp[-1].stem.removeprefix("houki-"),
+                        "jobs": {k: _min_rec(v) for k, v in st.items()}}
+
     # the one-command reproduction
     stem = RES / "reproduce" / f"selscan-{want['selscan']}_houki-{want['houki']}"
     out["reproduce"] = {**json.loads(Path(f"{stem}.json").read_text()),
@@ -515,6 +522,45 @@ class R:
                 f"the minimum of {words[n]} runs.\n\n{t1}\n\n"
                 "With every default, houki also normalises and writes window summaries in the\n"
                 f"same run. These times are at 44 threads, again the minimum of {words[n]} runs.\n\n{t2}\n\n{text}")
+
+    def bench_stats(self) -> str:
+        st = self.d.get("stats")
+        if not st:
+            return "No records yet: `make refresh STAGES=stats`."
+        j = st["jobs"]
+        sets = (("ihs", "`--ihs`"), ("nsl", "`--nsl`"), ("ihs,nsl", "`--ihs --nsl`"),
+                ("ihh12", "`--ihh12`"), ("h12", "`--h12`"),
+                ("ihs,nsl,ihh12,h12", "`--ihs --nsl --ihh12 --h12`"),
+                ("xpehh", "`--xpehh`"), ("xpnsl", "`--xpnsl`"), ("rsb", "`--rsb`"),
+                ("xpehh,xpnsl", "`--xpehh --xpnsl`"), ("xpehh,xpnsl,rsb", "`--xpehh --xpnsl --rsb`"),
+                ("xpehh,xpnsl,rsb/separate", "the same, `--separate-passes`"),
+                ("unphased/ihs", "`--unphased --ihs`"), ("unphased/ihs,nsl", "`--unphased --ihs --nsl`"),
+                ("unphased/rsb", "`--unphased --rsb`"),
+                ("unphased/xpehh,xpnsl,rsb", "`--unphased --xpehh --xpnsl --rsb`"))
+        rows = []
+        for key, label in sets:
+            a, b = j.get(f"chr10/{key}/1"), j.get(f"genome/{key}/44")
+            rows.append([label, f"{a['wall']:.2f} s" if a else "", f"{b['wall']:.2f} s" if b else "",
+                         f"{b['maxrss_mib']:,.0f} MiB" if b else ""])
+        t = table(["Statistics", "chr10, 1 thread", "Genome, 44 threads", "Peak RSS"],
+                  ["---", "---:", "---:", "---:"], rows)
+        n = min(x.get("n") or 5 for x in j.values())
+        words = ["zero", "one", "two", "three", "four", "five", "six", "seven"]
+        w = lambda u, k, th: j[f"{u}/{k}/{th}"]["wall"]  # noqa: E731
+        joint = {u: (j[f"{u}/xpehh,xpnsl,rsb/{th}"], j[f"{u}/xpehh,xpnsl,rsb/separate/{th}"])
+                 for u, th in (("chr10", 1), ("genome", 44))}
+        three = sum(w("chr10", k, 1) for k in ("xpehh", "xpnsl", "rsb"))
+        c, g = joint["chr10"], joint["genome"]
+        return ("houki ran each statistic alone and in the combinations that share a pass,\n"
+                "without normalisation (`--no-norm`): on chicken chr10 at one thread, and on\n"
+                "the whole chicken genome as one file at 44 threads. The XP statistics compare\n"
+                f"the first 24 samples with the other 25. Times are the minimum of {words[n]} runs\n"
+                f"of houki {st['version'].split('+')[0]}, and the peak RSS is the genome run's.\n\n{t}\n\n"
+                "XP-EHH, XP-nSL and Rsb share one pass. On chr10 the three take "
+                f"{c[0]['wall']:.2f} s together,\n{c[1]['wall']:.2f} s with `--separate-passes` "
+                f"and {three:.2f} s as three runs. On the genome\nthe shared pass takes "
+                f"{g[0]['wall']:.2f} s against {g[1]['wall']:.2f} s, but holds more in memory "
+                f"({g[0]['maxrss_mib']:,.0f} MiB\nagainst {g[1]['maxrss_mib']:,.0f} MiB).")
 
     def bench_haplotypes(self) -> str:
         lad = {k: {p["m"]: p for p in v} for k, v in self.d["tools"]["sim"]["ladder"].items()}

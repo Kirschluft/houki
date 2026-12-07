@@ -83,8 +83,9 @@ same genotype.
 
 `--ihs --nsl` share one pass over the data, and so do `--xpehh`,
 `--xpnsl` and `--rsb`, any two or all three. That is faster than
-separate runs but uses more memory. `--separate-passes` scans each
-statistic on its own, with the same output. iHH12 and H12 always take a
+separate runs but uses more memory
+([benchmarks.md](benchmarks.md#statistics)). `--separate-passes` scans
+each statistic on its own, with the same output. iHH12 and H12 always take a
 pass of their own.
 
 ## Populations

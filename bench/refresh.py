@@ -29,6 +29,9 @@ already has a record for the versions that would run):
             threads (hours), and its concordance with houki
   houki     houki alone: the chicken genome as one file, and the thread
             ladder of the figures (bench/plots.py measure)
+  stats     houki alone, each statistic and the combinations that share or
+            add passes: chicken chr10 at one thread, the chicken genome at
+            44 threads (--no-norm, five runs each)
   reproduce scripts/reproduce.sh on 1000 Genomes chr22 at 44 threads
   figures   docs/figures/ (bench/plots.py draw)
   docs      docs/data/results.json from bench/results/, then the generated
@@ -65,7 +68,8 @@ import pins  # noqa: E402
 REPO = pins.REPO
 RES = REPO / "bench/results"
 PY = sys.executable
-STAGES = ("fixtures", "test", "compat", "tools", "h2h", "m1", "large", "houki", "reproduce", "figures", "docs")
+STAGES = ("fixtures", "test", "compat", "tools", "h2h", "m1", "large", "houki", "stats", "reproduce", "figures",
+          "docs")
 SIM_PANELS = ("dense", "mid", "cohort", "long")
 M1_PANEL = REPO / "data/bench/scale/m1000000_l10_u1.vcf.gz"
 GENOME = REPO / "data/bench/real.vcf.gz"
@@ -121,7 +125,7 @@ def gtime(cmd: list[str]) -> tuple[dict, str]:
 
 
 def houki_phases(log: Path) -> dict:
-    """load and scan seconds from houki's <out>.log ("Time and memory"), and
+    """load and scan seconds (the passes summed) from houki's <out>.log, and
     the rows read and loci kept ("Input")."""
     out = {}
     if log.exists():
@@ -131,8 +135,9 @@ def houki_phases(log: Path) -> dict:
                 out["rows" if m.group(1) == "rows read" else "loci"] = int(m.group(2).replace(",", ""))
             # "0.45 s", or past a minute "4 min 12 s"
             m = re.match(r"\s+(load|scan|normalise|total)\s+(?:(\d+) min )?([\d.]+) s", line)
-            if m:
-                out[m.group(1)] = 60 * int(m.group(2) or 0) + float(m.group(3))
+            if m:  # one scan line per pass: summed
+                x = 60 * int(m.group(2) or 0) + float(m.group(3))
+                out[m.group(1)] = out.get(m.group(1), 0) + x if m.group(1) == "scan" else x
     return out
 
 
@@ -361,6 +366,52 @@ def st_houki(a) -> None:
     repeat(db, p, "defaults/ihs/1", [h, "--ihs", GENOME, "--threads", "1", "--out", o], 3,
            log=Path(f"{o}.log"), version=v)
     sh([PY, "-I", "bench/plots.py", "measure", *QUIET])
+
+# Statistic sets of stage `stats`: name -> flags. XP sets get --pop/--ref-pop.
+STATS = (
+    ("ihs", ["--ihs"]), ("nsl", ["--nsl"]), ("ihs,nsl", ["--ihs", "--nsl"]),
+    ("ihh12", ["--ihh12"]), ("h12", ["--h12"]),
+    ("ihs,nsl,ihh12,h12", ["--ihs", "--nsl", "--ihh12", "--h12"]),
+    ("xpehh", ["--xpehh"]), ("xpnsl", ["--xpnsl"]), ("rsb", ["--rsb"]),
+    ("xpehh,xpnsl", ["--xpehh", "--xpnsl"]), ("xpehh,xpnsl,rsb", ["--xpehh", "--xpnsl", "--rsb"]),
+    ("xpehh,xpnsl,rsb/separate", ["--xpehh", "--xpnsl", "--rsb", "--separate-passes"]),
+    ("unphased/ihs", ["--unphased", "--ihs"]), ("unphased/ihs,nsl", ["--unphased", "--ihs", "--nsl"]),
+    ("unphased/rsb", ["--unphased", "--rsb"]),
+    ("unphased/xpehh,xpnsl,rsb", ["--unphased", "--xpehh", "--xpnsl", "--rsb"]),
+)
+STATS_INPUTS = (("chr10", REPO / "data/bench/real_chr/chr10.vcf", 1), ("genome", GENOME, 44))
+
+
+def two_pops(vcf: Path, out: Path) -> list[str]:
+    """--pop/--ref-pop files: the first half of the VCF's samples and the rest."""
+    import gzip
+    with (gzip.open if vcf.suffix == ".gz" else open)(vcf, "rt") as fh:
+        names = next(ln for ln in fh if ln.startswith("#CHROM")).rstrip("\n").split("\t")[9:]
+    half = len(names) // 2
+    a, b = Path(f"{out}.pop.txt"), Path(f"{out}.ref.txt")
+    a.write_text("\n".join(names[:half]) + "\n")
+    b.write_text("\n".join(names[half:]) + "\n")
+    return ["--pop", str(a), "--ref-pop", str(b)]
+
+
+def st_stats(a) -> None:
+    v = pins.run_version("houki")
+    p = RES / "perstat" / f"houki-{v}.json"
+    db = load(p)
+    h = pins.houki_bin()
+    o = REPO / "out/refresh/stats"
+    o.parent.mkdir(parents=True, exist_ok=True)
+    for unit, vcf, t in STATS_INPUTS:
+        if not vcf.exists():
+            say(f"stats: {vcf} missing, {unit} skipped")
+            continue
+        pops = two_pops(vcf, o)
+        pin = ["taskset", "-c", "4"] if t == 1 else []
+        for name, flags in STATS:
+            xp = pops if any(f in flags for f in ("--xpehh", "--xpnsl", "--rsb")) else []
+            repeat(db, p, f"{unit}/{name}/{t}",
+                   [*pin, h, *flags, *xp, vcf, "--no-norm", "--threads", str(t), "--out", o], 5,
+                   log=Path(f"{o}.log"), version=v)
 
 
 def st_reproduce(a) -> None:

@@ -474,8 +474,8 @@ fixtures,
 `make test`, the real-data comparison of every statistic
 (`bench/compat.py`), the tool comparison (`bench/tools.py`), the simulated
 panels (`bench/headtohead.py`), the 1M-haplotype panel, the
-chromosome-scale panels, houki alone on the chicken genome, the
-one-command reproduction, the figures and the docs. Timed jobs wait for a
+chromosome-scale panels, houki alone on the chicken genome, houki per
+statistic set, the one-command reproduction, the figures and the docs. Timed jobs wait for a
 quiet machine and run one at a time. Results are kept per tool and
 version, so a stage skips every job that already has a record for the
 versions that would run. A full run takes hours, with selscan on the 1M
