@@ -216,6 +216,10 @@ run it.
   region that parses must be written and read back the same.
 - [`norm`](../fuzz/fuzz_targets/norm.rs) runs `houki norm` over a score
   file of each statistic.
+- [`cli`](../fuzz/fuzz_targets/cli.rs) checks command lines built from
+  houki's own options, edge-case values and any text, up to the run's
+  spec, as `houki` does before it writes a file. It must end in an error
+  or a spec, never a panic.
 
 ```sh
 cargo +nightly fuzz run vcf fuzz/corpus/vcf fuzz/seeds/vcf -- -max_total_time=1800 -max_len=4096

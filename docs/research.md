@@ -433,6 +433,11 @@ they use.*
 - **3.31.** Unphased Rsb against phased Rsb and the unphased XP
   statistics, and against rehh's unphased rule. Data: the runs of Section
   3.30; YRI against CEU, chromosome 22; chicken chromosomes 10 and 16.
+- **3.32.** iHS loci whose curve reaches a chromosome end, a gap or
+  `--max-extend`, and the top-1% windows they touch. Data: chicken
+  genome, YRI chromosomes 1–22.
+- **3.33.** Rows with a missing genotype. Data: chicken genome, 1000
+  Genomes chromosome 22.
 
 ## 3. Results
 
@@ -2146,6 +2151,74 @@ chromosome 16 has 24 windows.*
   halves of 24 individuals every statistic agrees less, and XP-EHH and Rsb
   keep 3% and 14% of their top 1%.
 
+### 3.32 Censored curves
+
+houki does not write a locus whose curve reaches the first or last site
+of its chromosome, or crosses a gap longer than `--max-gap`, before it
+ends. A curve that reaches `--max-extend` is integrated up to that point,
+and the locus is written. This experiment counted both kinds of locus
+with iHS at the defaults of houki 1.1.0, and how they relate to the
+top-1% windows.
+
+The data were the chicken genome and YRI chromosomes 1–22: the biallelic
+SNPs of the 120 unrelated YRI individuals of Table 5 at MAF ≥ 0.05, with
+duplicate positions removed. Each dataset was scanned three times. The
+default run was compared with `--trunc-ok --max-gap 0`, which also
+writes the loci censored at a chromosome end or a gap, and with
+`--max-extend 0`, which has no cap. Each run was normalised on its own,
+with the default 100 kb windows.
+
+*Table 58. Censored iHS loci and the top-1% windows. Censored: loci
+written only with `--trunc-ok --max-gap 0`. Capped: loci whose score
+changes without the cap. Gained and lost compare each run's top-1%
+windows with the default's.*
+
+| | chicken | YRI |
+|---|---|---|
+| loci, default | 11,268,552 | 8,357,942 |
+| censored | 11,252 (0.10%) | 11,959 (0.14%) |
+| censored at \|*z*\| ≥ 2 | 2.4% | 21.7% |
+| all loci at \|*z*\| ≥ 2 | 4.5% | 4.5% |
+| capped | 450 (0.004%) | 23,483 (0.28%) |
+| top-1% windows, default | 110 | 247 |
+| holding a censored locus | 0 | 10 |
+| holding a capped locus | 0 | 18 |
+| censored written: gained/lost | 2/2 | 4/4 |
+| no cap: gained/lost | 0/0 | 0/0 |
+
+- **Censored loci are rare**, 0.10% of the loci on the chicken genome
+  and 0.14% on YRI.
+- **On YRI they are extreme five times as often as other loci** (21.7%
+  against 4.5% at \|*z*\| ≥ 2). On the chicken genome they are less often
+  extreme (2.4%).
+- **Writing them changes few top-1% windows**, 2 of 110 on the chicken
+  genome and 4 of 247 on YRI. None of the 4 windows YRI gains holds a
+  censored locus, so the change comes from the shifted normalisation.
+- **On YRI, the extreme censored loci lie in windows that are already in
+  the top 1% or cannot be ranked.** Of the 2,601, 338 lie in 8 windows that
+  are in the top 1% either way, 689 in top-5% windows, and 406 in 133
+  windows with fewer than `--min-snps` loci, next to gaps. The other
+  1,168 lie in windows outside the top 5%.
+- **Without the 1 Mb cap, the top-1% windows do not change.** The cap
+  shortens 0.28% of the curves on YRI and 0.004% on the chicken genome.
+  Without it, 66 YRI loci reach a chromosome end and are not written.
+
+### 3.33 Missing genotypes
+
+houki skips a row with a missing genotype in any sample it reads. This
+check counted such rows in the real data with bcftools (`GT="mis"`).
+
+*Table 59. Rows with at least one missing genotype.*
+
+| dataset | rows | with a missing genotype |
+|---|---|---|
+| chicken genome | 12.8 million | 0 |
+| 1000 Genomes chromosome 22, all samples | 1.07 million | 0 |
+
+- **Neither dataset has a missing genotype.** Both were imputed during
+  phasing (Section 2.4), so the rule removes no rows here. Raw genotype
+  calls, which `--unphased` can read, were not tested.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.**
@@ -2167,8 +2240,8 @@ chromosome 16 has 24 windows.*
 - **The cutoff study used constant size and two bottlenecks.** The recent
   one (SLiM) has no flanks (Table 17), and the one with flanks (msprime,
   Table 18) is older than every sweep. Errors were not tested with it.
-- **The error model is simple.** Real errors cluster, and missing
-  genotypes were not evaluated.
+- **The error model is simple.** Real errors cluster. Missing genotypes
+  were counted only in imputed data, which has none (Table 59).
 - **Real data are limited.** They are one chicken breed and one human
   chromosome, without recombination maps or ancestral alleles.
 - **Some explanations are hypotheses.** These are why old sweeps score
@@ -2182,7 +2255,7 @@ Every replicate's random seeds derive from its scenario name and number,
 so replicates are regenerated instead of stored. Each experiment runs from
 the repository after `nix develop` and `make venv`.
 
-*Table 58. Commands for each experiment, by the section that reports it,
+*Table 60. Commands for each experiment, by the section that reports it,
 and its run time at 64 parallel jobs unless stated.*
 
 - **3.1–3.4.** `make eval` (half an hour)
@@ -2262,6 +2335,10 @@ and its run time at 64 parallel jobs unless stated.*
   the panels of `bench/rsb_rehh.py` (at 32 jobs on a shared machine, 57
   minutes of scans for Rsb, 31 minutes for the unphased XP statistics and
   2 minutes for the rehh subset)
+- **3.32.** the three houki runs in the docstring of
+  `prototype/evaluation/censor.py`, then `censor.py` on their directories
+  (2 minutes of scans, most of it the one-thread runs without a cap)
+- **3.33.** `bcftools query -i 'GT="mis"' -f '%POS\n'` on each file
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
@@ -2317,7 +2394,16 @@ every power value with its confidence interval, AUC and localisation, at
   whether its sparse-region windows are sweeps (Table 26).
 - **H12 and marker density.** H12 has no normalisation, and its windows are
   counted in sites, so their length in base pairs varies with the density.
-- **Missing genotypes**, and haplotype identity that tolerates errors.
+- **Missing genotypes in raw calls.** Imputed data has none (Table 59),
+  so how many rows unphased raw calls lose to the rule is not known. Nor
+  is the effect of haplotype identity that tolerates errors.
+- **Genotyping arrays.** Random thinning to a tenth of the sites keeps
+  most of the power of iHS, nSL and iHH12 (Table 20). Arrays differ from
+  random thinning: their sites are chosen for even spacing and common
+  alleles, and they hold a fixed number of sites, from about 10,000 to
+  1 million. How much power each statistic loses on such panels is not
+  known. Uniform, evenly spaced and frequency-ascertained subsets of
+  several sizes would answer it, in simulation and on the real genomes.
 
 ## 7. References
 

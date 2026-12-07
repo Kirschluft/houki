@@ -33,7 +33,7 @@ use houki::{
     subcommand_negates_reqs = true,
     args_conflicts_with_subcommands = true
 )]
-struct Args {
+pub(crate) struct Args {
     #[command(subcommand)]
     command: Option<Command>,
     #[command(flatten)]
@@ -1039,6 +1039,10 @@ fn cutoff_value(s: &str) -> Result<f64, String> {
 enum StartError {
     Usage(String),
     File(String),
+    /// clap's own, which prints itself.
+    Clap(clap::Error),
+    /// No statistic chosen: the help lists them.
+    NoStatistic,
 }
 
 impl From<String> for StartError {
@@ -1058,6 +1062,12 @@ fn start_error(e: StartError) -> ! {
     let (msg, code) = match e {
         StartError::Usage(m) => (m, 2),
         StartError::File(m) => (m, 1),
+        StartError::Clap(e) => e.exit(),
+        StartError::NoStatistic => {
+            eprintln!("error: choose at least one statistic\n");
+            eprint!("{}", Args::command().render_help());
+            std::process::exit(2);
+        }
     };
     eprintln!("error: {msg}");
     std::process::exit(code);
@@ -1587,22 +1597,38 @@ impl Args {
     }
 }
 
-fn main() {
-    let matches = Args::command().get_matches();
-    let mut args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
-    args.given = Given::new(&matches);
+/// A command line, checked and turned into what its run needs: everything
+/// `main` does before it writes a file. The fuzz target `cli`
+/// (`fuzz/fuzz_targets/cli.rs`) runs it on arbitrary command lines.
+enum Start {
+    Norm(Box<NormFilesSpec>),
+    Scan(Box<ScanStart>),
+}
+
+/// A scan: its options, its spec and the threads it was built for.
+struct ScanStart {
+    args: Args,
+    spec: ScanSpec,
+    threads: usize,
+    /// --threads, if given.
+    given: Option<usize>,
+    /// The option whose 0 forces one thread, if any.
+    unbounded: Option<&'static str>,
+}
+
+fn start(matches: &ArgMatches, found: &Cores) -> Result<Start, StartError> {
+    let mut args = Args::from_arg_matches(matches).map_err(StartError::Clap)?;
+    args.given = Given::new(matches);
     if let Some(Command::Norm(cmd)) = args.command {
-        std::process::exit(norm_files(cmd));
+        let threads = cmd.threads.unwrap_or(found.default_threads()).max(1);
+        return norm_spec(cmd, threads)
+            .map(|s| Start::Norm(Box::new(s)))
+            .map_err(StartError::Usage);
     }
     // Nothing is computed unless a statistic is asked for: the help lists them.
     if args.statistics.names().is_empty() {
-        eprintln!("error: choose at least one statistic\n");
-        eprint!("{}", Args::command().render_help());
-        std::process::exit(2);
+        return Err(StartError::NoStatistic);
     }
-
-    // The physical cores (src/cores.rs): hyperthreads add little to the scan.
-    let found = Cores::detect();
     let given = args.run.threads.map(|t| t as usize);
     let unbounded = args.unbounded();
     let threads = if unbounded.is_some() {
@@ -1610,7 +1636,49 @@ fn main() {
     } else {
         given.unwrap_or(found.default_threads()).max(1)
     };
-    let spec = args.scan_spec(threads).unwrap_or_else(|e| start_error(e));
+    let spec = args.scan_spec(threads)?;
+    Ok(Start::Scan(Box::new(ScanStart {
+        args,
+        spec,
+        threads,
+        given,
+        unbounded,
+    })))
+}
+
+/// `start` on a command line, then the log's parameter block: what the
+/// fuzz target `cli` checks for panics. Returns how far the line got.
+#[allow(dead_code)]
+pub(crate) fn dry_start(argv: &[String], found: &Cores) -> &'static str {
+    let Ok(matches) = Args::command().try_get_matches_from(argv) else {
+        return "clap";
+    };
+    match start(&matches, found) {
+        Ok(Start::Scan(s)) => {
+            s.args.parameters(&s.spec, "");
+            if s.args.given.recommended {
+                s.args.recommended();
+            }
+            "scan"
+        }
+        Ok(Start::Norm(_)) => "norm",
+        Err(StartError::Clap(_)) => "clap",
+        Err(StartError::NoStatistic) => "no statistic",
+        Err(StartError::Usage(_)) => "usage",
+        Err(StartError::File(_)) => "file",
+    }
+}
+
+fn main() {
+    let matches = Args::command().get_matches();
+    // The physical cores (src/cores.rs): hyperthreads add little to the scan.
+    let found = Cores::detect();
+    let s = match start(&matches, &found) {
+        Ok(Start::Norm(spec)) => std::process::exit(norm_files(*spec)),
+        Ok(Start::Scan(s)) => s,
+        Err(e) => start_error(e),
+    };
+    let (args, spec, threads, given, unbounded) = (s.args, s.spec, s.threads, s.given, s.unbounded);
 
     let mut log = RunLog::open(log_path(&args.output.out)).unwrap_or_else(|e| {
         eprintln!(
@@ -1676,23 +1744,13 @@ fn main() {
     }
 }
 
-/// houki norm: normalise iHS or nSL outputs jointly. Returns the exit status.
-fn norm_files(cmd: NormCommand) -> i32 {
-    let (bins, crit) = match cmd.norm.parse() {
-        Ok((_, crit)) if cmd.xpehh || cmd.xpnsl || cmd.rsb || cmd.ihh12 => (BinSpec::Single, crit),
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return 2;
-        }
+/// houki norm's command line, checked: the spec of its run.
+fn norm_spec(cmd: NormCommand, threads: usize) -> Result<NormFilesSpec, String> {
+    let (bins, crit) = match cmd.norm.parse()? {
+        (_, crit) if cmd.xpehh || cmd.xpnsl || cmd.rsb || cmd.ihh12 => (BinSpec::Single, crit),
+        v => v,
     };
-    let grouping = match cmd.norm.grouping() {
-        Ok(g) => g,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return 2;
-        }
-    };
+    let grouping = cmd.norm.grouping()?;
     let stat = if cmd.ihs {
         "ihs"
     } else if cmd.nsl {
@@ -1708,70 +1766,21 @@ fn norm_files(cmd: NormCommand) -> i32 {
     };
     let density = cmd.norm.density();
     if density.is_some() && !cmd.ihh12 {
-        eprintln!("error: --density-norm standardises iHH12: it needs --ihh12");
-        return 2;
+        return Err("--density-norm standardises iHH12: it needs --ihh12".to_string());
     }
-    let norm_file = |file: &str| {
-        if density.is_some() {
-            density_norm_path(file)
-        } else if bins == BinSpec::Single {
-            xp_norm_path(file)
-        } else {
-            norm_path(file, bins.step_and_count().1)
-        }
+    let windows = cmd.windows.parse()?;
+    let norm_file = if density.is_some() {
+        density_norm_path(&cmd.files[0])
+    } else if bins == BinSpec::Single {
+        xp_norm_path(&cmd.files[0])
+    } else {
+        norm_path(&cmd.files[0], bins.step_and_count().1)
     };
-    let windows = match cmd.windows.parse() {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return 2;
-        }
-    };
-    let nbins = bins.step_and_count().1;
     let log_file = cmd
         .log
         .clone()
-        .unwrap_or_else(|| format!("{}.log", norm_file(&cmd.files[0]).trim_end_matches(".gz")));
-    let mut log = match RunLog::open(Some(log_file.clone())) {
-        Ok(log) => log,
-        Err(e) => {
-            eprintln!("error: cannot create the log {log_file}: {e}");
-            return 1;
-        }
-    };
-    let threads = cmd
-        .threads
-        .unwrap_or(Cores::detect().default_threads())
-        .max(1);
-    log.title(format!("houki {} norm", env!("CARGO_PKG_VERSION")));
-    let mut head = Block::new();
-    head.row(
-        "files",
-        "",
-        if cmd.files.len() > 3 {
-            format!("{} ... ({} files)", cmd.files[0], cmd.files.len())
-        } else {
-            cmd.files.join(" ")
-        },
-    );
-    head.row("log", "", log_file.clone());
-    head.row("threads", "", threads.to_string());
-    log.block(&head);
-    log.detail(format!(
-        "\ncommand: {}\nstarted: {}\nparameters:\n  files       {}\n  \
-         bins        {nbins}{}\n  crit        {}\n  threads     {threads}\n",
-        command_line(),
-        utc_now(),
-        cmd.files.join(" "),
-        match bins {
-            BinSpec::Width(w) => format!(" (width {w})"),
-            BinSpec::Count(_) => String::new(),
-            BinSpec::Quantile(_) => " (equal-count)".to_string(),
-            BinSpec::Single => " (XP-EHH: one genome-wide bin)".to_string(),
-        },
-        crit,
-    ));
-    let spec = NormFilesSpec {
+        .unwrap_or_else(|| format!("{}.log", norm_file.trim_end_matches(".gz")));
+    Ok(NormFilesSpec {
         stat,
         files: cmd.files,
         bins,
@@ -1783,7 +1792,49 @@ fn norm_files(cmd: NormCommand) -> i32 {
         detail: matches!(cmd.layout, Layout::Detail),
         threads,
         log_file,
+    })
+}
+
+/// houki norm: normalise outputs jointly. Returns the exit status.
+fn norm_files(spec: NormFilesSpec) -> i32 {
+    let (bins, crit, threads) = (spec.bins, spec.crit, spec.threads);
+    let log_file = spec.log_file.clone();
+    let nbins = bins.step_and_count().1;
+    let mut log = match RunLog::open(Some(log_file.clone())) {
+        Ok(log) => log,
+        Err(e) => {
+            eprintln!("error: cannot create the log {log_file}: {e}");
+            return 1;
+        }
     };
+    log.title(format!("houki {} norm", env!("CARGO_PKG_VERSION")));
+    let mut head = Block::new();
+    head.row(
+        "files",
+        "",
+        if spec.files.len() > 3 {
+            format!("{} ... ({} files)", spec.files[0], spec.files.len())
+        } else {
+            spec.files.join(" ")
+        },
+    );
+    head.row("log", "", log_file.clone());
+    head.row("threads", "", threads.to_string());
+    log.block(&head);
+    log.detail(format!(
+        "\ncommand: {}\nstarted: {}\nparameters:\n  files       {}\n  \
+         bins        {nbins}{}\n  crit        {}\n  threads     {threads}\n",
+        command_line(),
+        utc_now(),
+        spec.files.join(" "),
+        match bins {
+            BinSpec::Width(w) => format!(" (width {w})"),
+            BinSpec::Count(_) => String::new(),
+            BinSpec::Quantile(_) => " (equal-count)".to_string(),
+            BinSpec::Single => " (XP-EHH: one genome-wide bin)".to_string(),
+        },
+        crit,
+    ));
     match run::norm_files(&spec, &mut log) {
         Ok(()) => 0,
         Err(e) => {

@@ -10,7 +10,8 @@ edition = "2024"
 cargo-fuzz = true
 
 [dependencies]
-libfuzzer-sys = "0.4"
+libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
+clap = { version = "4.6.7", features = ["derive"] }
 houki = { path = ".." }
 
 [workspace]
@@ -42,6 +43,13 @@ bench = false
 [[bin]]
 name = "norm"
 path = "fuzz_targets/norm.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cli"
+path = "fuzz_targets/cli.rs"
 test = false
 doc = false
 bench = false

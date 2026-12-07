@@ -32,9 +32,6 @@ import pathlib
 import subprocess
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-
-import houki_cli  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -59,9 +56,9 @@ CASES = [
 def counters(binary: pathlib.Path, panel: pathlib.Path, max_extend: int, threads: int) -> dict:
     cmd = [
         str(binary),
-        *houki_cli.ihs_flags(binary),
-        *houki_cli.vcf_args(binary, panel),
-        *houki_cli.no_norm_flags(binary),
+        "--ihs",
+        str(panel),
+        "--no-norm",
         "--out", "/dev/null",
         "--max-extend", str(max_extend),
         "--threads", str(threads),

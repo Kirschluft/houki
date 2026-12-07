@@ -29,7 +29,6 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-import houki_cli  # noqa: E402
 import machine  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -193,9 +192,9 @@ def main() -> int:
         for threads in case["threads"]:
             cmd = [
                 str(BIN),
-                *houki_cli.ihs_flags(BIN),
-                *houki_cli.vcf_args(BIN, panel),
-                *houki_cli.no_norm_flags(BIN),
+                "--ihs",
+                str(panel),
+                "--no-norm",
                 "--out", os.devnull,
                 "--maf", str(case.get("maf", defaults.get("maf", 0.05))),
                 "--cutoff", str(case.get("cutoff", defaults.get("cutoff", 0.05))),

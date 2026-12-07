@@ -39,7 +39,6 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-import houki_cli  # noqa: E402
 import machine  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -214,9 +213,9 @@ def run_once(
         cmd += ["taskset", "-c", str(pin_cpu)]
     cmd += [
         str(binary),
-        *houki_cli.ihs_flags(binary),
-        *houki_cli.vcf_args(binary, panel),
-        *houki_cli.no_norm_flags(binary),
+        "--ihs",
+        str(panel),
+        "--no-norm",
         "--out", str(out),
         "--max-extend", str(max_extend),
         "--threads", str(threads),

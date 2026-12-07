@@ -11,7 +11,6 @@ selscan version (`make refresh` uses bench/results/h2h/selscan-<version>.json).
 import datetime, json, os, re, shutil, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import houki_cli  # noqa: E402
 import machine  # noqa: E402
 import pins  # noqa: E402
 
@@ -41,7 +40,7 @@ def command(tool, name, vcf, max_extend, t):
         return [SELSCAN, "--ihs", "--ihs-detail", "--pmap", "--vcf", vcf,
                 "--out", f"{OUTDIR}/{name}.t{t}", "--threads", str(t),
                 "--max-extend", str(max_extend), "--maf", "0.05", "--cutoff", "0.05"]
-    return [HOUKI, *houki_cli.ihs_flags(HOUKI), *houki_cli.vcf_args(HOUKI, vcf), *houki_cli.no_norm_flags(HOUKI), "--out", f"{OUTDIR}/{name}.t{t}.houki.out", "--threads", str(t),
+    return [HOUKI, "--ihs", vcf, "--no-norm", "--out", f"{OUTDIR}/{name}.t{t}.houki.out", "--threads", str(t),
             "--max-extend", str(max_extend)]
 
 
