@@ -97,7 +97,7 @@ fn write_chunk_times(
     }
     let first_idle = last.iter().copied().fold(f64::INFINITY, f64::min);
     log.hint(format!(
-        "chunk timeline: {} tasks (chunk directions), workers busy {:.1}% of {:.2}s, the last {:.2}s with idle workers; written to {path}",
+        "chunk timeline: {} tasks (chunk directions), workers busy {:.1}% of {:.2}s, the last {:.2}s with idle workers.\nWritten to {path}.",
         rows.len(),
         100.0 * busy / (workers as f64 * wall).max(f64::MIN_POSITIVE),
         wall,
@@ -282,6 +282,23 @@ impl Stat {
         }
     }
 
+    /// How far a curve of this statistic can reach from its core, as the
+    /// schedule reads it (`Statistic::reach`).
+    fn reach(&self) -> crate::Reach {
+        match self {
+            Stat::Ihs(x) => crate::Reach::bp(x.max_extend_bp),
+            Stat::Ihh12(x) => crate::Reach::bp(x.max_extend_bp),
+            Stat::Nsl(x) => match x.max_extend_sites {
+                Some(k) => crate::Reach::Sites(k),
+                None => crate::Reach::Unbounded,
+            },
+            Stat::XpEhh(x) | Stat::XpNsl(x) => x.extend,
+            Stat::Unphased(x) => x.extend,
+            Stat::Rsb(x) => x.extend,
+            Stat::H12(_) => crate::Reach::Unbounded,
+        }
+    }
+
     /// The bounds a statistic counts in base pairs or in sites: its gap scale
     /// and largest gap (bp) and nSL's extension limit (sites), where it has them.
     fn bounds(&self) -> (Option<f64>, Option<u64>, Option<usize>) {
@@ -369,8 +386,10 @@ struct Outcome {
     /// Loci scored; None for H12, which writes windows.
     scored: Option<usize>,
     written: usize,
-    /// Not written: (at a sequence end or past --max-gap, zero iHH).
+    /// Not written: (cut short at a sequence end or past --max-gap, zero iHH).
     unwritten: (usize, usize),
+    /// Of those cut short, the ones with a gap over --max-gap within reach.
+    at_gap: usize,
     /// --max-gap applies, so a locus past a long gap is not written.
     gaps: bool,
     norm: Option<NormOutcome>,
@@ -624,6 +643,9 @@ fn finish_run(spec: &ScanSpec, passes: &[Pass], t0: Instant, t_load: f64, log: &
             log.hint(hint);
         }
     }
+    for hint in gap_hints(passes.iter().map(|p| &p.outcome)) {
+        log.hint(hint);
+    }
     log.checks();
 
     log.section("Time and memory");
@@ -685,9 +707,10 @@ fn zero_integral_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<S
             let (scored, zero) = (o.scored?, o.unwritten.1);
             (100 * zero > scored).then(|| {
                 format!(
-                    "{}: {} of {} loci were not written because an iHH was 0 on the map; \
-                     --map-floor (for example 0.05) gives every map interval some genetic \
-                     distance, so that they are scored",
+                    "{}: {} of {} loci were not written because an iHH came out 0 on \
+                     the map.\n\
+                     --map-floor gives every interval of the map some genetic distance, \
+                     so those loci are scored (for example --map-floor 0.05).",
                     o.name,
                     thousands(zero as u64),
                     thousands(scored as u64)
@@ -696,6 +719,34 @@ fn zero_integral_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<S
         })
         .collect()
 }
+
+/// A sweep, or a stretch no one could genotype, can leave a gap longer than
+/// --max-gap, and every curve that crosses it ends there: those loci are not
+/// written, and a scan can lose a region's whole signal that way. One hint
+/// for each statistic that does not write more than GAP_SHARE of its loci
+/// with such a gap within reach.
+fn gap_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<String> {
+    outcomes
+        .filter_map(|o| {
+            let scored = o.scored?;
+            (o.at_gap as f64 > GAP_SHARE * scored as f64).then(|| {
+                format!(
+                    "{}: {} of {} loci next to a gap over --max-gap were not written.\n\
+                     A curve that crosses such a gap ends there, and a sweep can leave \
+                     one. --max-gap 0 integrates across them instead.",
+                    o.name,
+                    thousands(o.at_gap as u64),
+                    thousands(scored as u64)
+                )
+            })
+        })
+        .collect()
+}
+
+/// The share of a statistic's loci that have to be lost next to a long gap
+/// before the run says so: on the real panels of docs/benchmarks.md the rule
+/// costs 0.05%, so a run that loses a hundredfold more has an unusual gap.
+const GAP_SHARE: f64 = 0.01;
 
 /// The Results grid: one row per statistic, with the normalisation and
 /// windows columns where any statistic has them.
@@ -839,8 +890,15 @@ fn label(spec: &ScanSpec, name: &str) -> String {
 struct Keep {
     /// Per panel, one per site; empty when the statistic is not normalised.
     ihh: Vec<Mutex<Vec<Ihh>>>,
-    /// Per panel: (written, at a sequence end, zero iHH).
-    counts: Vec<Mutex<[usize; 3]>>,
+    /// Per panel: (written, cut short, zero iHH, cut short within reach of a
+    /// gap over --max-gap). The last are counted again in the second.
+    counts: Vec<Mutex<[usize; 4]>>,
+    /// Per panel, the sites a gap over --max-gap follows, in order: the step
+    /// from such a site to the next ends a curve. Empty when the statistic
+    /// has no --max-gap, or the panel no gap that long.
+    barriers: Vec<Vec<usize>>,
+    /// How far a curve can reach from its core (`Stat::reach`).
+    reach: crate::Reach,
 }
 
 /// The cap on bytes waiting for the ordered writer: well under the result
@@ -1007,8 +1065,32 @@ impl Keep {
             } else {
                 Vec::new()
             },
-            counts: panels.iter().map(|_| Mutex::new([0; 3])).collect(),
+            counts: panels.iter().map(|_| Mutex::new([0; 4])).collect(),
+            barriers: panels
+                .iter()
+                .map(|p| match st.stat.bounds().1 {
+                    Some(g) => (0..p.pos.len().saturating_sub(1))
+                        .filter(|&i| p.pos[i + 1] - p.pos[i] > g)
+                        .collect(),
+                    None => Vec::new(),
+                })
+                .collect(),
+            reach: st.stat.reach(),
         }
+    }
+
+    /// Whether a gap over --max-gap lies within reach of the core at `site`,
+    /// so that a curve of this statistic could have ended there. A locus cut
+    /// short without one was cut short by a sequence end.
+    fn near_barrier(&self, k: usize, p: &Panel, site: usize) -> bool {
+        let b = &self.barriers[k];
+        if b.is_empty() {
+            return false;
+        }
+        // The window the core can reach, as the schedule bounds a chunk of
+        // one site; the gap after site j is in it when both j and j + 1 are.
+        let (lo, hi) = crate::schedule::extend_bounds(p, site, site + 1, self.reach);
+        b.partition_point(|&j| j < lo) < b.partition_point(|&j| j + 1 < hi)
     }
 
     /// Sites `[lo, hi)` of panel `k` (`p`), `rows` of them written by `o`:
@@ -1023,13 +1105,14 @@ impl Keep {
         (lo, hi): (usize, usize),
         rows: usize,
     ) {
-        let (mut end, mut zero) = (0, 0);
+        let (mut end, mut zero, mut at_gap) = (0, 0, 0);
         for site in lo..hi {
             let l = loci.locus(site);
             if !p.is_core(site) {
                 continue;
             } else if l.truncated {
                 end += 1;
+                at_gap += self.near_barrier(k, p, site) as usize;
             } else if !o.written(&l) {
                 zero += 1;
             }
@@ -1039,6 +1122,7 @@ impl Keep {
             c[0] += rows;
             c[1] += end;
             c[2] += zero;
+            c[3] += at_gap;
         }
         if let Some(ihh) = self.ihh.get(k) {
             let mut v = ihh.lock().unwrap();
@@ -1195,7 +1279,7 @@ fn finish_stat(
     log: &mut RunLog,
 ) -> Result<Pass, String> {
     let label = label(spec, stat.stat.name());
-    let counts: Vec<[usize; 3]> = keep
+    let counts: Vec<[usize; 4]> = keep
         .counts
         .into_iter()
         .map(|m| m.into_inner().unwrap())
@@ -1249,7 +1333,7 @@ fn finish_stat(
 fn unwritten(
     stat: &StatSpec,
     panels: &[Panel],
-    counts: &[[usize; 3]],
+    counts: &[[usize; 4]],
     label: &str,
     log: &mut RunLog,
 ) -> Outcome {
@@ -1269,6 +1353,7 @@ fn unwritten(
         scored: Some(panels.iter().map(|p| p.cores()).sum()),
         written: counts.iter().map(|c| c[0]).sum(),
         unwritten: totals,
+        at_gap: counts.iter().map(|c| c[3]).sum(),
         gaps,
         ..Outcome::default()
     }
@@ -1416,8 +1501,9 @@ fn nsl_reach_hint(spec: &ScanSpec, read: &ReadSpec, gap: Option<usize>, log: &mu
     });
     if let Some(k) = limit.filter(|&k| k < rec) {
         log.hint(format!(
-            "nSL curves stop at {k} sites, ~{} at this spacing; docs/setup.md \
-             recommends {rec} (--max-extend-nsl {rec}, or --recommended)",
+            "nSL curves stop at {k} sites, about {} at this spacing.\n\
+             docs/setup.md recommends {rec} for data spaced like these \
+             (--max-extend-nsl {rec}, or --recommended).",
             about(k as u64 * g as u64)
         ));
     }
@@ -1462,8 +1548,8 @@ fn scorable(spec: &ScanSpec, read: &ReadSpec, panels: &[Panel], log: &mut RunLog
         let one = sparse.len() == 1;
         log.warn(format!(
             "{} chromosome{} fewer than 2 sites after filtering, or none in the \
-             region, so no locus on {} can be scored (first: {first}; all in the \
-             log's filter table)",
+             region, so no locus on {} can be scored (first: {first}).\n\
+             The log's filter table lists every chromosome.",
             sparse.len(),
             if one { " has" } else { "s have" },
             if one { "it" } else { "them" },
@@ -1472,16 +1558,17 @@ fn scorable(spec: &ScanSpec, read: &ReadSpec, panels: &[Panel], log: &mut RunLog
     if panels.iter().all(|p| p.score.is_empty()) {
         let files: Vec<&str> = read.stats.iter().map(|s| s.output.file.as_str()).collect();
         log.warn(format!(
-            "no sites to score; {} not written",
-            files.join(", ")
+            "no sites to score, so {} {} not written.",
+            files.join(", "),
+            if files.len() == 1 { "was" } else { "were" }
         ));
         return false;
     }
     if read.stats.iter().any(|s| s.output.norm.is_some()) && !spec.regions().is_empty() {
         log.warn(
-            "normalising within the --chrom/--region selection only; for bins over \
-             a whole genome run each part with --no-norm, then houki norm on all \
-             the outputs",
+            "normalising within the --chrom/--region selection only.\n\
+             For bins over a whole genome, run each part with --no-norm and then \
+             houki norm on all the outputs.",
         );
     }
     true
@@ -1712,8 +1799,9 @@ impl Scanned<'_> {
         {
             log.hint(format!(
                 "iHH12: loci in the sparsest tenth of the windows are extreme {x:.1} \
-                 times as often as the others; iHH12 is larger where markers are \
-                 sparse (--density-norm, or --recommended; docs/setup.md)"
+                 times as often as the others, and iHH12 is larger where markers \
+                 are sparse.\n\
+                 docs/setup.md recommends --density-norm (or --recommended)."
             ));
         }
         stages.mark("report windows");

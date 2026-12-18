@@ -108,6 +108,64 @@ fn spacing_line_names_the_bounds_in_use() {
     assert_eq!(rows(&["--h12"]), None);
 }
 
+/// A gap over --max-gap ends every curve that reaches it, and those loci are
+/// not written: where that costs more than a hundredth of them, the run says
+/// so under Check.
+#[test]
+fn many_loci_lost_to_a_long_gap_are_hinted_at() {
+    let d = dir("gaphint");
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    let said = |args: &[&str]| -> String {
+        let mut all = vec![vcf, "--no-norm", "--out", "x"];
+        all.extend_from_slice(args);
+        let (code, err) = run(&d, &all);
+        assert_eq!(code, Some(0), "{err}");
+        squash(&err)
+    };
+    // The fixture's 2 Mb hold no gap of 200 kb, so the default rule costs
+    // nothing and the run stays quiet about it. Its curves reach the ends of
+    // the short panel instead, which is most of what it does not write: that
+    // is a sequence end, not a gap, and the two are counted apart.
+    let plain = said(&["--ihs"]);
+    assert!(!plain.contains("within reach of them"), "{plain}");
+    assert!(plain.contains("not written"), "{plain}");
+    let wrote = |f: &str| std::fs::read_to_string(d.join(f)).unwrap().lines().count();
+    let all = wrote("x.ihs.out");
+    // At 5 kb many of its gaps are barriers: the loci around them are lost.
+    let tight = said(&["--ihs", "--max-gap", "5000"]);
+    assert!(wrote("x.ihs.out") < all / 2, "a 5 kb --max-gap drops loci");
+    let count = tight
+        .split_once("iHS: ")
+        .and_then(|(_, rest)| rest.split_once(" of 2,735 loci next to a gap"))
+        .map(|(n, _)| n.replace(',', "").parse::<usize>().unwrap());
+    assert!(
+        count.is_some_and(|n| n > 2_735 / 100),
+        "over a hundredth of the 2,735 scored loci: {tight}"
+    );
+    assert!(
+        tight.contains("--max-gap 0 integrates across them instead."),
+        "{tight}"
+    );
+    // Every statistic that honours --max-gap is counted on its own, and one
+    // that does not (H12 writes windows) is not.
+    let both = said(&["--ihs", "--ihh12", "--h12", "--max-gap", "5000"]);
+    assert_eq!(
+        both.matches("next to a gap over --max-gap were not written")
+            .count(),
+        2,
+        "iHS and iHH12, not H12: {both}"
+    );
+    assert!(
+        both.contains("iHS: 2,653 of") && both.contains("iHH12: 2,735 of"),
+        "{both}"
+    );
+    // With the rule off nothing is lost to it, whatever the gaps.
+    let off = said(&["--ihs", "--max-gap", "0"]);
+    assert!(!off.contains("within reach of them"), "{off}");
+    assert_eq!(wrote("x.ihs.out"), all, "the rule off writes every locus");
+}
+
 #[test]
 fn default_prefix_is_houki() {
     let d = dir("default");
@@ -731,7 +789,8 @@ fn chrom_selects_and_names_what_is_missing() {
     let (code, err) = run(&d, &["--ihs", vcf, "--chrom", "chrA,A", "--out", "b"]);
     assert_eq!(code, Some(0), "{err}");
     assert!(
-        err.contains("! not in the VCF: A; it has chrA, chrB"),
+        err.contains("! not in the VCF: A.")
+            && err.contains("It has 2 chromosomes, named chrA, chrB."),
         "{err}"
     );
     // One region per chromosome.
@@ -1552,10 +1611,13 @@ fn the_map_floor_raises_intervals_without_genetic_distance() {
     assert_eq!(code, Some(0), "{err}");
     let said = squash(&err);
     assert!(
-        said.contains("raised 20 of 200 intervals, to 0.05 of the chromosome's mean rate"),
+        said.contains("raised 20 of 200 intervals, holding 312 sites, to 0.05 of the"),
         "{said}"
     );
-    assert!(said.contains("312 sites in them"), "{said}");
+    assert!(
+        said.contains("chromosome's mean rate (--map-floor)"),
+        "{said}"
+    );
     let log = std::fs::read_to_string(d.join("floored.log")).unwrap();
     assert!(
         log.contains("chrom\texact\tinterpolated\textrapolated\tintervals\traised"),
@@ -1579,7 +1641,7 @@ fn the_map_floor_raises_intervals_without_genetic_distance() {
     assert_eq!(code, Some(0), "{err}");
     let said = squash(&err);
     assert!(
-        said.contains("loci were not written because an iHH was 0 on the map; --map-floor"),
+        said.contains("loci were not written because an iHH came out 0 on the map."),
         "{said}"
     );
     let (code, err) = run(
@@ -2453,7 +2515,9 @@ fn a_default_the_setup_guide_advises_against_is_hinted() {
     let (_, err) = run(&d, &[vcf.to_str().unwrap(), "--nsl", "--out", "a"]);
     assert!(squash(&err).contains(hint), "{err}");
     assert!(
-        squash(&err).contains("recommends 200 (--max-extend-nsl 200, or --recommended)"),
+        squash(&err).contains(
+            "recommends 200 for data spaced like these (--max-extend-nsl 200, or --recommended)."
+        ),
         "{err}"
     );
     for extra in [&["--recommended"][..], &["--max-extend-nsl", "100"]] {

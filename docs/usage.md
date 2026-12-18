@@ -274,6 +274,18 @@ beyond the map's ends at the rate of the nearest interval. The report says
 how many sites were placed each way. nSL counts sites and does not use the
 map.
 
+A fine map can hold intervals with almost no genetic distance. A curve
+that lies in them is integrated over nothing, so iHS becomes extreme
+there and an XP-EHH integral can come out zero, which costs the locus.
+The run says how many loci it loses that way.
+
+**`--map-floor F`** raises every interval of the map below F times its
+chromosome's mean rate to that rate, and scales the other intervals so
+that the chromosome keeps its length in cM. F is above 0 and below 1, and
+the option needs `--map`. A chromosome with fewer than two map positions,
+or no span in cM, is left as it is. The report says how many intervals
+were raised and how many sites lie in them. The floor is off by default.
+
 ### Index
 
 With `--chrom` or `--region` on a bgzip-compressed VCF, houki uses an
@@ -575,8 +587,9 @@ Results
     ...
 
 Check
-  · nSL curves stop at 100 sites, ~1.8 kb at this spacing; docs/setup.md
-      recommends 200 (--max-extend-nsl 200, or --recommended)
+  · nSL curves stop at 100 sites, about 1.8 kb at this spacing.
+    docs/setup.md recommends 200 for data spaced like these
+      (--max-extend-nsl 200, or --recommended).
 
 Time and memory
   ...
@@ -588,10 +601,11 @@ Time and memory
 spacing lines compare the data with the limits that are counted in bp or
 in sites. **Results** counts the loci per statistic and shows the most
 extreme window. A **Check** section appears only when there are warnings
-(`!`) or hints (`·`). The hints point out defaults that
+(`!`) or hints (`·`). Each of them says what happened and then, on its own
+line, what to do about it. Some hints point out defaults that
 [setup.md](setup.md) advises changing, when the data show that they
-matter. With `--recommended` there are none. [setup.md](setup.md)
-explains how to read the report for a new dataset.
+matter, and with `--recommended` there are none of those.
+[setup.md](setup.md) explains how to read the report for a new dataset.
 
 The log adds the command line, every parameter, per-chromosome counts,
 the normalisation bins and finer timings. It is written as the run goes,

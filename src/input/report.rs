@@ -314,15 +314,17 @@ impl Report for FilterReport {
         let mut h = Vec::new();
         if self.aa_declared && !self.ancestral {
             h.push(
-                "the VCF has ancestral alleles (INFO/AA) but they are not used: ALT is \
-                 taken as derived; --ancestral polarises each site by AA"
+                "the VCF has ancestral alleles (INFO/AA) but they are not used, so \
+                 ALT is taken as derived.\n\
+                 --ancestral polarises each site by AA."
                     .to_string(),
             );
         }
         if let IndexUse::Missing(vcf) = &self.index {
             h.push(format!(
-                "no index beside the VCF, so it was read from its start; with one \
-                 (bcftools index -t {vcf}) --region and --chrom start at the region"
+                "no index beside the VCF, so it was read from its start.\n\
+                 With one (bcftools index -t {vcf}), --region and --chrom start at \
+                 the region."
             ));
         }
         h
@@ -335,18 +337,19 @@ impl Report for FilterReport {
         let no_aa = t.aa_missing + t.aa_mismatch;
         if self.ancestral && 2 * no_aa > usable {
             w.push(format!(
-                "--ancestral skipped {no_aa} of {usable} sites for lack of a usable INFO/AA{}",
+                "--ancestral skipped {no_aa} of {usable} sites for lack of a usable \
+                 INFO/AA.{}",
                 if self.aa_declared {
                     ""
                 } else {
-                    "; the header does not declare INFO/AA"
+                    "\nThe header does not declare INFO/AA."
                 }
             ));
         }
         match &self.index {
             IndexUse::Stale(index) => w.push(format!(
-                "the index {index} is older than the VCF and was not used; make it again \
-                 (bcftools index -f) or pass --no-index"
+                "the index {index} is older than the VCF and was not used.\n\
+                 Make it again (bcftools index -f) or pass --no-index."
             )),
             IndexUse::Unreadable(index, why) => {
                 w.push(format!("the index {index} was not used: {why}"))
@@ -358,16 +361,16 @@ impl Report for FilterReport {
             let names = &self.in_file;
             let shown: Vec<&str> = names.iter().take(10).map(|s| s.as_str()).collect();
             w.push(format!(
-                "not in the VCF: {}; it has {} ({} chromosome{})",
+                "not in the VCF: {}.\nIt has {} chromosome{}, named {}.",
                 self.missing.join(", "),
-                shown.join(", ") + if names.len() > 10 { ", ..." } else { "" },
                 names.len(),
                 if names.len() == 1 { "" } else { "s" },
+                shown.join(", ") + if names.len() > 10 { ", ..." } else { "" },
             ));
             if self.missing.iter().any(|m| m.contains(':')) {
                 w.push(
                     "a name with ':' is read as a chromosome name unless a range \
-                     follows: CHR:START-END, CHR:START- or CHR:POS"
+                     follows, as in CHR:START-END, CHR:START- or CHR:POS."
                         .into(),
                 );
             }

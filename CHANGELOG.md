@@ -6,6 +6,25 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Statistics
+
+- `--map-floor F` raises every interval of a genetic map below F times its
+  chromosome's mean rate to that rate and scales the other intervals, so
+  the chromosome keeps its length in cM. It needs `--map` and is off by
+  default. A fine map can hold intervals with almost no genetic distance,
+  where iHS becomes extreme and an XP-EHH integral can come out zero. The
+  floor scores those loci again and bounds the extreme scores.
+
+### Reports
+
+- A run on a map without a floor says how many loci it loses to an
+  integral of zero, and a run with one says how many intervals were
+  raised.
+- Every statistic now says when more than a hundredth of its loci sit next
+  to a gap over `--max-gap`, which a sweep can leave behind.
+- Each warning and hint states what happened and then what to do about it,
+  on a line of its own.
+
 ### Install
 
 - The Linux release binaries are linked statically. They no longer need

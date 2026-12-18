@@ -1755,20 +1755,21 @@ fn main() {
     ));
     if let (Some(flag), true) = (unbounded, given.is_none_or(|t| t > 1)) {
         log.warn(format!(
-            "{flag} 0 gives no bound on how far a decay curve reaches, \
-             so chunks cannot be made independent; running 1 thread"
+            "{flag} 0 gives no bound on how far a decay curve reaches, so chunks \
+             cannot be made independent.\n\
+             Running on 1 thread."
         ));
     }
     if given.is_some_and(|t| t > found.logical) {
         log.warn(format!(
-            "--threads {} is more than the {} cores available; \
-             the extra threads only take turns",
+            "--threads {} is more than the {} cores available.\n\
+             The extra threads only take turns.",
             given.unwrap(),
             found.logical
         ));
     }
     if args.statistics.nsl && args.input.map.is_some() {
-        log.hint("nSL counts sites, so --map does not change it");
+        log.hint("nSL counts sites, so --map does not change it.");
     }
     log.detail(args.parameters(&spec, &note));
     if let Err(e) = run::scan(&spec, &mut log) {

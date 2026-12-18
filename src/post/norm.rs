@@ -1191,8 +1191,8 @@ impl crate::runlog::Report for NormReport<'_> {
         let left = total - self.written;
         if 100 * left > total {
             let mut line = format!(
-                "{}: {} of {} loci not normalised: their frequency bins hold fewer than \
-                 {MIN_PER_BIN} loci",
+                "{}: {} of {} loci not normalised, because their frequency bins hold \
+                 fewer than {MIN_PER_BIN} loci.",
                 self.source,
                 crate::runlog::thousands(left as u64),
                 crate::runlog::thousands(total as u64),
@@ -1207,8 +1207,8 @@ impl crate::runlog::Report for NormReport<'_> {
                     .collect();
                 if let Some(first) = small.first() {
                     line += &format!(
-                        " in {} of {} groups (first: {first}); pool small chromosomes \
-                         with --norm-groups",
+                        " in {} of {} groups (first: {first}).\nPool small \
+                         chromosomes with --norm-groups.",
                         small.len(),
                         self.bins.groups.len()
                     );
@@ -1218,7 +1218,7 @@ impl crate::runlog::Report for NormReport<'_> {
         }
         if self.unbinned > 0 {
             h.push(format!(
-                "{}: {} rows had selscan's missing score (-9999) or a freq outside every bin",
+                "{}: {} rows had a missing score (-9999) or a freq outside every bin.",
                 self.source,
                 crate::runlog::thousands(self.unbinned as u64)
             ));
@@ -1230,18 +1230,19 @@ impl crate::runlog::Report for NormReport<'_> {
             && sp.deviation >= SPREAD_HINT
         {
             h.push(format!(
-                "{}: the SD of normalised scores differs between chromosomes ({:.2} to {:.2} \
-                 over {} chromosomes, {:.3} from 1 on average), so some are extreme more often; \
+                "{}: the SD of normalised scores differs between chromosomes \
+                 ({:.2} to {:.2} over {} chromosomes, {:.3} from 1 on average), so some \
+                 are extreme more often.\n\
                  --norm-by chrom or --norm-groups standardise them apart (usage.md, \
-                 Normalisation)",
+                 Normalisation).",
                 self.source, sp.lo, sp.hi, sp.chroms, sp.deviation
             ));
         }
         // One-sided means iHH12: a skewed score, extreme only at the top.
         if self.bins.method.p_value.is_some() && self.cutoffs.0 == f64::NEG_INFINITY {
             h.push(format!(
-                "{}: its scores are skewed and only the top tail is extreme, so normal \
-                 p-values are approximate",
+                "{}: its scores are skewed and only the top tail is extreme, so \
+                 normal p-values are approximate.",
                 self.source
             ));
         }

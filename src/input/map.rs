@@ -365,11 +365,11 @@ impl MapReport {
                 "  raised",
                 n(c.raised as u64),
                 format!(
-                    "of {} intervals, to {} of the chromosome's mean rate (--map-floor); \
-                     {} sites in them",
+                    "of {} intervals, holding {} sites, to {} of the chromosome's \
+                     mean rate (--map-floor)",
                     n(c.intervals as u64),
-                    f.factor,
-                    n(t.raised as u64)
+                    n(t.raised as u64),
+                    f.factor
                 ),
             );
         }
@@ -384,8 +384,9 @@ impl Report for MapReport {
         let n = self.sites();
         if 100 * t.extrapolated > n {
             out.push(format!(
-                "{} of {n} sites lie beyond the ends of the map and were placed at the rate \
-                 of its nearest interval; check that the map covers the chromosomes",
+                "{} of {n} sites lie beyond the ends of the map and were placed at \
+                 the rate of its nearest interval.\n\
+                 Check that the map covers the chromosomes.",
                 t.extrapolated
             ));
         }
@@ -399,7 +400,8 @@ impl Report for MapReport {
                 .collect();
             if !left.is_empty() {
                 out.push(format!(
-                    "--map-floor left {} as {} is: fewer than two map positions, or no span in cM",
+                    "--map-floor left {} as {} is, for fewer than two map positions \
+                     or no span in cM.",
                     left.join(", "),
                     if left.len() == 1 { "it" } else { "they" }
                 ));
@@ -643,10 +645,13 @@ mod tests {
         r.rows(&mut b);
         let lines = b.lines().join("\n");
         assert!(
-            lines.contains("raised       3  of 40 intervals, to 0.05 of the chromosome's mean"),
+            lines.contains("raised       3  of 40 intervals, holding 2 sites, to 0.05 of the"),
             "{lines}"
         );
-        assert!(lines.contains("2 sites in them"), "{lines}");
+        assert!(
+            lines.contains("chromosome's mean rate (--map-floor)"),
+            "{lines}"
+        );
         let detail = r.detail().unwrap().1.to_string();
         assert!(
             detail.contains("extrapolated\tintervals\traised\tsites_raised"),

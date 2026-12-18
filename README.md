@@ -163,7 +163,7 @@ Results
 
 Time and memory
   load          0.00 s
-  scan          0.00 s  iHS, 20 chunks
+  scan          0.00 s  iHS, 22 chunks
   normalise     0.00 s  bins, normalised files, windows
   total         0.01 s
   peak memory  6.7 MiB

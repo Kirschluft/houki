@@ -35,6 +35,7 @@ recommendation, and the tables named on this page are its tables.
 | [`--max-extend-nsl`](#nsls-limit-in-sites---max-extend-nsl) | nSL | 100 | 200 |
 | [`--density-norm`](#ihh12-and-marker-density---density-norm) | iHH12 | off | on |
 | [`--map`](#a-genetic-map---map) | iHS, XP-EHH | none | none |
+| [`--map-floor`](#a-genetic-map---map) | with `--map` | off | see section |
 | [normalisation](#frequency-bins---bins) | iHS, nSL | per run | whole genome |
 | [`--h12-window`](#h12-windows---h12-window---h12-step) | H12 | 400 sites | see section |
 | [`--max-extend`](#how-far-a-curve-may-run---max-extend) | all | 1 Mb | 1 Mb |
@@ -127,8 +128,19 @@ Results
     nSL    Z:5,600,001-5,700,000, 183 of 185 loci beyond the cutoffs, peak 3.12 at 5,663,447
 
 Check
-  · nSL curves stop at 100 sites, ~4.1 kb at this spacing; docs/setup.md
-      recommends 200 (--max-extend-nsl 200, or --recommended)
+  · nSL curves stop at 100 sites, about 4.1 kb at this spacing.
+    docs/setup.md recommends 200 for data spaced like these (--max-extend-nsl
+      200, or --recommended).
+  · iHS: the SD of normalised scores differs between chromosomes (0.84 to 1.51
+      over 33 chromosomes, 0.060 from 1 on average), so some are extreme more
+      often.
+    --norm-by chrom or --norm-groups standardise them apart (usage.md,
+      Normalisation).
+  · nSL: the SD of normalised scores differs between chromosomes (0.86 to 1.44
+      over 33 chromosomes, 0.051 from 1 on average), so some are extreme more
+      often.
+    --norm-by chrom or --norm-groups standardise them apart (usage.md,
+      Normalisation).
 
 Time and memory
   load           0.50 s
@@ -162,8 +174,10 @@ Look at four parts of it.
   limit, shown with how far it reaches on your data. The other is iHH12
   without `--density-norm`, when its loci in the sparsest tenth of the
   windows are extreme at least twice as often as the others. Neither hint
-  appears with `--recommended` or when you set the option yourself. This
-  run has the nSL hint.
+  appears with `--recommended` or when you set the option yourself. Each
+  message says what happened and then, on its own line, what to do about
+  it. This run has the nSL hint, and two more because its chromosomes
+  differ in how far the scores spread.
 
 ## The settings in detail
 
@@ -262,12 +276,22 @@ chicken genome and 0.03–0.04% of its iHH12 loci. For unphased iHS,
 `--gap-scale` changes 0.7% of the loci and `--max-extend` none
 (Table 41).
 
+A sweep is the one case where `--max-gap` can cost a whole signal. A
+complete sweep can leave a region with almost no variation, and so a gap
+longer than the limit. In simulated sweeps of that kind at a low rate, 177
+of 500 regions kept no locus within 250 kb of the selected site, and power
+fell from 0.96 to 0.62 (Section 3.39 of [research.md](research.md)). The
+run says how many loci sit next to such a gap when they are more than a
+hundredth of a statistic's loci.
+
 *What to do.* Keep the defaults, since no evaluation here supports other
 values. If the report shows thousands of gaps over `--gap-scale` per
 chromosome, the data are sparse for an EHH statistic, as with array data
 or low-coverage regions. Expect scores there to depend on the limit, and
-check whether your top windows sit next to gaps. `0` turns either option
-off.
+check whether your top windows sit next to gaps. If the run says that many
+loci sit next to a long gap, look at what the gap is: an assembly gap, a
+region no one could genotype, or a sweep that cleared the variation. `0`
+turns either option off.
 
 ### iHH12 and marker density (`--density-norm`)
 
@@ -340,6 +364,19 @@ correction for a varying recombination rate, but it is not a safe one
   haplotypes.
 - **A coarse map.** At 1 Mb steps iHS is unchanged, and iHH12 improves
   only where the low-rate stretch is longer than the map's step.
+- **A rate floor (`--map-floor`).** It raises the map's lowest intervals,
+  which is where both problems come from. Every locus a fine map costs is
+  scored again, and the extreme iHS it produces is bounded, from 3.0% of
+  the lowest-rate loci above \|z\| > 4 to 0.26% (Tables 86 and 87). For
+  XP-EHH all ten of the top windows of a run without a map come back. The
+  floor does not calibrate iHS: half of the neutral regions with a cold
+  stretch still exceed the genome's threshold at a floor of 0.05, and an
+  eighth at 0.2 (Table 88).
+- **Reading the map another way.** A constant added to both integrals, the
+  smallest integrals left out, and standardising within classes of the
+  local rate were all measured against base pairs. None finds more sweeps.
+  The best of them reaches the power of base pairs and still marks four
+  times as many neutral low-rate regions (Tables 88 and 89).
 - **A map estimated from linkage disequilibrium.** Such a map is itself
   lowered at sweeps, because a sweep increases linkage disequilibrium.
   Using it divides part of the signal away. A pedigree or cross-based map
@@ -348,9 +385,12 @@ correction for a varying recombination rate, but it is not a safe one
 *What to do.* For iHS, unphased iHS, nSL and XP-EHH, use no map. For
 iHH12, use one only if you compare both runs and understand where they
 differ. A map smoothed to about 1 Mb does the least harm. Use a map to
-reproduce a scan that used one. [usage.md](usage.md#genetic-map)
-describes the format, and the run reports how many loci were placed
-between map positions or beyond its ends.
+reproduce a scan that used one. Where you must read a fine map, add
+`--map-floor 0.05` so that no locus is lost to an interval without genetic
+distance, and keep reading the low-rate regions with the same caution as
+without it. [usage.md](usage.md#genetic-map) describes the format, and the
+run reports how many loci were placed between map positions or beyond its
+ends.
 
 ### Frequency bins (`--bins`)
 
