@@ -9,7 +9,7 @@ mod region;
 mod report;
 mod vcf;
 
-pub use map::{GeneticMap, MapReport, Placement};
+pub use map::{FloorCounts, FloorReport, GeneticMap, MapReport, Placement};
 pub use region::Region;
 pub use report::{ChromCounts, FilterReport, IndexUse, Issue};
 pub use vcf::{Populations, Sites, Vcf, VcfFilter, parse_vcf, parse_vcf_parallel, read_vcf};

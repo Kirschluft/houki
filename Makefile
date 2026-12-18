@@ -78,9 +78,11 @@ test-eval:
 	$(PY) -I prototype/evaluation/test_errors.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_slim.py
 	$(PY) -I prototype/evaluation/chicken/test_e27.py
-	$(PY) -I prototype/evaluation/chicken/test_chicken_map.py
+	$(PY) -I prototype/evaluation/chicken/test_chicken_map.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_shape.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_merge.py $(CURDIR)/target/release/houki
+	$(PY) -I prototype/evaluation/test_mapfloor.py $(CURDIR)/target/release/houki
+	$(PY) -I prototype/evaluation/test_mapscore.py $(CURDIR)/target/release/houki
 
 ## eval           docs/research.md 3.1–3.4, msprime: simulate + scan, metrics, work, plot, report
 #

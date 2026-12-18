@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Self-test of the chicken maps (prototype/evaluation/chicken/chicken_map.py):
-the lift, the masks, and how the null's stretches are read
-(e27_mapnull.py). Runs in `make check`, in about a second.
+the lift, the masks, how the null's stretches are read (e27_mapnull.py), and
+houki's --map-floor against the rate floor here. Runs in `make check`, in
+about a second.
 
-    python3 -I prototype/evaluation/chicken/test_chicken_map.py
+    python3 -I prototype/evaluation/chicken/test_chicken_map.py [BINARY]
 """
 
+import bisect
 import gzip
 import pathlib
+import subprocess
 import sys
 import tempfile
 
+ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from evaluation.chicken import chicken_map as C  # noqa: E402
@@ -134,13 +138,82 @@ def stretch_reads_alike_as_houki_map():
         assert abs(M.mean_rate(ss, sr) - 2e-8) < 1e-20
 
 
+def houki_floors_a_map_as_floor_rates_does(binary):
+    """houki --map-floor against floor_rates on the same map: the genetic
+    position of every locus (the gpos column of XP-EHH), including loci
+    beyond the map's ends."""
+    f = 0.05
+    # 20 kb bins from 100 to 500 kb at 1 cM/Mb, three of them flat (two in a
+    # row, so that raising them pushes a third bin under the floor).
+    bins = [0.02] * 20
+    bins[3] = bins[8] = bins[9] = 0.0
+    bins[10] = 0.0007
+    points, cm = [], 0.0
+    for i, step in enumerate([0.0] + bins):
+        cm += step
+        points.append((100_000 + 20_000 * i, cm))
+    # Loci every 2 kb from 50 to 550 kb: before the map, inside it, beyond it.
+    pos = list(range(50_000, 550_001, 2_000))
+    # Genotypes from a small generator, so that EHH decays and every locus
+    # is written; the scores do not matter here, the positions do.
+    state = 12345
+
+    def bit():
+        nonlocal state
+        state = (1103515245 * state + 12345) % (1 << 31)
+        return (state >> 16) & 1
+
+    rows = []
+    for x in pos:
+        gt = "\t".join(f"{bit()}|{bit()}" for _ in range(10))
+        rows.append(f"1\t{x}\t.\tA\tT\t.\tPASS\t.\tGT\t{gt}")
+    head = ("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t"
+            + "\t".join(f"i{k}" for k in range(10)))
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        (d / "x.vcf").write_text(head + "\n" + "\n".join(rows) + "\n")
+        (d / "m.map").write_text("".join(f"1\t.\t{y:.6f}\t{x}\n" for x, y in points))
+        (d / "a.txt").write_text("".join(f"i{k}\n" for k in range(5)))
+        (d / "b.txt").write_text("".join(f"i{k}\n" for k in range(5, 10)))
+        subprocess.run(
+            [binary, "--xpehh", str(d / "x.vcf"), "--no-norm", "--map", str(d / "m.map"),
+             "--map-floor", str(f), "--pop", str(d / "a.txt"), "--ref-pop", str(d / "b.txt"),
+             "--out", str(d / "o")],
+            check=True, capture_output=True,
+        )
+        got = {}
+        for ln in (d / "o.xpehh.out").read_text().splitlines()[1:]:
+            c = ln.split("\t")
+            got[int(c[2])] = float(c[3])
+    # The same rule in Python: floor_rates on the map's own intervals.
+    xs = [x for x, _ in points]
+    ys = [y for _, y in points]
+    ls = [b - a for a, b in zip(xs, xs[1:])]
+    rs = [(b - a) / l for a, b, l in zip(ys, ys[1:], ls)]
+    mean = (ys[-1] - ys[0]) / (xs[-1] - xs[0])
+    rs, raised = C.floor_rates(ls, rs, f * mean)
+    assert raised == 4, raised  # three flat bins and one pushed under
+    out = [ys[0]]
+    for l, r in zip(ls, rs):
+        out.append(out[-1] + l * r)
+    out[-1] = ys[-1]
+    assert abs(sum(l * r for l, r in zip(ls, rs)) - (ys[-1] - ys[0])) < 1e-12
+    assert len(got) > 100, len(got)
+    for x, cm in got.items():
+        i = min(max(bisect.bisect_left(xs, x), 1), len(xs) - 1)
+        want = out[i - 1] + (out[i] - out[i - 1]) * (x - xs[i - 1]) / (xs[i] - xs[i - 1])
+        assert abs(cm - want) < 2e-6, (x, cm, want)
+
+
 def main():
+    binary = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / "target/release/houki")
+    houki_floors_a_map_as_floor_rates_does(binary)
     tests = [chains_lift_points, order_keeps_a_longest_monotone_run, stretch_rates_are_binned,
              pyrho_map_is_masked_scaled_and_floored, floor_keeps_the_total,
              masks_count_windows_and_gaps, stretch_reads_alike_as_houki_map]
     for t in tests:
         t()
-    print(f"OK: {len(tests)} chicken map tests passed")
+    print(f"OK: {len(tests) + 1} chicken map tests passed")
 
 
 if __name__ == "__main__":

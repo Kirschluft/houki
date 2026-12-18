@@ -1521,6 +1521,88 @@ fn a_genetic_map_scales_the_integral_only() {
     );
 }
 
+/// A map of 10 kb bins over 0-2 Mb at 1 cM per Mb, flat between `flat` (in
+/// bins), so that those intervals hold no genetic distance at all.
+fn flat_map(flat: std::ops::Range<u64>) -> String {
+    let (mut map, mut cm) = (String::new(), 0.0);
+    for i in 0..=200u64 {
+        map += &format!("1\t.\t{cm:.6}\t{}\n", i * 10_000);
+        cm += if flat.contains(&i) { 0.0 } else { 0.01 };
+    }
+    map
+}
+
+#[test]
+fn the_map_floor_raises_intervals_without_genetic_distance() {
+    let d = dir("mapfloor");
+    let vcf = fixture();
+    let v = vcf.to_str().unwrap();
+    std::fs::write(d.join("flat.map"), flat_map(20..40)).unwrap();
+    let common = ["--ihs", v, "--no-norm", "--map", "flat.map"];
+    // Without the floor the map's rates are not judged: every curve here
+    // reaches past the flat bins, so no locus is lost and nothing is said.
+    let (code, err) = run(&d, &[&common[..], &["--out", "plain"]].concat());
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("--map-floor"), "{err}");
+    // With it: an Input row for what was raised.
+    let (code, err) = run(
+        &d,
+        &[&common[..], &["--out", "floored", "--map-floor", "0.05"]].concat(),
+    );
+    assert_eq!(code, Some(0), "{err}");
+    let said = squash(&err);
+    assert!(
+        said.contains("raised 20 of 200 intervals, to 0.05 of the chromosome's mean rate"),
+        "{said}"
+    );
+    assert!(said.contains("312 sites in them"), "{said}");
+    let log = std::fs::read_to_string(d.join("floored.log")).unwrap();
+    assert!(
+        log.contains("chrom\texact\tinterpolated\textrapolated\tintervals\traised"),
+        "{log}"
+    );
+    assert!(
+        log.contains("map floor   every map interval at least 0.05 of"),
+        "{log}"
+    );
+    // The floor changes the scores, and nothing else does.
+    let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    let (plain, floored) = (read("plain.ihs.out"), read("floored.ihs.out"));
+    assert_eq!(plain.lines().count(), floored.lines().count());
+    assert_ne!(plain, floored);
+    // A map that is flat nearly everywhere: curves that end inside the flat
+    // part have an iHH of 0 and are not written. The hint says how many and
+    // names the option, and with the floor every locus is written again.
+    std::fs::write(d.join("dead.map"), flat_map(0..190)).unwrap();
+    let dead = ["--ihs", v, "--no-norm", "--map", "dead.map"];
+    let (code, err) = run(&d, &[&dead[..], &["--out", "dead"]].concat());
+    assert_eq!(code, Some(0), "{err}");
+    let said = squash(&err);
+    assert!(
+        said.contains("loci were not written because an iHH was 0 on the map; --map-floor"),
+        "{said}"
+    );
+    let (code, err) = run(
+        &d,
+        &[&dead[..], &["--out", "alive", "--map-floor", "0.05"]].concat(),
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("because an iHH was 0"), "{err}");
+    assert!(read("dead.ihs.out").lines().count() < plain.lines().count());
+    assert_eq!(read("alive.ihs.out").lines().count(), plain.lines().count());
+    // --map-floor needs a map, and a share of the mean rate in (0, 1).
+    for bad in [
+        &["--ihs", v, "--map-floor", "0.05"][..],
+        &["--ihs", v, "--map", "flat.map", "--map-floor", "0"],
+        &["--ihs", v, "--map", "flat.map", "--map-floor", "1"],
+        &["--ihs", v, "--map", "flat.map", "--map-floor", "-0.1"],
+        &["--ihs", v, "--map", "flat.map", "--map-floor", "x"],
+    ] {
+        let (code, err) = run(&d, bad);
+        assert_eq!(code, Some(2), "{bad:?}: {err}");
+    }
+}
+
 #[test]
 fn trace_chunks_lists_every_chunk_and_changes_no_output() {
     // A development option (hidden from --help): one row per direction of

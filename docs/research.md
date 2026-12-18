@@ -474,6 +474,14 @@ they use.*
   msprime simulations of the flock; a chicken linkage map lifted to
   GRCg6a; red junglefowl genomes; the birds of Section 3.36; YRI and CEU
   of Section 3.34.
+- **3.38.** A rate floor for the genetic map (`--map-floor`): the loci and
+  windows it changes, and the extreme iHS it bounds. Data: YRI and CEU on
+  chromosome 22 with the pedigree map of Section 3.26; the flock's null on
+  the linkage map of Section 3.37.
+- **3.39.** Whether any way of reading a genetic map scores iHS better
+  than base pairs do: the map, a rate floor, a constant in the integrals,
+  and standardising within rate classes. Data: the simulated regions of
+  Sections 3.14 and 3.15.
 
 ## 3. Results
 
@@ -3311,6 +3319,232 @@ as in Table 80; iHH12: the mean; H12: the median window.*
   data that the simulations lack, could widen iHS. Neither was tested.
   The trait tested here narrows iHS.
 
+### 3.38 A rate floor for the genetic map
+
+A fine genetic map has intervals that hold almost no genetic distance.
+Section 3.26 found that XP-EHH loses 17–28% of its loci on YRI against CEU
+when it reads the pedigree map, because their integrals come out zero, and
+Section 3.37 found that iHS becomes extreme where the map gives a rate far
+below the chromosome's mean. This experiment measures what a rate floor
+does about both. The floor raises every interval of the map below a share
+of its chromosome's mean rate to that share and scales the other intervals
+so that the chromosome keeps its length in cM (`--map-floor`). It used
+houki 1.1.0 with that option added, on the data of Sections 3.26 and 3.37.
+
+On YRI against CEU, a floor at 5% raises 1,129 of the pedigree map's
+2,390 intervals, and 102,794 of the 264,444 sites the scan keeps lie in
+them.
+
+*Table 86. YRI against CEU on chromosome 22 over the span of the pedigree
+map (21.7–45.6 Mb), unphased iHS on YRI alone. Loci scored, the rank
+correlation of the scores with the run without a map, and how many of that
+run's ten top-1% windows the setting keeps. "Floor F" is the map with every
+interval at least F times the chromosome's mean rate.*
+
+| statistic | map | loci | Spearman | top 1% kept |
+|---|---|---|---|---|
+| XP-EHH | none | 243,842 | 1.000 | 10/10 |
+| | the map | 203,554 | 0.850 | 5/10 |
+| | floor 0.01 | 243,842 | 0.900 | 10/10 |
+| | floor 0.05 | 243,842 | 0.923 | 10/10 |
+| | floor 0.2 | 243,842 | 0.952 | 10/10 |
+| unphased XP-EHH | none | 243,842 | 1.000 | 10/10 |
+| | the map | 175,029 | 0.925 | 5/10 |
+| | floor 0.01 | 243,842 | 0.960 | 9/10 |
+| | floor 0.05 | 243,842 | 0.971 | 9/10 |
+| | floor 0.2 | 243,842 | 0.983 | 10/10 |
+| unphased iHS | none | 80,088 | 1.000 | 10/10 |
+| | the map | 58,336 | 0.930 | 5/10 |
+| | floor 0.01 | 80,088 | 0.939 | 4/10 |
+| | floor 0.05 | 80,088 | 0.952 | 5/10 |
+| | floor 0.2 | 80,088 | 0.970 | 8/10 |
+
+The flock's null of Section 3.37 was read again on its stretches of the
+linkage map, once with the floor of that section, which was applied when
+the map was built, and once with houki's own floor at 5%. Both floors keep
+each stretch's cM. They differ in what they floor against: houki takes the
+mean rate of the map it reads, Section 3.37 took the chromosome's mean over
+its marker span. On the 84 stretches of chromosomes 1–5 houki raises 447 of
+4,032 bins and the section's floor 455, and the two place a locus within a
+median 0.01% and at most 0.52% of the stretch's cM of each other.
+
+*Table 87. Extreme iHS in the flock's null read on the linkage map, by the
+rate at the locus relative to the stretch's mean, chromosomes 1–5 (100
+replicates). "Rate from" is the map that classifies the locus, before or
+after the floor. P: the share of loci with \|z\| > 4. The map scores 23.2
+million loci and each floor 24.0 million. Table 84's first two rows are
+reproduced here.*
+
+| read on | rate from | below 5% | P there | P at 0.5–2× | P, all |
+|---|---|---|---|---|---|
+| the map | the map | .077 | .030 | <.0001 | .0024 |
+| floored at build | the floored map | .024 | .0017 | .0001 | .0004 |
+| `--map-floor 0.05` | the floored map | .044 | .0030 | .0001 | .0004 |
+| `--map-floor 0.05` | before the floor | .109 | .0026 | .0001 | .0004 |
+
+(Chromosomes 21–33 on the map: .026 of loci below 5%, P .021 there, .0006
+over all loci. With the floor, classified before it: .028 of loci, P .0049
+there, .0002 over all loci.)
+
+- **The floor returns the loci a map costs.** Every floor scores every
+  locus: 243,842 for XP-EHH and 80,088 for unphased iHS, against 17%, 28%
+  and 27% fewer with the map alone (Table 86). The flock's null gains
+  825,363 loci, 3.6% of them (Table 87). Where a whole curve lies in steps
+  of rate zero its integral is zero, and no locus is written there.
+- **The floor bounds the extreme iHS without removing it.** Among the
+  loci the unfloored map puts below 5% of the mean rate, \|z\| > 4 falls
+  from 3.0% to 0.26% on chromosomes 1–5 and from 2.1% to 0.49% on 21–33.
+  Over all loci it falls from .0024 to .0004 and from .0006 to .0002.
+  Those loci are still 26 and 49 times as often extreme as the loci at the
+  mean rate.
+- **A floor built into the map and houki's floor agree.** Both raise
+  about the same bins, keep each stretch's cM and give the same share of
+  extreme loci, .0004 over all loci (Table 87). Where houki's floor is
+  measured against the map it reads, no interval is left below the floor,
+  so its lowest class in Table 87 holds the loci at the floor itself.
+- **The floor keeps more of the no-map ranking for XP-EHH than for
+  unphased iHS.** XP-EHH keeps all ten top-1% windows at every floor and
+  unphased XP-EHH nine or ten, against five with the map alone. Unphased
+  iHS keeps four at 0.01, five at 0.05 and eight at 0.2 (Table 86). For it
+  the floor returns the loci but not the ranking.
+- **A higher floor moves the scores toward the run without a map.** The
+  rank correlation with that run rises with the floor for every statistic,
+  from 0.850 to 0.952 for XP-EHH (Table 86). A floor of 1 would give every
+  interval the chromosome's mean rate, which is physical distance times a
+  constant, and the statistics are ratios of integrals, so that map and no
+  map give the same scores.
+- **The EHH work does not change.** Every setting evaluates the same
+  cores, because the limits of a curve are in base pairs.
+
+### 3.39 Scoring iHS on a genetic map
+
+Section 3.15 found that iHS is calibrated at every local rate when it is
+read in base pairs, and miscalibrated when it reads the exact map, and
+Section 3.38 found that a rate floor bounds the extreme scores a map
+produces. Neither measured whether a map, read any way, finds more sweeps.
+This experiment does. It regenerated the regions of Sections 3.14 and 3.15
+(human rates, constant size, 1 Mb flanks, a null of 2,000 replicates and
+seven sweep types of 500 for each map and size) and read each of them four
+ways: in base pairs, on the replicate's exact map, and on that map with
+`--map-floor` at 0.05 and at 0.2. Unphased iHS was read the first three
+ways.
+
+Three settings of the score were then computed from the integrals of the
+map reading, to see whether the map's effect can be mediated after the
+scan rather than in it.
+
+- **A constant in both integrals**, log10((iHH1 + e) / (iHH0 + e)) with e a
+  share of the median integral of the genome's neutral set. It bounds the
+  ratio where one integral is near zero.
+- **The small integrals left out**: a locus is dropped when its smaller
+  integral is below 5% of its median in that neutral set.
+- **Rate classes**: the score is standardised within five classes of the
+  map's rate at the locus (below 0.05, 0.2, 0.5 and 2 times the uniform
+  rate, and above), which is a rate-matched neutral set rather than a
+  change to the score.
+
+Scoring follows Section 3.15. Every set is normalised and thresholded on
+the neutral set of its genome under the same setting, which is the uniform
+map for the cold stretch and segments of the pedigree map for its tenths. A
+region's score is the share of its loci within 250 kb of the selected site
+with |z| ≥ 2. For a neutral set, the share of regions above the genome's
+1% threshold is its false-positive rate, and for a sweep set its power.
+
+*Table 88. Share of neutral regions above the genome's 1% threshold,
+100 / 1,000 haplotypes, 2,000 regions each. Without an effect of the rate,
+0.010 is expected. The pedigree map's own segments hold 0.010 by
+construction, since they are the genome each tenth is scored against, and
+are left out. "Floor F" is the map with every interval at least F times the
+chromosome's mean rate.*
+
+| setting | uniform | cold stretch | lowest tenth | middle tenth |
+|---|---|---|---|---|
+| base pairs | 0.010/0.010 | 0.008/0.021 | 0.006/0.004 | 0.007/0.006 |
+| the map | 0.010/0.010 | **0.496/0.499** | **0.102/0.053** | 0.003/0.003 |
+| floor 0.05 | 0.010/0.010 | **0.496/0.499** | 0.066/0.021 | 0.003/0.006 |
+| floor 0.2 | 0.010/0.010 | **0.126/0.114** | 0.025/0.011 | 0.006/0.008 |
+| map, constant 0.01 | 0.010/0.010 | **0.431/0.463** | 0.085/0.043 | 0.004/0.004 |
+| map, constant 0.05 | 0.010/0.010 | **0.281/0.354** | 0.052/0.026 | 0.004/0.004 |
+| map, constant 0.2 | 0.010/0.010 | 0.083/0.097 | 0.026/0.009 | 0.006/0.007 |
+| map, small left out | 0.010/0.010 | **0.496/0.499** | 0.080/0.053 | 0.003/0.003 |
+| map, rate classes | 0.010/0.010 | 0.016/0.016 | 0.067/0.025 | 0.005/0.002 |
+| floor 0.05, classes | 0.010/0.010 | 0.016/0.016 | 0.042/0.019 | 0.006/0.009 |
+| base pairs, classes | 0.010/0.010 | 0.031/0.034 | 0.010/0.008 | 0.008/0.006 |
+| unphased, base pairs | 0.010/0.010 | 0.099/0.042 | 0.032/0.016 | 0.004/0.007 |
+| unphased, the map | 0.010/0.010 | **0.181/0.431** | 0.022/0.020 | 0.005/0.011 |
+| unphased, floor 0.05 | 0.010/0.010 | **0.181/0.431** | 0.030/0.022 | 0.005/0.015 |
+
+*Table 89. Power, the mean over the seven sweep types, 100 / 1,000
+haplotypes, 500 regions each. A value is not power where Table 88 holds
+more than 0.1 for the same map and setting (in bold there), because the
+threshold is then exceeded by neutral regions as well.*
+
+| setting | uniform | cold stretch | lowest tenth | middle tenth |
+|---|---|---|---|---|
+| base pairs | 0.54/0.67 | 0.51/0.68 | 0.42/0.52 | 0.50/0.58 |
+| the map | 0.54/0.67 | (0.53/0.67) | (0.32/0.40) | 0.37/0.51 |
+| floor 0.05 | 0.54/0.67 | (0.53/0.67) | 0.35/0.42 | 0.43/0.55 |
+| floor 0.2 | 0.54/0.67 | (0.50/0.64) | 0.39/0.46 | 0.48/0.57 |
+| map, constant 0.01 | 0.54/0.66 | (0.52/0.67) | 0.32/0.40 | 0.38/0.52 |
+| map, constant 0.05 | 0.54/0.66 | (0.51/0.66) | 0.35/0.42 | 0.42/0.53 |
+| map, constant 0.2 | 0.51/0.66 | 0.48/0.64 | 0.36/0.43 | 0.46/0.55 |
+| map, small left out | 0.54/0.67 | (0.53/0.67) | 0.33/0.40 | 0.39/0.51 |
+| map, rate classes | 0.54/0.67 | 0.55/0.67 | 0.38/0.47 | 0.45/0.56 |
+| floor 0.05, classes | 0.54/0.67 | 0.55/0.67 | 0.42/0.51 | 0.50/0.59 |
+| base pairs, classes | 0.54/0.67 | 0.51/0.65 | 0.44/0.53 | 0.50/0.58 |
+| unphased, base pairs | 0.36/0.65 | 0.38/0.58 | 0.19/0.40 | 0.21/0.52 |
+| unphased, the map | 0.36/0.65 | (0.41/0.69) | 0.15/0.38 | 0.16/0.50 |
+| unphased, floor 0.05 | 0.36/0.65 | (0.41/0.69) | 0.16/0.39 | 0.17/0.53 |
+
+- **No way of reading the map scores better than base pairs.** The best
+  setting, a floor at 0.05 with rate classes, reaches the power of base
+  pairs (0.42/0.51 against 0.42/0.52 in the lowest tenth, 0.50/0.59 against
+  0.50/0.58 in the middle) and still holds 0.042/0.019 of neutral regions
+  above the threshold there against 0.006/0.004. Every other setting is
+  below base pairs on power, above them on false positives, or both.
+- **The map costs a fifth of the power in low-rate regions.** On the
+  pedigree map's lowest tenth it falls from 0.42/0.52 to 0.32/0.40, and in
+  the middle tenth from 0.50/0.58 to 0.37/0.51. The floor returns part of
+  it, 0.35/0.42 at 0.05 and 0.39/0.46 at 0.2, and the higher floor returns
+  more, as it moves the reading toward base pairs (Section 3.38).
+- **A constant in the integrals trades false positives for power at the
+  same rate the floor does.** At 0.2 it holds 0.083/0.097 of the cold
+  stretch's neutral regions, close to the floor at 0.2 (0.126/0.114), and
+  its power in the tenths is within 0.03 of that floor's. Leaving the small
+  integrals out changes neither (0.496/0.499 of the cold stretch), because
+  it drops the loci whose integrals are small, not the ones a steep curve
+  next to them makes extreme.
+- **Rate classes calibrate the cold stretch but not the pedigree map.**
+  Standardising within five classes of the local rate brings the cold
+  stretch to 0.016 from 0.496, since its loci form a class of their own,
+  and leaves the lowest tenth at 0.067/0.025. The tenth's rate varies
+  within the region, so a locus is classified at a rate its curve does not
+  see. Base pairs with the same classes hold 0.010/0.008 there, so the
+  classes do not create the calibration, the reading does.
+- **The map leaves the cold stretch uncalibrated at every setting.** Half
+  of its neutral regions exceed the genome's threshold with the map, a
+  third with a constant at 0.05, and an eighth with a floor at 0.2. Only
+  the rate classes bring it to 0.016, and they leave 15% of its loci
+  unscored, in classes with too few neutral loci to standardise against.
+- **Unphased iHS loses loci as well as power on the map.** It scores 70%
+  of its base-pair loci at 100 haplotypes and 82% at 1,000 on the pedigree
+  map, because a whole curve can lie in intervals of rate zero, and the
+  floor returns all of them (Section 3.38). Its power in the tenths falls
+  from 0.19/0.40 to 0.15/0.38 and from 0.21/0.52 to 0.16/0.50.
+- **A long gap hides the strongest sweeps.** A curve that crosses a gap
+  longer than `--max-gap` is not written, and a complete sweep at s = 0.05
+  sweeps a region clear of variation. At 1,000 haplotypes in the lowest
+  tenth, 177 of its 500 regions keep no locus within 250 kb of the selected
+  site and power is 0.616, against 0.962 when the rule is off. The cold
+  stretch loses 100 of 500 regions and 0.198 of power, and the uniform map
+  1 and 0.004. The tables above keep the rule, as Sections 3.14 and 3.15
+  do. Without it every setting in Table 89 gains between 0 and 0.05 of
+  power, the neutral sets are unchanged, since none of them holds a gap
+  that long, and the order of the settings is the same.
+- The regions, the maps and the sweep types are those of Section 3.14,
+  and the runs in base pairs and on the exact map reproduce its iHS
+  numbers exactly.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.**
@@ -3320,9 +3554,9 @@ as in Table 80; iHH12: the mean; H12: the median window.*
   but iHH12 and H12 do not (Tables 22 and 27). For iHH12, the marker
   density can be corrected (Table 25), but the recombination rate cannot
   be corrected in this way (Table 27), and no correction tested removed
-  its effect at every scale (Table 29). Only Sections 3.14, 3.15, 3.26
-  and 3.37 varied the recombination rate, and every other experiment used
-  a uniform rate.
+  its effect at every scale (Table 29). Only Sections 3.14, 3.15, 3.26,
+  3.37 and 3.38 varied the recombination rate, and every other experiment
+  used a uniform rate.
 - **The region score was chosen on the same simulations.** Absolute power
   is therefore slightly optimistic. Comparisons between statistics are not
   affected.
@@ -3362,7 +3596,7 @@ Every replicate's random seeds derive from its scenario name and number,
 so replicates are regenerated instead of stored. Each experiment runs from
 the repository after `nix develop` and `make venv`.
 
-*Table 86. Commands for each experiment, by the section that reports it,
+*Table 90. Commands for each experiment, by the section that reports it,
 and its run time at 64 parallel jobs unless stated.*
 
 - **3.1–3.4.** `make eval` (half an hour)
@@ -3508,6 +3742,17 @@ and its run time at 64 parallel jobs unless stated.*
   then `e27_variants summary <root>` (about 2 h per eight variants at 8
   jobs)
 
+- **3.38.** `python -m prototype.evaluation.mapfloor real <root> <houki>
+  <the map of Section 3.26>` (3 minutes at 8 threads); then, on the mapped
+  null of Section 3.37, `e27_mapnull rescan <null> <rescan> <houki> 40
+  --map-floor 0.05`, `mapfloor asread <rescan> <as read> 0.05` and
+  `e27_mapnull artefact <as read> <null>` (20 minutes); the two floors with
+  `mapfloor stretches <out> <houki> 100` (2 minutes)
+- **3.39.** `python -m prototype.evaluation.mapscore run <root> <houki> 40`,
+  then `mapscore eval <root>` (22 minutes at 40 jobs, `eval` 3 minutes).
+  For the runs without the gap rule, the same with `--max-gap 0` and a root
+  of its own. Needs the pedigree map, as Section 3.14 does.
+
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
 
@@ -3545,9 +3790,10 @@ every power value with its confidence interval, AUC and localisation, at
   (Table 44) and do not overlap 31–50% of the default's top windows on
   the chicken genome (Table 45). The true map for XP-EHH keeps half of
   them (Section 3.26). Which ranking is closer to the true sweeps is not known.
-- **A genetic map with steps of zero rate.** With the pedigree map,
-  XP-EHH loses 17–28% of its loci on YRI against CEU, whose integrals are
-  zero (Section 3.26). A map smoothed over such steps was not tested.
+- **A genetic map with steps of zero rate.** A rate floor returns the loci
+  whose integral is zero and bounds the extreme iHS of such steps
+  (Section 3.38). What it does to the false-positive rates of the
+  simulated map classes (Table 42) was not measured.
 - **Two-population sweeps.** Every setting detects most of the simulated
   sweeps (Table 38), so the comparison rests on two weak sweeps and on the
   held-out models.

@@ -1,15 +1,17 @@
 """Profile D's null on a recombination map, read on the map (docs/research.md
 3.37).
 
-    python3 -m prototype.evaluation.chicken.e27_mapnull rescan SRC DST HOUKI JOBS
+    python3 -m prototype.evaluation.chicken.e27_mapnull rescan SRC DST HOUKI JOBS [FLAG...]
     python3 -m prototype.evaluation.chicken.e27_mapnull artefact SCAN SRC
 
 rescan reads every replicate of a mapped null (SRC, the ERRNULL root of
 `e27_panel errnull ... map`) again with `--map`, the replicate's own stretch
 as houki's map (chicken_map.houki_stretch; the stretches in E27_MAP_DIR,
 the lifted linkage map's by default). iHS, iHH12 and unphased iHS read the
-map; nSL, H12 and unphased nSL do not, and are linked. DST keeps SRC's
-layout, so `e27_panel summary` and `e27_panel eval` read it.
+map; nSL, H12 and unphased nSL do not, and are linked. Any FLAG is passed
+to houki as well, which is how the map is read with a rate floor of its own
+(`--map-floor 0.05`). DST keeps SRC's layout, so `e27_panel summary` and
+`e27_panel eval` read it.
 
 artefact prints, per class, where the extreme iHS of a rescanned null lie:
 P(|z| > 4) and the raw SD (within ten folded frequency bins, averaged) in
@@ -39,7 +41,7 @@ ZERO = pathlib.Path(__file__).resolve().parents[3] / "data" / "maps" / "elferink
 RATES = ((0, .05), (.05, .2), (.2, .5), (.5, 2), (2, np.inf))
 
 
-def rescan_one(src: pathlib.Path, dst: pathlib.Path, houki: str) -> None:
+def rescan_one(src: pathlib.Path, dst: pathlib.Path, houki: str, extra: tuple = ()) -> None:
     if (dst / "DONE").exists():
         return
     dst.mkdir(parents=True, exist_ok=True)
@@ -47,17 +49,19 @@ def rescan_one(src: pathlib.Path, dst: pathlib.Path, houki: str) -> None:
     C.houki_stretch((src / "STRETCH").read_text().strip(), m)
     for st, flags in MAPPED.items():
         subprocess.run([houki, *flags, str(src / "phased.vcf.gz"), "--map", str(m), "--threads", "1",
-                        "--no-norm", "--out", str(dst / f"{st}.out")], check=True, capture_output=True)
+                        "--no-norm", *extra, "--out", str(dst / f"{st}.out")],
+                       check=True, capture_output=True)
     for st in LINKED:
         (dst / f"{st}.out").unlink(missing_ok=True)
         (dst / f"{st}.out").symlink_to((src / f"{st}.out").resolve())
     (dst / "DONE").write_text("")
 
 
-def rescan(src: pathlib.Path, dst: pathlib.Path, houki: str, jobs: int) -> int:
+def rescan(src: pathlib.Path, dst: pathlib.Path, houki: str, jobs: int, extra: tuple = ()) -> int:
     reps = sorted(p.parent for p in src.glob("rm*/e*/r*/DONE"))
     with ProcessPoolExecutor(jobs) as ex:
-        list(ex.map(rescan_one, reps, [dst / r.relative_to(src) for r in reps], [houki] * len(reps)))
+        list(ex.map(rescan_one, reps, [dst / r.relative_to(src) for r in reps],
+                    [houki] * len(reps), [extra] * len(reps)))
     return len(reps)
 
 
@@ -122,8 +126,9 @@ def artefact_lines(scan: pathlib.Path, src: pathlib.Path, r_mu: int) -> list[str
 
 
 def main(argv: list[str]) -> None:
-    if len(argv) == 5 and argv[0] == "rescan":
-        print(rescan(pathlib.Path(argv[1]), pathlib.Path(argv[2]), argv[3], int(argv[4])), "replicates")
+    if len(argv) >= 5 and argv[0] == "rescan":
+        print(rescan(pathlib.Path(argv[1]), pathlib.Path(argv[2]), argv[3], int(argv[4]),
+                     tuple(argv[5:])), "replicates")
         return
     if len(argv) == 3 and argv[0] == "artefact":
         for r_mu in (11, 52):

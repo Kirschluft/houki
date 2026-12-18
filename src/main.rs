@@ -105,6 +105,19 @@ struct Input {
     /// nSL counts sites and does not use it.
     #[arg(long, value_name = "FILE")]
     map: Option<String>,
+    /// Raise every map interval to at least F times its chromosome's mean rate
+    ///
+    /// Off by default. A map can hold intervals with almost no genetic
+    /// distance, where EHH is integrated over nothing: iHS becomes extreme
+    /// there and an XP-EHH integral can come out zero. With this, every
+    /// interval of the map below F times its chromosome's mean rate (the cM
+    /// between its first and last position over the base pairs between them)
+    /// is raised to that rate, and the other intervals are scaled so that the
+    /// chromosome keeps its length in cM. F is above 0 and below 1. A
+    /// chromosome with fewer than two map positions or no span in cM is left
+    /// as it is. The report says how many intervals were raised.
+    #[arg(long, value_name = "F", value_parser = floor_value, requires = "map")]
+    map_floor: Option<f64>,
     /// Polarise by INFO/AA: make the ancestral allele 0
     ///
     /// iHS takes allele 1 as derived; without this flag that is ALT, which is
@@ -1025,6 +1038,16 @@ fn maf_value(s: &str) -> Result<f64, String> {
     }
 }
 
+/// --map-floor is a share of the mean rate, above 0 and below 1.
+fn floor_value(s: &str) -> Result<f64, String> {
+    let f: f64 = s.parse().map_err(|_| format!("{s:?} is not a number"))?;
+    if f > 0.0 && f < 1.0 {
+        Ok(f)
+    } else {
+        Err(format!("{f} is not above 0 and below 1"))
+    }
+}
+
 fn cutoff_value(s: &str) -> Result<f64, String> {
     let c: f64 = s.parse().map_err(|_| format!("{s:?} is not a number"))?;
     if (0.0..1.0).contains(&c) {
@@ -1428,6 +1451,7 @@ impl Args {
         Ok(ScanSpec {
             vcf: input.vcf.clone().expect("clap requires the VCF"),
             map: input.map.clone(),
+            map_floor: input.map_floor,
             reads,
             separate_passes: stats.separate_passes,
             threads,
@@ -1484,6 +1508,15 @@ impl Args {
                 None => "physical, Mb".to_string(),
             },
         ));
+        if let Some(f) = input.map_floor {
+            lines.push((
+                "map floor",
+                format!(
+                    "every map interval at least {f} of its chromosome's mean rate, \
+                     the rest scaled to keep its cM"
+                ),
+            ));
+        }
         if stats.ihs || stats.nsl || stats.ihh12 || stats.h12 {
             lines.push(("maf", format!("{}", input.maf.unwrap_or(DEFAULT_MAF))));
             if input.keep_low_freq {

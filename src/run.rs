@@ -165,6 +165,9 @@ pub struct ScanSpec {
     pub vcf: String,
     /// A genetic map to place the sites on.
     pub map: Option<String>,
+    /// Raise every interval of the map to this share of its chromosome's
+    /// mean rate before placing the sites (`--map-floor`).
+    pub map_floor: Option<f64>,
     /// The reads of the VCF, each with its statistics: iHS and nSL on one
     /// population's sites, XP-EHH on both populations' (different samples
     /// and a different site rule, so a read of its own).
@@ -402,9 +405,17 @@ pub fn scan(spec: &ScanSpec, log: &mut RunLog) -> Result<(), String> {
         let (mut panels, mut input) = load(spec, read, log)?;
         if let Some(path) = &spec.map {
             let map = GeneticMap::read(path).map_err(|e| format!("{path}: {e}"))?;
-            let placed = map
+            let (map, floor) = match spec.map_floor {
+                Some(f) => {
+                    let (map, floor) = map.floored(f);
+                    (map, Some(floor))
+                }
+                None => (map, None),
+            };
+            let mut placed = map
                 .place_all(&mut panels)
                 .map_err(|e| format!("{path}: {e}"))?;
+            placed.floor = floor;
             placed.rows(&mut input);
             log.report(&placed);
         }
@@ -608,6 +619,11 @@ fn finish_run(spec: &ScanSpec, passes: &[Pass], t0: Instant, t_load: f64, log: &
         }
     }
     results(passes.iter().map(|p| &p.outcome), log);
+    if spec.map.is_some() && spec.map_floor.is_none() {
+        for hint in zero_integral_hints(passes.iter().map(|p| &p.outcome)) {
+            log.hint(hint);
+        }
+    }
     log.checks();
 
     log.section("Time and memory");
@@ -658,6 +674,27 @@ fn results<'a>(outcomes: impl Iterator<Item = &'a Outcome> + Clone, log: &mut Ru
         })
         .collect();
     notes_and_best(log, results_notes(outcomes), &best);
+}
+
+/// On a genetic map, a curve that lies in intervals without genetic distance
+/// has an iHH of 0 and its locus is not written. One hint for each statistic
+/// that loses more than 1% of its loci this way: `--map-floor` scores them.
+fn zero_integral_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<String> {
+    outcomes
+        .filter_map(|o| {
+            let (scored, zero) = (o.scored?, o.unwritten.1);
+            (100 * zero > scored).then(|| {
+                format!(
+                    "{}: {} of {} loci were not written because an iHH was 0 on the map; \
+                     --map-floor (for example 0.05) gives every map interval some genetic \
+                     distance, so that they are scored",
+                    o.name,
+                    thousands(zero as u64),
+                    thousands(scored as u64)
+                )
+            })
+        })
+        .collect()
 }
 
 /// The Results grid: one row per statistic, with the normalisation and

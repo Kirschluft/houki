@@ -42,8 +42,8 @@ pub mod trace;
 pub use engine::{FamilyWalk, PairEngine};
 pub use incremental::{Incremental, IncrementalGeno, IncrementalPops, IncrementalTop, PairsTop};
 pub use input::{
-    ChromCounts, FilterReport, GeneticMap, IndexUse, Issue, MapReport, Placement, Populations,
-    Region, Sites, Vcf, VcfFilter, parse_vcf, parse_vcf_parallel, read_vcf,
+    ChromCounts, FilterReport, FloorCounts, FloorReport, GeneticMap, IndexUse, Issue, MapReport,
+    Placement, Populations, Region, Sites, Vcf, VcfFilter, parse_vcf, parse_vcf_parallel, read_vcf,
 };
 pub use integrate::ihh12::{Ihh12, Ihh12Params};
 pub use integrate::ihs::{Core, DEFAULT_GAP_SCALE_BP, DEFAULT_MAX_EXTEND_BP, Ihs, IhsNsl, Params};
