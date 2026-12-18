@@ -1,0 +1,47 @@
+description: >-
+  Red junglefowl (G. g. spadiceus, GGS) and domestic chicken (DOM), after
+  Wang et al. 2021, BMC Biology 19:118, doi 10.1186/s12915-021-01052-x.
+  Recent history (split, sizes, migration): their dadi model 3, Additional
+  file 1 Table S3 (point estimates; pop1 = GGS, pop2 = DOM). Older history:
+  their PSMC curve for GGS, Additional file 1 Fig. S2, read off the plot by
+  eye (sizes to about +-10%, times to about a factor 1.5). Between 30 kya
+  and the split the PSMC curve (~5e4-9e4) and dadi's ancestral size (1.38e5)
+  disagree; dadi is used. Their scaling: mu 1.91e-9 per site per year,
+  generation time 1 year, so mu per generation 1.91e-9 goes with these sizes.
+  Village and indigenous chickens only: the stronger bottleneck of
+  commercial lines is not in this model.
+doi:
+  - 10.1186/s12915-021-01052-x
+time_units: years
+generation_time: 1
+demes:
+  - name: ANC
+    description: Gallus gallus before the split; PSMC epochs, then dadi Nanc.
+    epochs:
+      - {start_size: 310000, end_time: 1500000}
+      - {start_size: 400000, end_time: 700000}
+      - {start_size: 650000, end_time: 400000}
+      - {start_size: 870000, end_time: 100000}
+      - {start_size: 600000, end_time: 50000}
+      - {start_size: 300000, end_time: 30000}
+      - {start_size: 137774, end_time: 12377}
+  - name: GGS
+    description: red junglefowl, G. g. spadiceus (dadi pop1)
+    ancestors: [ANC]
+    epochs:
+      - {start_size: 256927, end_time: 10279}
+      - {start_size: 154433, end_time: 0}
+  - name: DOM
+    description: domestic chicken (dadi pop2)
+    ancestors: [ANC]
+    epochs:
+      - {start_size: 51687, end_time: 6990}
+      - {start_size: 152156, end_time: 0}
+migrations:
+  # dadi m12_k: from pop2 to pop1 (forward time), so source DOM, dest GGS.
+  - {source: DOM, dest: GGS, rate: 4.62e-7, start_time: 12377, end_time: 10279}
+  - {source: GGS, dest: DOM, rate: 1.81e-7, start_time: 12377, end_time: 10279}
+  - {source: DOM, dest: GGS, rate: 1.49e-6, start_time: 10279, end_time: 6990}
+  - {source: GGS, dest: DOM, rate: 1.46e-6, start_time: 10279, end_time: 6990}
+  - {source: DOM, dest: GGS, rate: 8.97e-6, start_time: 6990, end_time: 0}
+  - {source: GGS, dest: DOM, rate: 1.74e-5, start_time: 6990, end_time: 0}

@@ -156,15 +156,37 @@ def run_one(slim: str, sc, rep: int, out_dir: pathlib.Path) -> dict:
     for p in pops:
         ind = alive[ts.individual_populations[alive] == p]
         keep.extend(rng.choice(ind, SAMPLE, replace=False))
-    nodes = np.concatenate([ts.individual(i).nodes for i in keep])
+    ts = bare_sample(ts, keep)
+    tmp = final.with_suffix(".tmp")
+    ts.dump(tmp)
+    os.replace(tmp, final)
+    meta = {"freq": float(info.get("FREQ", "nan")), "origins": int(info.get("ORIGINS", "0")),
+            "attempts": attempt + 1, "seeds": [seed_slim, seed_recap, seed_sample],
+            "msprime": msprime.__version__}
+    (out_dir / f"r{rep:05d}.json").write_text(json.dumps(meta) + "\n")
+    return meta
+
+
+def bare_sample(ts, keep):
+    """The individuals `keep` of a SLiM tree sequence, simplified to fresh
+    tables: nodes and edges only, one diploid individual per sampled pair in
+    sample order (population 1 first), no SLiM metadata and none of SLiM's
+    mutations (the beneficial allele): neutral ones come per panel."""
+    return bare_nodes(ts, np.concatenate([ts.individual(i).nodes for i in keep]))
+
+
+def bare_nodes(ts, nodes):
+    """As bare_sample, for sample nodes in pairs (each pair one diploid
+    individual): nodes that need not belong to an individual, such as
+    the ones msprime adds in a recapitation."""
+    import tskit
+
     ts = ts.simplify(nodes, keep_input_roots=False)
-    # Fresh tables: nodes and edges only, one diploid individual per sampled
-    # pair in sample order (population 1 first), no SLiM metadata and none of
-    # SLiM's mutations (the beneficial allele): neutral ones come per panel.
     old = ts.tables
     t = tskit.TableCollection(sequence_length=ts.sequence_length)
     t.time_units = "generations"
-    k = len(keep)
+    assert len(nodes) % 2 == 0
+    k = len(nodes) // 2
     for _ in range(k):
         t.individuals.add_row()
     ind = np.full(old.nodes.num_rows, -1, dtype=np.int32)
@@ -175,14 +197,7 @@ def run_one(slim: str, sc, rep: int, out_dir: pathlib.Path) -> dict:
     t.sort()
     ts = t.tree_sequence()
     assert ts.num_samples == 2 * k and all(ts.node(u).individual == u // 2 for u in range(2 * k))
-    tmp = final.with_suffix(".tmp")
-    ts.dump(tmp)
-    os.replace(tmp, final)
-    meta = {"freq": float(info.get("FREQ", "nan")), "origins": int(info.get("ORIGINS", "0")),
-            "attempts": attempt + 1, "seeds": [seed_slim, seed_recap, seed_sample],
-            "msprime": msprime.__version__}
-    (out_dir / f"r{rep:05d}.json").write_text(json.dumps(meta) + "\n")
-    return meta
+    return ts
 
 
 def cache_dir(root: pathlib.Path, sc) -> pathlib.Path:

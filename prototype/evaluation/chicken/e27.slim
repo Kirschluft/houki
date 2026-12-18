@@ -1,0 +1,152 @@
+// E27's forward simulations (prototype/evaluation/chicken/e27.py runs this; see there).
+//
+// Simulated populations only: test panels with known sweeps, to score
+// houki's statistics against. One population, rescaled by e27.py (sizes and
+// times divided by Q; s, r and mu multiplied by Q), only the time from the
+// allele's origin on (a commercial line: from its breed's founding): msprime
+// recapitates the older history and adds the neutral mutations, so SLiM
+// simulates none. Constants come in with -d:
+//
+//   MODE     "freq": run until the allele first reaches END_FREQ (1: fixed),
+//            then AGE ticks more; the present is then. Stops with an error
+//            after MAXT ticks.
+//            "present": run TOTAL ticks; the present is the last.
+//   N0       size at tick 1 (p0: the sweep's population)
+//   CT, CN   ticks at which the size changes, and the new sizes (present
+//            mode; empty vectors for none)
+//   N1       0: one population; else the reference p1's size at tick 1
+//            (two populations: present mode only)
+//   CT1, CN1 p1's size changes
+//   MT, M01, M10  migration: from tick MT[i] on, p0 draws a fraction
+//            M01[i] of its parents from p1 and p1 M10[i] from p0 (MT[0] 1)
+//   SEL      the beneficial allele's s (homozygote 1 + SEL, h 0.5): msprime's
+//            s, as e27.py uses it
+//   LOCAL    1: the allele is neutral in p1 (selected in p0 only); 0: the
+//            same s in both
+//   INTRO    the tick at which the allele arises (1, or a line's founding)
+//   SEL_FROM the tick whose fitness first counts the allele (for the next
+//            generation's parents); neutral before it. INTRO, except for a
+//            line's drifting allele (it arises at the breed's founding and
+//            is selected from the line's)
+//   F0       0: one copy arises at tick INTRO; else that fraction of the
+//            haplosomes carry it from then (a sweep from standing
+//            variation, without the allele's earlier history)
+//   END_FREQ, AGE, MAXT  freq mode; TOTAL  present mode
+//   L, SITE, R, OUT, STATE (a scratch file for restarts)
+//
+// An allele that is lost restarts from the state saved at tick INTRO, with
+// a new seed. The run prints FREQ (final frequency), FREQ0 (at tick SEL_FROM,
+// once selection starts; -1 without the allele), TICKS (ticks run) and
+// RESTARTS.
+
+initialize() {
+    initializeTreeSeq();
+    initializeMutationRate(0.0);
+    initializeMutationType("m1", 0.5, "f", 0.0);
+    initializeMutationType("m2", 0.5, "f", SEL);
+    m2.convertToSubstitution = F;
+    m2.mutationStackPolicy = "f";
+    initializeGenomicElementType("g1", m1, 1.0);
+    initializeGenomicElement(g1, 0, L - 1);
+    initializeRecombinationRate(R);
+    defineGlobal("DONE_AT", -1);
+    defineGlobal("RESTARTS", 0);
+    defineGlobal("FREQ0", -1.0);
+}
+
+1 early() {
+    if (SEL_FROM <= INTRO)
+        community.deregisterScriptBlock(s1);  // selected from its origin
+    if (!LOCAL | N1 == 0)
+        community.deregisterScriptBlock(s2);  // selected wherever it is
+    sim.addSubpop("p0", N0);
+    if (N1 > 0)
+        sim.addSubpop("p1", N1);
+    community.rescheduleScriptBlock(s99, start=(MODE == "present" ? TOTAL else MAXT),
+                                    end=(MODE == "present" ? TOTAL else MAXT));
+}
+
+2: early() {
+    i = which(CT == community.tick);
+    if (size(i))
+        p0.setSubpopulationSize(CN[i[0]]);
+    if (N1 > 0) {
+        j = which(CT1 == community.tick);
+        if (size(j))
+            p1.setSubpopulationSize(CN1[j[0]]);
+    }
+}
+
+// Migration, set every tick: a restart reloads the population, not its
+// migration rates.
+1: early() {
+    if (N1 > 0) {
+        k = max(which(MT <= community.tick));
+        p0.setMigrationRates(p1, M01[k]);
+        p1.setMigrationRates(p0, M10[k]);
+    }
+}
+
+function (void)introduce(void) {
+    hs = p0.haplosomes;
+    k = F0 > 0 ? asInteger(round(F0 * size(hs))) else 1;
+    sample(hs, k).addNewDrawnMutation(m2, SITE);
+}
+
+// A drifting allele: neutral until SEL_FROM.
+s1 mutationEffect(m2) {
+    return (community.tick < SEL_FROM) ? 1.0 else effect;
+}
+
+// LOCAL: neutral in the reference population. After s1, so it has the
+// last word.
+s2 mutationEffect(m2, p1) {
+    return 1.0;
+}
+
+1: late() {
+    if (SEL > 0 & community.tick == INTRO) {
+        sim.treeSeqOutput(STATE);
+        introduce();
+    }
+    if (SEL > 0 & community.tick == SEL_FROM)
+        defineGlobal("FREQ0", freq());
+}
+
+function (float)freq(void) {
+    return sum(p0.haplosomes.countOfMutationsOfType(m2)) / (2 * p0.individualCount);
+}
+
+function (void)finish(void) {
+    catn("FREQ " + freq());
+    catn("FREQ0 " + FREQ0);
+    catn("TICKS " + community.tick);
+    catn("RESTARTS " + RESTARTS);
+    sim.treeSeqOutput(OUT);
+    sim.simulationFinished();
+}
+
+2: late() {
+    if (community.tick <= INTRO)
+        return;
+    if (SEL > 0 & sim.countOfMutationsOfType(m2) == 0) {
+        // Lost: back to tick INTRO, new seed, a new copy.
+        sim.readFromPopulationFile(STATE);
+        setSeed(rdunif(1, 0, asInteger(2^62) - 1));
+        introduce();
+        defineGlobal("RESTARTS", RESTARTS + 1);
+        return;
+    }
+    if (MODE == "freq") {
+        if (DONE_AT < 0 & freq() >= END_FREQ)
+            defineGlobal("DONE_AT", community.tick);
+        if (DONE_AT >= 0 & community.tick == DONE_AT + AGE)
+            finish();
+    }
+}
+
+s99 1000000 late() {
+    if (MODE == "freq")
+        stop("MAXT reached before the allele reached END_FREQ");
+    finish();
+}

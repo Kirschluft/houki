@@ -37,6 +37,9 @@ build:
 ## check          fmt check, strict lint, the fast test suite and the generated docs (pre-commit gate)
 # The evaluation scripts' self-tests run only when prototype/ changed
 # since they last passed (EVAL_STAMP); `make test` always runs them.
+# EVAL_STAMP is defined here: make expands a rule's prerequisites as it reads
+# the rule, so a later definition left check without it.
+EVAL_STAMP := target/test-eval.stamp
 check: fmt-check lint-strict test-rust test-oracle test-bench $(EVAL_STAMP) docs-check
 
 ## test           fast correctness suite: Rust tests, the oracle, the A/B decision rule, the evaluation scripts
@@ -62,7 +65,6 @@ test-oracle:
 test-bench:
 	$(PY) -I bench/quick_test.py
 
-EVAL_STAMP := target/test-eval.stamp
 $(EVAL_STAMP): $(wildcard prototype/*.py prototype/evaluation/*.py prototype/evaluation/*.slim)
 	$(MAKE) test-eval
 	@mkdir -p $(dir $@) && touch $@
@@ -75,6 +77,8 @@ test-eval:
 	$(PY) -I prototype/evaluation/test_work.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_errors.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_slim.py
+	$(PY) -I prototype/evaluation/chicken/test_e27.py
+	$(PY) -I prototype/evaluation/chicken/test_chicken_map.py
 	$(PY) -I prototype/evaluation/test_shape.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_merge.py $(CURDIR)/target/release/houki
 

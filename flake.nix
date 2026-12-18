@@ -30,6 +30,82 @@
             mainProgram = "houki";
           };
         };
+
+        # Beagle 5.5 (Browning et al. 2021), on demand rather than in the
+        # devshell: `nix run .#beagle -- gt=... out=...` phases and imputes
+        # the unfiltered chicken VCF (docs/research.md 2.4), with the build
+        # that phased the chicken panel. Not in nixpkgs: the release jar, run
+        # by a headless JRE. BEAGLE_JAVA_OPTS passes JVM options (e.g. -Xmx).
+        beagle = pkgs.writeShellScriptBin "beagle" ''
+          exec ${pkgs.jre_headless}/bin/java $BEAGLE_JAVA_OPTS -jar ${pkgs.fetchurl {
+            url = "https://faculty.washington.edu/browning/beagle/beagle.27Feb25.75f.jar";
+            hash = "sha256-cxn0r5Y4vgXBjcwb+4+0GligkpNQfr8NVGF9DkDfWnA=";
+          }} "$@"
+        '';
+
+        # pyrho (Spence and Song 2019), fine-scale recombination maps from
+        # LD under a size history, with ldpop (Kamm et al. 2016) for its
+        # lookup tables; neither is in nixpkgs. On demand, like Beagle:
+        # `nix run .#pyrho -- make_table ...`. Pinned to their current
+        # commits (no tagged releases since 2020).
+        pyrho =
+          let
+            ps = pkgs.python3Packages;
+            ldpop = ps.buildPythonPackage {
+              pname = "ldpop";
+              version = "1.0.2-cceed01";
+              format = "setuptools";
+              src = pkgs.fetchFromGitHub {
+                owner = "popgenmethods";
+                repo = "ldpop";
+                rev = "cceed0150194ea8bf3415aa9bf3ee002e6b6e480";
+                hash = "sha256-EaCc3NF1BB5dFVqrdwrS0LooFWNk2Mhblb743PX0TEc=";
+              };
+              # "future" is for Python 2 only (ldpop imports from builtins).
+              pythonRemoveDeps = [ "future" ];
+              dependencies = with ps; [ numpy pandas scipy setuptools ];
+              doCheck = false;
+              pythonImportsCheck = [ "ldpop" ];
+            };
+            pyrhoPkg = ps.buildPythonPackage {
+              pname = "pyrho";
+              version = "0.2.1-fe7d1cf";
+              format = "setuptools";
+              src = pkgs.fetchFromGitHub {
+                owner = "popgenmethods";
+                repo = "pyrho";
+                rev = "fe7d1cfe1e5b10bee1f1d0828dbf1dc5391d9888";
+                hash = "sha256-wIZnxF6vx+bTY+grxX5UYDkqR92Lke/xyO6GOy+z0YA=";
+              };
+              pythonRemoveDeps = [ "pytest" "importlib_resources" ];
+              # pandas 3: .values is read-only (copy-on-write), which pyrho's
+              # numba signatures reject, and read_csv lost delim_whitespace.
+              # The lookup table is copied once, writable and C-ordered, where
+              # it leaves the DataFrame (also in the tests), and whitespace is
+              # sep=r'\s+'. pyrho's numerics are otherwise unchanged.
+              postPatch = ''
+                sed -i 's/\.values\b/.to_numpy(copy=True)/g' tests/tests.py
+                substituteInPlace pyrho/size_reader.py \
+                  --replace-fail "delim_whitespace=True," "sep=r'\s+',"
+                substituteInPlace pyrho/optimizer.py \
+                  --replace-fail "table_list = [table.values]" "table_list = [np.array(table.values, order='C')]"
+                substituteInPlace pyrho/hyperparameter_optimizer.py \
+                  --replace-fail "table=table.values," "table=np.array(table.values, order='C'),"
+                substituteInPlace pyrho/utility.py \
+                  --replace-fail "curr_table = table.values" "curr_table = np.array(table.values, order='C')"
+              '';
+              dependencies = with ps; [ cyvcf2 ldpop msprime numba numpy pandas scipy setuptools tables ];
+              # pyrho's own tests (numerics against stored tables), as a check
+              # of the patch and of the current numba, pandas and msprime.
+              nativeCheckInputs = [ ps.pytestCheckHook ];
+              enabledTestPaths = [ "tests/tests.py" ];
+              preCheck = "export HOME=$TMPDIR PATH=$out/bin:$PATH NUMBA_CACHE_DIR=$TMPDIR";
+              pythonImportsCheck = [ "pyrho" ];
+            };
+          in
+          pkgs.writeShellScriptBin "pyrho" ''
+            exec ${pkgs.python3.withPackages (_: [ pyrhoPkg ])}/bin/python3 -m pyrho.frontend "$@"
+          '';
       });
 
       devShells = forAll (system: pkgs:
@@ -38,15 +114,34 @@
           # is not in nixpkgs; `make venv` pip-installs it. pyslim, scipy and
           # matplotlib serve the simulation study (docs/research.md).
           python = pkgs.python3.withPackages (ps: with ps; [
+            demes
             matplotlib
             msprime
             numpy
             pip
             pyslim
             scipy
+            (stdpopsim ps)
             tskit
             virtualenv
           ]);
+
+          # stdpopsim (Adrion et al. 2020), the catalogue of published
+          # demographic models, for the demography study; not in nixpkgs.
+          # Pure Python, so the wheel is enough.
+          stdpopsim = ps: ps.buildPythonPackage rec {
+            pname = "stdpopsim";
+            version = "0.3.0";
+            format = "wheel";
+            src = ps.fetchPypi {
+              inherit pname version format;
+              dist = "py3";
+              python = "py3";
+              hash = "sha256-StO2S7a6zLTvdh7OdA1rwDmawHDtQNrZ7vpOJuH5cvg=";
+            };
+            dependencies = with ps; [ appdirs attrs humanize msprime numpy pyslim ];
+            pythonImportsCheck = [ "stdpopsim" ];
+          };
 
           # SLiM, the forward simulator, is not in nixpkgs. The simulation study
           # needs it for sweeps msprime cannot model: during a size change, in
@@ -132,7 +227,7 @@
 
               # Benchmarking and profiling
               hyperfine
-              linuxPackages.perf
+              perf
               valgrind
               time        # GNU time -v: wall clock and peak RSS
               heaptrack

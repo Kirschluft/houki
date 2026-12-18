@@ -175,7 +175,11 @@ def houki(binary: str, flags: list[str], vcf: bytes) -> tuple[str, dict]:
 
 
 def parse(text: str, columns: list[str]) -> dict[str, np.ndarray]:
-    """The named columns of a houki .out (header + tab-separated rows)."""
+    """The named columns of a houki .out (header + tab-separated rows). No
+    text at all: houki kept no locus and wrote no file (a line can be
+    monomorphic over a whole region)."""
+    if not text:
+        return {c: np.empty(0) for c in columns}
     header, _, body = text.partition("\n")
     names = header.split("\t")
     idx = [names.index(c) for c in columns]

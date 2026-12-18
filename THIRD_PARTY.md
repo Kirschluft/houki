@@ -73,7 +73,8 @@ references. Cite it as Szpiech & Hernandez
 ## Tools used in development
 
 None of these is part of the repository or the binary. The Nix
-development shell (`flake.nix`) and `.venv` provide them.
+development shell (`flake.nix`) and `.venv` provide them, and Beagle
+runs on demand with `nix run .#beagle`.
 
 | Tool | Version | Licence | Used for |
 |---|---|---|---|
@@ -93,6 +94,8 @@ development shell (`flake.nix`) and `.venv` provide them.
 | R.utils | | LGPL (>= 2.1) | rehh's VCF reader |
 | bcftools | 1.22 | MIT | benchmark inputs |
 | htslib | 1.22 | MIT | benchmark inputs |
+| Beagle | 5.5 | GPL-3.0 | phasing the chicken data |
+| OpenJDK | 21 | GPL-2.0 with Classpath exception | runs Beagle |
 
 ## Data
 

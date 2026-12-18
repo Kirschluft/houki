@@ -1,0 +1,231 @@
+// E27 Part 2, profile D: the Bonn Ixworth history, forward
+// (prototype/evaluation/chicken/e27.py, history "ixworth", runs this; see there).
+//
+// Simulated populations only. Unscaled, from the breed's founding; msprime
+// recapitates the older history and adds the neutral mutations. Ticks: the
+// founders are tick 1's parents, the present is tick TOTAL. Constants (-d):
+//
+//   TOTAL    ticks (generations since the founding)
+//   NB       the breed's size (p0), ticks 1 to S_TICK - 1
+//   NS       each strain's size (p1-p4); their first generation, at tick
+//            S_TICK, are offspring of p0; closed until X_TICK - 1
+//   N2C      the Bonn flock's birds per generation (p5); its first
+//            generation, at tick X_TICK, are offspring of the four strains
+//            in equal parts
+//   N2       Bonn's breeders: N2 random birds of each generation are the
+//            next one's parents (fitness 0 for the rest), so drift is that
+//            of N2 while the panel is drawn from N2C birds
+//   SEL      the allele's s (homozygote 1 + SEL, h 0.5; msprime's s)
+//   SEL_POP  -1: selected wherever it is; else the subpopulation id where it
+//            is selected (neutral elsewhere)
+//   INTRO    the tick at which the allele arises (late)
+//   INTRO_POP  the subpopulation it arises in
+//   SEL_FROM the first tick whose fitness counts the allele; neutral before
+//            (FREQ0 is measured then, in SEL_POP, or over all living ones)
+//   F0       0: one copy; else that fraction of INTRO_POP's haplosomes
+//   L, SITE, R, OUT, STATE (scratch file for restarts)
+//   PROPS    optional: the four strains' shares of the Bonn flock's first
+//            generation (default 0.25 each)
+//   GC       optional: non-crossover gene conversion, c(fraction, mean
+//            tract length): R (or the map) is then the rate of all
+//            double-strand breaks, of which that fraction are non-crossovers
+//   QTL_N    optional: a selected trait. QTL_N QTL at random sites, placed
+//            on random haplosomes of the breed's first generation at a
+//            frequency log-uniform on [0.02, 0.5] (then the allele or its
+//            complement), additive effects of random sign, magnitude
+//            normal (QTL_SHAPE 0) or gamma with that shape. Every
+//            generation's breeders are the best by phenotype: the top
+//            TRUNC of each population, Bonn's N2 of N2C. Phenotype: the
+//            region's QTL, the rest of the genome's genetic value (normal;
+//            the region holds QTL_SHARE of the genetic variance) and an
+//            environment (heritability H2), variances fixed at tick 1.
+//            Prints RESPONSE: the change of the region's mean genetic value
+//            from tick 1 to Bonn's last generation, in tick 1's SDs.
+//   MAPFILE  optional: a recombination map instead of the uniform R, one
+//            "end rate" line per interval (end: its last base, 0-based; the
+//            last end is L - 1)
+//
+// An allele that is lost restarts from the state saved at tick INTRO, with
+// a new seed. Prints FREQ (final frequency in p5), FREQ0 (at tick
+// SEL_FROM, see SEL_FROM), TICKS, RESTARTS and, with QTL, RESPONSE.
+
+initialize() {
+    initializeTreeSeq();
+    initializeMutationRate(0.0);
+    initializeMutationType("m1", 0.5, "f", 0.0);
+    initializeMutationType("m2", 0.5, "f", SEL);
+    m2.convertToSubstitution = F;
+    m2.mutationStackPolicy = "f";
+    initializeGenomicElementType("g1", m1, 1.0);
+    initializeGenomicElement(g1, 0, L - 1);
+    if (exists("MAPFILE")) {
+        lines = readFile(MAPFILE);
+        ends = sapply(lines, "asInteger(strsplit(applyValue, ' ')[0]);");
+        rates = sapply(lines, "asFloat(strsplit(applyValue, ' ')[1]);");
+        initializeRecombinationRate(rates, ends);
+    } else
+        initializeRecombinationRate(R);
+    if (exists("GC"))
+        initializeGeneConversion(GC[0], GC[1], 1.0);
+    if (!exists("PROPS"))
+        defineConstant("PROPS", rep(0.25, 4));
+    if (!exists("QTL_N"))
+        defineConstant("QTL_N", 0);
+    initializeMutationType("m3", 0.5, "f", 0.0);  // QTL: effects as selection coefficients
+    m3.convertToSubstitution = F;
+    defineGlobal("RESTARTS", 0);
+    defineGlobal("FREQ0", -1.0);
+    defineGlobal("S_TICK", TOTAL - T_SPLIT + 1);
+    defineGlobal("X_TICK", TOTAL - T_X + 1);
+}
+
+1 early() {
+    sim.addSubpop("p0", NB);
+    community.rescheduleScriptBlock(s99, start=TOTAL, end=TOTAL);
+}
+
+// The history, by tick, so that a restart replays it.
+2: early() {
+    t = community.tick;
+    if (t == S_TICK) {
+        for (i in 1:4) {
+            sp = sim.addSubpop(i, NS);
+            sp.setMigrationRates(p0, 1.0);
+        }
+    }
+    if (t == S_TICK + 1) {
+        for (i in 1:4)
+            sim.subpopulations[sim.subpopulations.id == i].setMigrationRates(p0, 0.0);
+        p0.setSubpopulationSize(0);
+    }
+    if (t == X_TICK) {
+        bonn = sim.addSubpop(5, N2C);
+        strains = sim.subpopulations[sim.subpopulations.id >= 1 & sim.subpopulations.id <= 4];
+        bonn.setMigrationRates(strains, PROPS);
+    }
+    if (t == X_TICK + 1) {
+        bonn = sim.subpopulations[sim.subpopulations.id == 5];
+        strains = sim.subpopulations[sim.subpopulations.id >= 1 & sim.subpopulations.id <= 4];
+        bonn.setMigrationRates(strains, rep(0.0, 4));
+        strains.setSubpopulationSize(0);
+    }
+}
+
+// Bonn's breeders (tag 1, drawn each tick in late()).
+fitnessEffect(p5) {
+    return asFloat(individual.tag);
+}
+
+// A QTL's effect is on the phenotype, not on fitness.
+mutationEffect(m3) {
+    return 1.0;
+}
+
+// With a trait, the breeders of every population are chosen (tag 1).
+fitnessEffect(p0) {
+    return QTL_N > 0 ? asFloat(individual.tag) else 1.0;
+}
+fitnessEffect(p1) {
+    return QTL_N > 0 ? asFloat(individual.tag) else 1.0;
+}
+fitnessEffect(p2) {
+    return QTL_N > 0 ? asFloat(individual.tag) else 1.0;
+}
+fitnessEffect(p3) {
+    return QTL_N > 0 ? asFloat(individual.tag) else 1.0;
+}
+fitnessEffect(p4) {
+    return QTL_N > 0 ? asFloat(individual.tag) else 1.0;
+}
+
+function (void)introduceQTL(void) {
+    hs = p0.haplosomes;
+    pos = sample(0:(L - 1), QTL_N);
+    for (i in seqLen(QTL_N)) {
+        f = exp(runif(1, log(0.02), log(0.5)));
+        if (runif(1) < 0.5)
+            f = 1 - f;
+        a = QTL_SHAPE > 0 ? rgamma(1, 1.0, QTL_SHAPE) else abs(rnorm(1));
+        mut = sample(hs, asInteger(round(f * size(hs)))).addNewDrawnMutation(m3, pos[i]);
+        mut.setSelectionCoeff(runif(1) < 0.5 ? -a else a);
+    }
+    g = p0.individuals.sumOfMutationsOfType(m3);
+    vg = var(g);
+    defineGlobal("G0", mean(g));
+    defineGlobal("SD_G", sqrt(vg));
+    defineGlobal("SD_REST", sqrt(vg * (1 - QTL_SHARE) / QTL_SHARE));
+    defineGlobal("SD_E", sqrt(vg / QTL_SHARE * (1 - H2) / H2));
+}
+
+function (void)chooseBreeders(object<Subpopulation> sp) {
+    inds = sp.individuals;
+    n = size(inds);
+    z = inds.sumOfMutationsOfType(m3) + rnorm(n, 0, SD_REST) + rnorm(n, 0, SD_E);
+    k = sp.id == 5 ? N2 else max(2, asInteger(round(TRUNC * n)));
+    inds.tag = 0;
+    inds[order(z, ascending=F)[0:(k - 1)]].tag = 1;
+}
+
+mutationEffect(m2) {
+    if (community.tick < SEL_FROM)
+        return 1.0;
+    if (SEL_POP >= 0 & subpop.id != SEL_POP)
+        return 1.0;
+    return effect;
+}
+
+function (void)introduce(void) {
+    hs = sim.subpopulations[sim.subpopulations.id == INTRO_POP].haplosomes;
+    k = F0 > 0 ? asInteger(round(F0 * size(hs))) else 1;
+    sample(hs, k).addNewDrawnMutation(m2, SITE);
+}
+
+function (float)freq(object<Subpopulation> pops) {
+    hs = pops.haplosomes;
+    return sum(hs.countOfMutationsOfType(m2)) / size(hs);
+}
+
+1: late() {
+    if (QTL_N > 0) {
+        if (community.tick == 1)
+            introduceQTL();
+        for (sp in sim.subpopulations)
+            if (sp.individualCount > 0)
+                chooseBreeders(sp);
+    } else {
+        bonn = sim.subpopulations[sim.subpopulations.id == 5];
+        if (size(bonn)) {
+            bonn.individuals.tag = 0;
+            sample(bonn.individuals, N2).tag = 1;
+        }
+    }
+    if (SEL > 0 & community.tick == INTRO) {
+        sim.treeSeqOutput(STATE);
+        introduce();
+    }
+    if (SEL > 0 & community.tick == SEL_FROM) {
+        pops = SEL_POP >= 0 ? sim.subpopulations[sim.subpopulations.id == SEL_POP] else sim.subpopulations;
+        defineGlobal("FREQ0", freq(pops));
+    }
+    if (SEL > 0 & community.tick > INTRO & sim.countOfMutationsOfType(m2) == 0) {
+        // Lost: back to tick INTRO, new seed, a new copy.
+        sim.readFromPopulationFile(STATE);
+        setSeed(rdunif(1, 0, asInteger(2^62) - 1));
+        introduce();
+        defineGlobal("RESTARTS", RESTARTS + 1);
+    }
+}
+
+s99 1000000 late() {
+    // A loss at tick TOTAL restarted from INTRO just before: not the end.
+    if (community.tick != TOTAL)
+        return;
+    catn("FREQ " + (SEL > 0 ? freq(p5) else 0.0));
+    catn("FREQ0 " + FREQ0);
+    catn("TICKS " + community.tick);
+    catn("RESTARTS " + RESTARTS);
+    if (QTL_N > 0)
+        catn("RESPONSE " + (mean(p5.individuals.sumOfMutationsOfType(m3)) - G0) / SD_G);
+    sim.treeSeqOutput(OUT);
+    sim.simulationFinished();
+}

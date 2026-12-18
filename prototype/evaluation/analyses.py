@@ -321,6 +321,23 @@ def x4_real(root: pathlib.Path) -> None:
                            _one_pop_panels())
 
 
+# The chicken genome without the panel file's minor-count floor: the
+# unfiltered VCF (PASS biallelic SNPs, no MAF filter) phased and imputed with
+# Beagle 5.5 (bench/results/panel/phase.sh). For X4 only: --keep-low-freq is
+# the one setting the floor touches.
+UNFILTERED_CHICKEN = REPO / "data/ixworth.phased.vcf.gz"
+
+
+def x4_real_unfiltered(root: pathlib.Path) -> None:
+    """X4 on the unfiltered chicken genome."""
+    panels = {"chicken-unfiltered": (UNFILTERED_CHICKEN, [])}
+    for stat in ("ihs", "nsl", "ihh12"):
+        for unph in ([[]] if stat == "ihh12" else [[], ["--unphased"]]):
+            _real_settings(root.parent / "rec_real" / ("x4u" if unph else "x4"), stat,
+                           {"default": unph, "alt": unph + ["--alt"], "klf": unph + ["--keep-low-freq"]},
+                           panels)
+
+
 def x7_real(root: pathlib.Path) -> None:
     """X7: XP-EHH, phased and unphased, on YRI against CEU, chr22, without a
     map and with the deCODE map (the E13 map, chr22, as CHR ID CM BP). Both
@@ -391,4 +408,5 @@ def x8_real(root: pathlib.Path) -> None:
 ANALYSES = {"trough": trough, "bottleneck": bottleneck, "unphased": unphased, "ihh12": ihh12,
             "cutoffs-real": cutoffs_real, "nsl-real": nsl_real, "x1-real": x1_real,
             "x2-real": x2_real, "x3-real": x3_real, "x4-real": x4_real,
+            "x4-real-unfiltered": x4_real_unfiltered,
             "x7-real": x7_real, "x8-real": x8_real}

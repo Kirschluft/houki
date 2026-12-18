@@ -315,18 +315,33 @@ genomes, and no conclusions about any population are drawn.
 | duplicate rows removed | 664,000 | 23,064 |
 
 The chicken chromosomes are 1–28, 30–33 and Z. They were phased and
-imputed with Beagle. The human data are the biallelic SNPs of the 1000
-Genomes high-coverage phased panel (release 2022-04-22), with the
-individuals unrelated and trio children removed. In neither dataset is the
-ancestral allele known, so allele 1 is the alternative allele.
+imputed with Beagle 5.5. Of the 12.8 million rows, 1.9 million are indels,
+and no row has fewer than three copies of its minor allele: the variants
+with one or two copies are missing from the file. The human data are the
+biallelic SNPs of the 1000 Genomes high-coverage phased panel (release
+2022-04-22), with the individuals unrelated and trio children removed. In
+neither dataset is the ancestral allele known, so allele 1 is the
+alternative allele.
 
 For the two-population comparison of Section 3.22, the 122 unrelated CEU
 individuals of the same panel (244 haplotypes) were added on chromosome 22
 as the reference population, with YRI as the first.
 
+Sections 3.23 and 3.36 also use the unfiltered genotypes of the same
+birds: the 11.9 million biallelic SNPs on chromosomes 1–28 and 30–33
+that passed the GATK filters, with no frequency filter. Of their genotypes, 1.2% were
+missing. Beagle 5.5 phased them and imputed the missing ones, with 20
+burn-in and 50 phasing iterations and no genetic map.
+
+Section 3.37 also uses 25 red junglefowl of ENA PRJEB30270, whose genotypes
+were called together with the birds' and filtered and phased in the same
+way. They serve only to estimate a recombination map.
+
 One bird is almost never heterozygous on the chicken Z chromosome. It is
 probably a female whose single Z was imputed as diploid. A principal
-component analysis of the chicken data shows no separate subgroups.
+component analysis of the chicken data shows no separate subgroups. No
+pedigree is known for the birds. Some are close relatives, and some carry
+long runs of homozygosity.
 
 Because the ancestral allele is unknown, the sign of iHS refers to the
 alternative allele. The window scores used in Section 3 do not depend on
@@ -438,6 +453,27 @@ they use.*
   genome, YRI chromosomes 1–22.
 - **3.33.** Rows with a missing genotype. Data: chicken genome, 1000
   Genomes chromosome 22.
+- **3.34.** Cutoffs from simulated neutral nulls, normalised like the
+  data: by demography, by the amount simulated, and against real windows.
+  Data: neutral chicken simulations (village history, constant size,
+  commercial lines); YRI and CEU, chromosomes 1–22, with a simulated twin
+  on the deCODE map.
+- **3.35.** Power of every statistic under the history of domestic
+  chicken: sweeps by type, age and strength, wrong neutral models, panel
+  size, the reference population, commercial lines. Data: msprime and
+  SLiM simulations of the village population and of commercial lines at
+  three recombination rates.
+- **3.36.** Power under the history of a small closed flock, by where the
+  allele was selected, and that flock's genomes against its simulated
+  null with genotype errors, missing calls and phasing. Data: SLiM and
+  msprime simulations of the flock at two recombination rates; the
+  chicken genomes of Section 2.4, unfiltered, low-quality genotypes
+  masked.
+- **3.37.** The flock's null on two recombination maps, read in base
+  pairs and on the maps, and variants of its history. Data: SLiM and
+  msprime simulations of the flock; a chicken linkage map lifted to
+  GRCg6a; red junglefowl genomes; the birds of Section 3.36; YRI and CEU
+  of Section 3.34.
 
 ## 3. Results
 
@@ -1569,27 +1605,28 @@ bottleneck panels were held out.
 *Table 39. Power at 1% FPR with `--alt` and `--keep-low-freq`, 100
 / 1,000 haplotypes, mean over the 16 sweeps of a panel. EHH work is
 relative to the default, over the design panels. The real column is as in
-Table 36, with the work on YRI chromosome 22 in brackets.*
+Table 36, on the chicken genome's unfiltered genotypes (Section 2.4), with
+the work on YRI chromosome 22 in brackets.*
 
 | statistic | setting | EHH work | constant, human | constant, chicken | bottleneck, human | bottleneck, chicken | real |
 |---|---|---|---|---|---|---|---|
 | iHS | default | 1.00 | 0.57/0.68 | 0.57/0.69 | 0.57/0.68 | 0.56/0.70 | |
-|  | `--alt` | 1.15 | 0.43/0.68 | 0.44/0.68 | 0.44/0.68 | 0.41/0.69 | 73/110, 9/10 (1.32) |
-|  | `--keep-low-freq` | 3.59 | 0.52/0.68 | 0.54/0.70 | 0.54/0.65 | 0.53/0.70 | 97/110, 7/10 (7.05) |
+|  | `--alt` | 1.15 | 0.43/0.68 | 0.44/0.68 | 0.44/0.68 | 0.41/0.69 | 48/100, 9/10 (1.32) |
+|  | `--keep-low-freq` | 3.59 | 0.52/0.68 | 0.54/0.70 | 0.54/0.65 | 0.53/0.70 | 82/100, 7/10 (7.05) |
 | nSL | default | 1.00 | 0.64/0.69 | 0.69/0.69 | 0.64/0.66 | 0.69/0.68 | |
-|  | `--alt` | 1.00 | 0.65/0.69 | 0.70/0.69 | 0.65/0.67 | 0.69/0.69 | 97/110, 7/10 (1.00) |
-|  | `--keep-low-freq` | 3.54 | 0.60/0.68 | 0.65/0.67 | 0.63/0.65 | 0.62/0.68 | 102/110, 3/10 (4.65) |
+|  | `--alt` | 1.00 | 0.65/0.69 | 0.70/0.69 | 0.65/0.67 | 0.69/0.69 | 85/100, 7/10 (1.00) |
+|  | `--keep-low-freq` | 3.54 | 0.60/0.68 | 0.65/0.67 | 0.63/0.65 | 0.62/0.68 | 88/100, 3/10 (4.65) |
 | iHH12 | default | 1.00 | 0.82/0.86 | 0.79/0.85 | 0.82/0.85 | 0.82/0.84 | |
-|  | `--alt` | 1.08 | 0.80/0.86 | 0.78/0.85 | 0.81/0.85 | 0.78/0.84 | 48/52, 5/5 (1.05) |
-|  | `--keep-low-freq` | 3.31 | 0.85/0.88 | 0.85/0.90 | 0.84/0.88 | 0.87/0.89 | 49/52, 1/5 (12.2) |
+|  | `--alt` | 1.08 | 0.80/0.86 | 0.78/0.85 | 0.81/0.85 | 0.78/0.84 | 30/33, 5/5 (1.05) |
+|  | `--keep-low-freq` | 3.31 | 0.85/0.88 | 0.85/0.90 | 0.84/0.88 | 0.87/0.89 | 26/33, 1/5 (12.2) |
 | H12 | default | – | 0.44/0.52 | 0.54/0.56 | 0.42/0.48 | 0.52/0.56 | |
 |  | `--keep-low-freq` | – | 0.39/0.60 | 0.47/0.64 | 0.38/0.60 | 0.43/0.64 | – |
 | unphased iHS | default | 1.00 | 0.40/0.66 | 0.36/0.66 | 0.40/0.60 | 0.36/0.66 | |
-|  | `--alt` | 1.74 | 0.24/0.59 | 0.20/0.62 | 0.21/0.55 | 0.19/0.60 | 8/110, 0/10 (1.83) |
-|  | `--keep-low-freq` | 2.26 | 0.39/0.61 | 0.40/0.61 | 0.37/0.56 | 0.38/0.61 | 94/110, 8/10 (3.36) |
+|  | `--alt` | 1.74 | 0.24/0.59 | 0.20/0.62 | 0.21/0.55 | 0.19/0.60 | 20/100, 0/10 (1.83) |
+|  | `--keep-low-freq` | 2.26 | 0.39/0.61 | 0.40/0.61 | 0.37/0.56 | 0.38/0.61 | 87/100, 8/10 (3.36) |
 | unphased nSL | default | 1.00 | 0.40/0.66 | 0.37/0.66 | 0.39/0.61 | 0.39/0.65 | |
-|  | `--alt` | 1.00 | 0.46/0.67 | 0.50/0.68 | 0.42/0.64 | 0.47/0.67 | 55/110, 0/10 (1.00) |
-|  | `--keep-low-freq` | 3.34 | 0.39/0.62 | 0.41/0.61 | 0.38/0.57 | 0.39/0.63 | 99/110, 3/10 (2.13) |
+|  | `--alt` | 1.00 | 0.46/0.67 | 0.50/0.68 | 0.42/0.64 | 0.47/0.67 | 46/100, 0/10 (1.00) |
+|  | `--keep-low-freq` | 3.34 | 0.39/0.62 | 0.41/0.61 | 0.38/0.57 | 0.39/0.63 | 83/100, 3/10 (2.13) |
 
 - `--alt` lowers power at 100 haplotypes for iHS (by 0.13–0.15) and
   unphased iHS (by 0.16–0.19), and raises it for unphased nSL (by
@@ -1602,9 +1639,10 @@ Table 36, with the work on YRI chromosome 22 in brackets.*
 - On the real genomes, the two settings that met criteria 1–3 differ from
   the default most on YRI. Unphased nSL with `--alt` keeps none of the 10
   top windows, and its window scores correlate 0.05 with the default's
-  (Spearman, 0.58 on the chicken genome). iHH12 with `--keep-low-freq`
+  (Spearman, 0.59 on the chicken genome). iHH12 with `--keep-low-freq`
   keeps one of 5, for 12.2 times the work. On the chicken genome,
-  `--keep-low-freq` adds 6–9% to the work of every statistic.
+  `--keep-low-freq` keeps 79–88% of the top windows and adds 15–28% to
+  the work of every statistic.
 
 ### 3.24 H12's window
 
@@ -2219,6 +2257,1060 @@ check counted such rows in the real data with bcftools (`GT="mis"`).
   phasing (Section 2.4), so the rule removes no rows here. Raw genotype
   calls, which `--unphased` can read, were not tested.
 
+### 3.34 Simulated neutral nulls
+
+A simulated null calibrates scores that houki has normalised over a
+genome. The real data and the neutral simulations are each normalised over
+their own loci, as `houki norm` does by default, and the simulations give
+the cutoffs: the \|*z*\| a neutral locus exceeds with probability 1%, or
+the share of extreme loci that a neutral 100 kb window exceeds with
+probability 1%. This experiment asked whether such cutoffs depend on the
+demography, how much simulation they need, and whether a simulated null
+matches a real panel. It used houki 1.1.0, msprime 1.4.4, stdpopsim 0.3.0
+and SLiM 5.2.
+
+Two sets of data were used.
+
+- **Chicken nulls.** Neutral replicates under the history of domestic
+  chicken in the demographic model of Wang et al. (2021): the domestic
+  lineage without gene flow (msprime, and SLiM rescaled by 10), the same
+  with the model's gene flow from red junglefowl (msprime, and SLiM), and
+  a constant size of 400,000 (diversity 0.0031 against the model's
+  0.0034). A commercial line followed the same history, then a breed of
+  300 individuals for 200 generations, then a closed line of 50 or 1,000
+  individuals for 50 generations (SLiM unscaled; msprime for the older
+  history). The mutation rate was 1.91 × 10⁻⁹. Recombination rates were
+  2.1, 3.4 and 10 × 10⁻⁸ per bp. Panels had 100 or 200 haplotypes (the
+  line 100), regions were 0.1–1.1 Mb (the line 3.0–9.5 Mb), and each set
+  had 200 replicates (the line 40).
+- **Human panels and their simulated twin.** The 120 unrelated YRI and
+  the 122 unrelated CEU individuals of the 1000 Genomes high-coverage
+  panel (Byrska-Bishop et al. 2022; Table 5), chromosomes 1–22, over the
+  mapped 10 kb steps of the deCODE map (Kong et al. 2010; 2.5 Gb). The
+  twin was simulated with msprime under stdpopsim's `OutOfAfrica_3G09`
+  model (Gutenkunst et al. 2009; Adrion et al. 2020a), mutation rate 2.35 ×
+  10⁻⁸, on the deCODE map. A simulated genome is one replicate of every
+  chromosome, and three genomes were simulated. The real panel has no
+  ancestral allele, so the simulated alleles were coded the same way:
+  allele 1 is the allele absent from a reference haplotype, taken from
+  one extra CEU individual. Three variants used the same genealogies or
+  model: phase switch errors at 0.2% and 1% of heterozygous sites, and
+  the real marker density (mutation rate doubled, then common sites
+  thinned per 10 kb to the real panel's loci there). On chromosome 22, 30
+  replicates also compared the map's mean rate and a constant size with
+  YRI's mean coalescence time.
+
+Each set was normalised over all its loci with 100 frequency bins
+(iHH12: one bin). A window holds the loci of 100 kb, and windows with
+fewer than 10 loci were left out (`houki norm`'s `--min-snps`). A
+window's score is the share of its loci at \|*z*\| > 2 (iHH12: *z* > 2),
+`houki norm`'s default cutoff, or its largest score.
+
+*Table 60. Cutoffs of neutral loci and windows, by demography: quantiles
+of normalised scores, medians over the sets. Windows at 2.1 × 10⁻⁸ per bp
+and the region lengths common to the village sets (0.59 and 1.08 Mb).
+Normal: \|z\| 2.58 at 1%, 3.29 at 0.1%; z 2.33 at 1%.*
+
+| chicken demography | iHS 1% | iHS 0.1% | iHH12 1% | uiHS 0.1% | window iHS | window iHH12 |
+|---|---|---|---|---|---|---|
+| village, msprime | 2.59 | 3.32 | 2.91 | 5.43 | 0.11 | 0.19 |
+| village, SLiM | 2.58 | 3.32 | 2.91 | 5.41 | 0.11 | 0.19 |
+| gene flow, msprime | 2.58 | 3.31 | 2.91 | 5.50 | 0.11 | 0.17 |
+| gene flow, SLiM | 2.59 | 3.32 | 2.92 | 5.44 | 0.12 | 0.19 |
+| constant 400,000 | 2.63 | 3.53 | 2.90 | 5.29 | 0.08 | 0.10 |
+| line of 1,000 | 2.56 | 3.39 | 3.31 | 4.18 | 0.51 | 1.00 |
+| line of 50 | 2.48 | 3.26 | 2.99 | 3.71 | 0.49 | 1.00 |
+
+*Table 61. Replicates a 1% cutoff needs: subsets of the 200 village
+replicates (msprime, 0.59 Mb each) normalised on their own, their 1%
+cutoff applied to all 200; the realised rate, 5–95% over 100 subsets.*
+
+| replicates | Mb | iHS locus | iHH12 locus | iHS window | iHH12 window |
+|---|---|---|---|---|---|
+| 10 | 5.9 | 0.92–1.10% | 0.79–1.19% | 0.4–4.6% | 0.4–5.4% |
+| 20 | 11.7 | 0.94–1.07% | 0.90–1.13% | 0.5–3.3% | 0.4–3.0% |
+| 50 | 29.3 | 0.96–1.04% | 0.92–1.09% | 0.5–2.3% | 0.4–2.3% |
+| 100 | 58.6 | 0.98–1.02% | 0.96–1.05% | 0.6–1.7% | 0.7–1.6% |
+
+*Table 62. Real windows beyond the cutoffs of the simulated null on the
+map, chromosomes 1–21 (about 24,100 real and 71,000 simulated windows).
+Share: the window score at the null's 1% and 0.1% cutoffs; largest: the
+largest score at its 1% cutoff.*
+
+| panel | statistic | share, 1% | share, 0.1% | largest, 1% |
+|---|---|---|---|---|
+| YRI | iHS | 2.0% | 0.79% | 1.4% |
+| YRI | nSL | 2.6% | 0.56% | 2.7% |
+| CEU | iHS | 0.8% | 0.18% | 1.0% |
+| CEU | nSL | 1.1% | 0.18% | 1.6% |
+| YRI | iHH12 | – | – | 3.3% |
+| CEU | iHH12 | – | – | 2.0% |
+
+*Table 63. Real windows beyond the null's 1% cutoff of the largest
+score, by variant of the null, chromosomes 1–21.*
+
+| panel | statistic | map | switches 0.2% | switches 1% | real density |
+|---|---|---|---|---|---|
+| YRI | iHS | 1.4% | 2.6% | 5.5% | 1.4% |
+| YRI | nSL | 2.7% | 3.4% | 6.4% | 2.1% |
+| YRI | iHH12 | 3.3% | 2.9% | 1.6% | 1.0% |
+| CEU | iHS | 1.0% | 2.0% | 5.0% | 1.0% |
+| CEU | nSL | 1.6% | 2.3% | 4.8% | 1.3% |
+| CEU | iHH12 | 2.0% | 1.3% | 0.7% | 0.5% |
+
+*Table 64. YRI chromosome 22 (240 real windows) against 30 simulated
+replicates (7,100 windows) of each null: 99% quantiles of the window
+scores.*
+
+| null | iHS share | iHS largest | nSL share | nSL largest |
+|---|---|---|---|---|
+| real panel | 0.34 | 4.99 | 0.30 | 5.65 |
+| model on the map | 0.31 | 4.31 | 0.29 | 4.54 |
+| model, mean rate | 0.24 | 3.87 | 0.25 | 4.01 |
+| constant size, map | 0.33 | 4.47 | 0.31 | 4.32 |
+
+- **Per locus, the cutoffs of phased iHS barely depend on the
+  demography.** Normalised over its own loci, every chicken null has a
+  1% cutoff of 2.48–2.63 and a 0.1% cutoff of 3.26–3.53, close to the
+  normal 2.58 and 3.29 (Table 60), the constant size included. nSL
+  behaves the same. On the human panels the simulated 1% cutoffs
+  (2.53–2.70) match the real quantiles (2.53–2.67). At 0.1% the real
+  quantiles are higher (YRI iHS 4.03 against 3.59, CEU iHS 4.06 against
+  3.51).
+- **iHH12 and the unphased statistics have heavier tails.** iHH12's 1%
+  cutoff is 2.90–2.92 in the village sets and at constant size, against
+  the normal 2.33, and
+  3.31 in the line of 1,000. Unphased iHS reaches 5.3–5.5 at 0.1% in the
+  village sets and 3.7–4.2 in the lines (Table 60), so its tail depends
+  on the demography.
+- **Per window, the cutoffs depend strongly on the demography.** The 1%
+  cutoff of the share of extreme iHS loci is 0.11 for the village
+  history, 0.08 at constant size and about 0.5 in a line. For iHH12 it is
+  0.19, 0.10 and 1.00: in a line, whole windows are extreme (Table 60).
+  msprime and SLiM give the same cutoffs, and the model's gene flow
+  changes them little.
+- **A per-locus cutoff needs little simulation, a window cutoff much
+  more.** About 10 Mb of neutral sequence gives a 1% locus cutoff with a
+  realised rate of 0.9–1.1%. A 1% window cutoff needs about 60 Mb (600
+  windows) for 0.6–1.7% (Table 61). One replicate of human chromosome 22
+  (24 Mb, both populations) took 9 s to simulate. The six simulated
+  genomes (three on the map, three at the real density), with the scans
+  of all four variants, took 47 minutes on 10 jobs while other runs used
+  the machine.
+- **On CEU, the simulated null matches the real windows.** 0.8–1.1% of
+  the real windows lie beyond the null's 1% cutoff, and 0.18% beyond its
+  0.1% cutoff (Table 62).
+- **On YRI, twice as many real windows as expected lie beyond the 1%
+  cutoff.** At the 0.1% cutoff it is six to eight times as many. The
+  simulated quantiles match the real ones up to the 95% quantile of the
+  window share (iHS 0.19 against 0.18), so the excess is in the extreme
+  tail. It may come from selection or from features of the panel that
+  the model lacks. This test cannot tell them apart.
+- **The recombination map matters more than the demography.** With the
+  map's mean rate, the window tails are too light (Table 64; on
+  chromosome 22, 5.9% of the real windows beyond the 1% cutoff of the
+  largest iHS score, against 2.9% with the map). A constant size on the
+  map gives about the same cutoffs as the model.
+- **Phase switch errors do not bring the null closer to these panels.**
+  At 1% of heterozygous sites, they lower the null's largest iHS and nSL
+  scores, and 4.8–6.4% of the real windows then exceed its cutoff (Table
+  63). The panels behave like data with few switch errors.
+- **For iHH12, the null needs the panel's marker density.** Real windows
+  with few loci hold most extreme iHH12 scores: the rank correlation
+  between a window's loci and its share is −0.44 (YRI) and −0.34 (CEU)
+  on chromosomes 1–21, against −0.08 and −0.12 in the null with uniform
+  density. Thinned to the real density, the null reaches −0.40 and
+  −0.33, and 1.0% and 0.5% of the real windows exceed its cutoff (Table
+  63), against 3.3% and 2.0% without. iHS and nSL do not depend on the
+  density (rank correlations −0.02 to +0.14). Section 3.13 describes the
+  same effect of density on iHH12.
+- **The share of extreme iHH12 loci cannot rank windows.** Its 1% cutoff
+  is 1.00 in most nulls, since iHH12 scores are extreme over whole
+  windows or not at all. The largest score does rank them.
+- **One chromosome is too little.** On chromosome 22 alone (240 windows),
+  the CEU null looked conservative (99% quantile of the iHS share 0.46
+  against 0.23); over chromosomes 1–21 it matches (0.52 against 0.49).
+
+### 3.35 Sweeps under a chicken demography
+
+Earlier sections simulated constant sizes and a few bottlenecks at a
+human-like recombination rate. This experiment asked how the statistics
+behave under the history of domestic chicken: a large village population,
+chromosomes whose recombination rates differ several-fold, and closed
+commercial lines. It measured power by sweep type, age and strength, what
+a wrong neutral model costs, and how panel size and the reference
+population matter. It used houki 1.1.0, msprime 1.4.4 and SLiM 5.2.
+
+**Histories.**
+
+- **Village chicken.** The domestic lineage of the demographic model of
+  Wang et al. (2021), written as a demes graph: red junglefowl and
+  domestic chicken split 12,377 generations ago, with gene flow between
+  them, and the domestic population has had 152,156 individuals for the
+  last 6,990 generations. One generation is one year, and the mutation
+  rate is 1.91 × 10⁻⁹ per bp. Sweeps in one population use the domestic
+  lineage without gene flow. A sweep and its null have the same history.
+- **Commercial line.** A breed of 300 individuals founded from the
+  village population and closed for 200 generations, then a line of 50,
+  200 or 1,000 individuals founded from the breed 50 or 100 generations
+  ago. SLiM simulates the breed and the line without rescaling, and
+  msprime (SMC′) completes the older history. Selection starts at the
+  line's founding, with s 0.02, 0.05 or 0.2: on an allele carried by 5%
+  of the breed's founders that drifted until then (standing), on 5% of
+  the line's founders (placed, lines of 200 only), or on one copy among
+  the line's founders (hard). A run that loses the allele starts again
+  from its origin. The null is the same history without selection.
+
+**Recombination classes.** Three rates from the chicken linkage map of
+Elferink et al. (2010), as sums of centimorgans over megabases: 2.1 ×
+10⁻⁸ per bp (chromosomes 1–5, 64% of the genome), 3.4 × 10⁻⁸
+(chromosomes 6–20, 30%) and 9.9 × 10⁻⁸ (chromosomes 21–33, 6%). They are
+r/μ 11, 18 and 52 at the mutation rate above.
+
+**Sweeps in the village population.**
+
+- **msprime.** Sweeps that end within the domestic population's last
+  epoch, at 2Ns 3,000 and 6,000 (s 0.0099 and 0.0197, the homozygote's
+  advantage; the heterozygote's is half): complete, partial (to 50% and
+  80%), from standing variation (1% and 5%), and complete 3,000
+  generations before sampling (2Ns 6,000 only).
+- **SLiM, from the present backwards.** The allele arises a set number of
+  generations ago (1,500 to 12,000) and the run ends at the present,
+  whatever its frequency: weak selection (2Ns 500–2,000) and sweeps of
+  the domestication era. Sizes and times are divided by 10, rates
+  multiplied by 10. Results are read by the allele's final frequency.
+- **Two populations.** The same, with both populations and the graph's
+  gene flow, the allele favoured in the domestic population only, or in
+  both.
+
+**Wrong nulls.** For the village population, a constant size of 400,000
+and the village history with the gene flow from red junglefowl. For a
+line, two:
+
+- **Village null.** The village history as it is, both populations and
+  the gene flow, without the breed and the line, simulated by msprime
+  over the line's region. Its panel comes from the village population,
+  so the statistics between populations compare that population with
+  itself.
+- **Constant size matched to the line's diversity.** One population whose
+  size gives the line's expected nucleotide diversity, π = 0.00344 × (1 −
+  1/600)²⁰⁰ × (1 − 1/2N)ᵗ for a line of N individuals founded t
+  generations ago: 118,000–315,000 individuals. The diversity of the
+  line's simulated nulls is 0.94–1.04 times this value. One-population
+  statistics only.
+
+Each wrong null set the bins and the 1% threshold, and the false
+positive rate (FPR) is the share of the true null's regions above that
+threshold.
+
+**Regions and scores.** A region is 10 sweep reaches long, the reach
+being s / (r ln 2Ns) bp, with the site in the middle. A line's reach is
+1 / (r t) for a line founded t generations ago, and its region keeps
+1.25 Mb between the scored zone and each end. A region's score is its
+largest normalised score (\|*z*\|; iHH12 *z*; H12 its value) within a
+quarter of a reach of the site. Each set of neutral replicates
+normalised itself, as Section 2.5 describes, and its region scores set
+the 1% threshold. A sweep set was normalised with its null's bins.
+Village panels had 100 or 200 haplotypes. A line's panel had 100, 200 or
+400 of its haplotypes (at most twice its size), and 100 haplotypes each
+of the village population and of red junglefowl were the references of
+the statistics between populations. Each set had 200 replicates, and
+houki ran with its defaults. Table 75 lists the checks of the
+simulation.
+
+*Table 65. Power at 1% FPR, msprime sweeps in the village population,
+200 haplotypes. Three values: r/μ 11 / 18 / 52; one where they agree.*
+
+| 2Ns | sweep | iHS | nSL | iHH12 | H12 |
+|---|---|---|---|---|---|
+| 3,000 | complete | 1/1/.98 | 1 | 1 | 1/.42/.01 |
+| 3,000 | to 80% | 1 | 1 | 1 | 1/1/.14 |
+| 3,000 | to 50% | 1 | 1 | 1/1/.99 | 1/1/.24 |
+| 3,000 | from 1% | .08/.12/.17 | .03/.07/.25 | .53/.64/.12 | .81/.17/.03 |
+| 3,000 | from 5% | ~.03 | ~.02 | ~.03 | .28/.04/.01 |
+| 6,000 | complete | 1 | 1 | 1 | 1/1/.01 |
+| 6,000 | 3,000 gen. old | 1/1/.99 | 1 | 1 | .86/.12/.01 |
+| 6,000 | from 1% | .28/.21/.28 | .07/.03/.38 | .48/.21/.10 | 1/.88/.01 |
+| 6,000 | from 5% | ~.02 | ~.03 | ~.03 | .37/.25/.03 |
+
+(2Ns 6,000 to 80% and 50%: as 3,000, H12 1/1/.98–.99. Unphased iHS and
+nSL: at most 0.20 in every row at 200 haplotypes; Table 69.)
+
+*Table 66. The cost of a wrong null: FPR at nominal 1% when another
+neutral history sets the bins and the threshold, the village history
+being the truth. Mean over the msprime cells (range).*
+
+| null used | iHS | nSL | iHH12 | H12 |
+|---|---|---|---|---|
+| constant 400,000 | 39% (9–66%) | 57% (39–86%) | 19% (0–48%) | 63% (10–100%) |
+| with gene flow | 1.4% (0–3%) | 1.0% (0–3%) | 3.6% (1–7%) | 0.9% (0–3%) |
+
+*Table 67. Power at 1% FPR, SLiM sweeps that arose a given number of
+generations ago, 200 haplotypes. Final frequency: median (10–90%) over
+the three rates.*
+
+| 2Ns | arose | final freq. | iHS | nSL | iHH12 | H12 |
+|---|---|---|---|---|---|---|
+| 500 | 6,990 | 0.30 (0.07–0.58) | .60/.49/.41 | .60/.55/.57 | .52/.51/.27 | .10/.02/0 |
+| 500 | 9,000 | 0.84 (0.47–0.95) | .97/.89/.70 | .97/.92/.85 | .96/.93/.86 | .03/.01/0 |
+| 500 | 12,000 | 0.98 (0.90–1) | .89/.72/.41 | .91/.84/.58 | .99/.99/.95 | 0/.01/0 |
+| 1,000 | 3,000 | 0.09 (0.02–0.23) | .27/.27/.24 | .17/.26/.29 | .17/.11/.08 | .23/.06/.01 |
+| 1,000 | 5,000 | 0.71 (0.29–0.88) | .92/.97/.89 | .91/.96/.95 | .92/.94/.82 | .69/.08/.01 |
+| 1,000 | 6,990 | 0.98 (0.90–1) | 1/.97/.73 | .99/.98/.87 | 1/1/.99 | .12/.01/0 |
+| 1,000 | 9,000 | ≥ 0.99, 71% fixed | .97/.95/.55 | .97/.96/.79 | 1 | 0 |
+| 1,000 | 12,000 | fixed | .86/.86/.36 | .86/.89/.56 | .99/1/1 | .01/0/.01 |
+| 2,000 | 3,000 | 0.84 (0.45–0.95) | 1/.97/1 | 1/.97/1 | .98/.94/.96 | .99/.80/0 |
+| 2,000 | 5,000 | ≥ 0.99, 49% fixed | .99/1/.94 | 1/1/.97 | 1 | .46/.03/.01 |
+| 2,000 | 6,990 | fixed | 1/.99/.93 | 1/.99/.96 | 1 | .04/0/.01 |
+| 2,000 | 9,000 | fixed | .99/.99/.85 | 1/.99/.92 | 1 | 0/.01/0 |
+| 2,000 | 12,000 | fixed | .96/.91/.74 | .98/.95/.83 | 1 | 0 |
+| 3,000 | 9,000 | fixed | 1/1/.94 | 1/1/.98 | 1 | .01/0/.01 |
+| 3,000 | 12,000 | fixed | .97/1/.79 | .99/1/.93 | 1 | 0/.01/.01 |
+| 6,000 | 9,000 | fixed | .99/.99/.95 | 1/1/.98 | 1 | .08/0/0 |
+| 6,000 | 12,000 | fixed | 1/.99/.90 | 1/1/.97 | 1 | 0/.01/0 |
+
+(Fixed: in at least 99% of the replicates; 2Ns 500 arisen 12,000
+generations ago fixed in 5%. The final frequency does not depend on the
+rate: Kruskal–Wallis p 0.11–0.80.)
+
+*Table 68. Power by final frequency, the SLiM sweeps with mixed
+outcomes, 200 haplotypes, r/μ 11 / 18 / 52.*
+
+| 2Ns | arose | final freq. | iHS | nSL | iHH12 | H12 |
+|---|---|---|---|---|---|---|
+| 500 | 6,990 | 0–0.2 | .15/.04/.07 | .14/.09/.10 | .08/.04/.01 | ~0 |
+| 500 | 6,990 | 0.2–0.5 | .77/.62/.51 | .79/.71/.78 | .63/.67/.22 | .17/.01/0 |
+| 500 | 6,990 | 0.5–0.8 | 1/.97/.88 | 1/.97/1 | 1/.97/.94 | .11/0/0 |
+| 1,000 | 3,000 | 0–0.2 | .17/.19/.11 | .06/.17/.16 | .05/.03/.01 | .15/.03/0 |
+| 1,000 | 3,000 | 0.2–0.5 | .89/.88/.75 | .82/.92/.83 | .86/.67/.33 | .75/.25/.03 |
+| 1,000 | 5,000 | 0.2–0.5 | .97/.97/.81 | .94/.94/.97 | .94/.85/.42 | .77/.12/0 |
+| 1,000 | 5,000 | 0.5–0.8 | 1 | 1 | 1 | .87/.09/.01 |
+| 1,000 | 9,000 | fixed | .95/.97/.57 | .96/.98/.82 | 1 | 0 |
+
+*Table 69. Unphased iHS and nSL: the 99.99% quantile of neutral \|z\|
+by the minor allele's count, against phased iHS (the village null of the
+2Ns 1,000 SLiM regions, r/μ 11, each normalised over its own loci).*
+
+| statistic | haplotypes | 10–14 | 15–19 | 20–29 | 30–49 | 50+ |
+|---|---|---|---|---|---|---|
+| iHS | 100 | 3.8 | 3.8 | 4.0 | 4.1 | 3.9 |
+| unphased iHS | 100 | 7.4 | 4.7 | 3.9 | 3.2 | 2.4 |
+| unphased nSL | 100 | 6.0 | 3.9 | 3.2 | 3.0 | 2.4 |
+| iHS | 200 | 4.4 | 4.0 | 4.0 | 3.7 | 3.9 |
+| unphased iHS | 200 | 11.2 | 6.7 | 4.6 | 4.0 | 3.6 |
+| unphased nSL | 200 | 7.5 | 6.0 | 3.9 | 3.4 | 3.7 |
+
+(100 haplotypes, 5–9 copies: iHS 3.6, unphased iHS 9.7, unphased nSL
+6.5. Phased nSL behaves as phased iHS, 3.6–4.4. Below 10 copies at 200
+haplotypes is under the default MAF of 0.05.)
+
+*Table 70. Power at 1% FPR of the statistics between populations, the
+domestic population against red junglefowl, the allele favoured in the
+domestic population only; 200 haplotypes from each.*
+
+| 2Ns | arose | final freq. | XP-EHH | XP-nSL | Rsb | unphased Rsb |
+|---|---|---|---|---|---|---|
+| 1,000 | 3,000 | 0.08 | .04/.03/.02 | .05/.03/.02 | .09/.10/.05 | .04/.03/.02 |
+| 1,000 | 6,990 | 0.97 | .99/1/.99 | .99/1/.99 | .99/1/.99 | .99/1/.99 |
+| 1,000 | 12,000 | 1 | 1 | 1 | 1 | 1 |
+| 3,000 | 1,500 | 0.24 | .35/.31/.18 | .33/.27/.19 | .50/.51/.47 | .24/.21/.17 |
+| 3,000 | 3,000–12,000 | ≥ 0.99 | 1 | 1 | 1 | 1 |
+| 6,000 | 1,500–12,000 | ≥ 0.99 | 1 | 1 | 1 | 1 |
+
+(Unphased XP-EHH and XP-nSL: 0.98–1 where the phased statistics have 1,
+0.06–0.14 on the partial sweep of 2Ns 3,000.)
+
+*Table 71. The allele in a commercial line at s 0.2, 100 haplotypes:
+frequency at the line's founding and at the present, median (10–90%)
+pooled over the rates, and the share of replicates that fixed it.*
+
+| line size | age | sweep | at founding | final freq. | fixed |
+|---|---|---|---|---|---|
+| 50 | 50 | standing | 0.18 (0.05–0.44) | 0.97 (0.60–1) | 42% |
+| 50 | 50 | hard | 0.01 | 0.80 (0.37–1) | 12% |
+| 50 | 100 | standing | 0.19 (0.06–0.44) | 1 | 97% |
+| 50 | 100 | hard | 0.01 | 1.00 (0.96–1) | 86% |
+| 200 | 50 | standing | 0.15 (0.03–0.41) | 0.92 (0.65–1) | 10% |
+| 200 | 50 | hard | 0.0025 | 0.48 (0.14–0.77) | 0 |
+| 200 | 50 | placed | 0.05 | 0.81 (0.54–0.94) | 0 |
+| 200 | 100 | standing | 0.15 (0.03–0.41) | 1.00 (0.99–1) | 87% |
+| 200 | 100 | hard | 0.0025 | 1.00 (0.93–1) | 47% |
+| 200 | 100 | placed | 0.05 | 1.00 (0.98–1) | 76% |
+| 1,000 | 50 | standing | 0.14 (0.03–0.41) | 0.93 (0.71–0.99) | 0 |
+| 1,000 | 50 | hard | 0.0005 | 0.18 (0.04–0.40) | 0 |
+| 1,000 | 100 | standing | 0.13 (0.03–0.46) | 1.00 (0.99–1) | 68% |
+| 1,000 | 100 | hard | 0.0005 | 0.94 (0.73–0.99) | 0 |
+
+(At s 0.02 and 0.05 the median final frequency is 0.01–0.86, and at most
+37% of the replicates fixed the allele.)
+
+*Table 72. Power at 1% FPR in a commercial line, s 0.2, one-population
+statistics, 100 haplotypes; r/μ 11 / 18 / 52.*
+
+| line size | age | sweep | iHS | nSL | iHH12 | H12 |
+|---|---|---|---|---|---|---|
+| 200 | 50 | standing | .17/.13/.17 | .17/.18/.18 | .47/.37/.43 | .10/.27/.19 |
+| 200 | 50 | hard | .24/.16/.28 | .11/.13/.12 | .36/.32/.40 | .03/.12/.13 |
+| 200 | 50 | placed | .14/.09/.17 | .08/.08/.11 | .39/.33/.48 | .08/.15/.19 |
+| 200 | 100 | standing | .01 | .01/.02/.01 | .04/.10/.13 | 0/.11/.05 |
+| 200 | 100 | hard | .05/.06/.03 | .04/.03/.02 | .11/.24/.32 | 0/.12/.12 |
+| 200 | 100 | placed | .04/.01/.01 | .01/0/.02 | .11/.23/.19 | 0/.17/.09 |
+| 1,000 | 50 | standing | .45/.49/.53 | .52/.46/.55 | .68/.73/.63 | .20/.09/.12 |
+| 1,000 | 50 | hard | .04/.11/.17 | .03/.03/.07 | .08/.15/.09 | .02/.01/.02 |
+| 1,000 | 100 | standing | .05/.09/.05 | .04/.19/.09 | .42/.60/.75 | .45/.47/.13 |
+| 1,000 | 100 | hard | .52/.50/.50 | .34/.58/.54 | .70/.87/.92 | .48/.61/.53 |
+
+*Table 73. Power at 1% FPR in a commercial line, s 0.2, the line
+against the village population, 100 haplotypes each; r/μ 11 / 18 / 52.*
+
+| line size | age | sweep | XP-EHH | XP-nSL | Rsb | unphased XP-EHH |
+|---|---|---|---|---|---|---|
+| 200 | 50 | standing | .44/.52/.44 | .27/.29/.39 | .35/.52/.32 | .50/.67/.51 |
+| 200 | 50 | hard | .26/.35/.27 | .06/.04/.06 | .27/.44/.35 | .24/.29/.20 |
+| 200 | 50 | placed | .29/.29/.34 | .10/.07/.10 | .33/.54/.35 | .23/.29/.26 |
+| 200 | 100 | standing | .52/.59/.54 | .49/.58/.42 | .38/.48/.18 | .54/.72/.57 |
+| 200 | 100 | hard | .77/.89/.84 | .46/.62/.40 | .69/.83/.53 | .84/.95/.85 |
+| 200 | 100 | placed | .31/.46/.40 | .15/.27/.16 | .28/.49/.20 | .26/.47/.35 |
+| 1,000 | 50 | standing | .74/.59/.51 | .64/.49/.55 | .67/.61/.62 | .62/.53/.48 |
+| 1,000 | 50 | hard | .10/.05/.05 | .05/.02/.03 | .13/.12/.11 | .03/.02/.03 |
+| 1,000 | 100 | standing | .79/.83/.87 | .93/.87/.88 | .79/.77/.67 | .95/.87/.91 |
+| 1,000 | 100 | hard | .90/.93/.93 | .82/.81/.89 | .96/.94/.92 | .92/.87/.92 |
+
+(Unphased XP-nSL and unphased Rsb: within 0.1 of their phased forms in
+most cells. The largest differences, up to 0.41 in either direction, are
+in lines of 200 founded 100 generations ago.)
+
+*Table 74. FPR at nominal 1% of a line's neutral regions when a wrong
+null sets the bins and the threshold, 100 haplotypes; r/μ 11 / 18 /
+52.*
+
+| line size | age | null used | iHS | nSL | unphased iHS |
+|---|---|---|---|---|---|
+| 50 | 50 | village | 0 | 0/.02/.13 | 0 |
+| 50 | 100 | village | 0 | .01/.02/.02 | 0 |
+| 200 | 50 | village | 0/.01/.19 | .03/.08/.63 | .04/.11/.08 |
+| 200 | 100 | village | 0/0/.05 | .05/.08/.22 | .03/.02/.02 |
+| 1,000 | 50 | village | .01/.02/.31 | .04/.10/.84 | .06/.11/.08 |
+| 1,000 | 100 | village | .01/.03/.14 | .05/.12/.37 | .07/.02/.04 |
+| 50 | 50 | constant | 0/0/.01 | .05/.14/.17 | 0 |
+| 50 | 100 | constant | 0 | .02/.05/.04 | 0 |
+| 200 | 50 | constant | .01/.04/.55 | .32/.63/.94 | .07/.13/.21 |
+| 200 | 100 | constant | .02/.03/.35 | .22/.41/.66 | .03/.02/.04 |
+| 1,000 | 50 | constant | .03/.25/.70 | .70/.68/.99 | .09/.12/.11 |
+| 1,000 | 100 | constant | .14/.26/.57 | .49/.57/.93 | .07/.11/.09 |
+
+(Every statistic between populations under the village null: 1. H12:
+0.98–1 under both. iHH12: 0.95–1 in lines of 200 and 1,000, 0.76–0.95
+and 0.25–0.36 in lines of 50 at ages 50 and 100, the same under both
+nulls. Unphased nSL: at most 0.10.)
+
+*Table 75. Checks of the simulation.*
+
+| check | compared | result |
+|---|---|---|
+| region length | 10, 20, 40 reaches (constant size) | power equal |
+| line region | the rule against twice its length | power equal |
+| SLiM rescaling | q 1, 5, 10, 25, 50 against msprime | q 10: +3–7% duration, same footprint |
+| rescaling, weak sweep | q 1, 5, 10, 200 replicates | power equal; frequency −0.05 at q 10 |
+| line recapitation | SMC′ against Hudson, 100 pairs | FPR 1.8% at 1% (2.0% expected) |
+| gene flow, shared sweep | two populations against one | one-population power equal |
+
+**The village population.**
+
+- **Hard and partial sweeps are found by iHS, nSL and iHH12 at every
+  rate.** Every msprime sweep that ends at 50% or more, or completed up
+  to 3,000 generations before sampling, has power 0.98–1 (Table 65).
+- **Sweeps from standing variation are mostly missed.** From 1%, power
+  is 0.03–0.38 for iHS and nSL and 0.10–0.64 for iHH12. From 5%, it is
+  about the FPR for all three. H12 finds some at the lowest rate (0.81
+  and 1 from 1%, 0.28 and 0.37 from 5%) (Table 65).
+- **H12 loses the high-recombination class.** At r/μ 52 its power is
+  0.01–0.03 for complete sweeps that iHS finds (Table 65), and about 0 in
+  every SLiM cell (Table 67). Its default window of 400 sites is wider
+  than the footprint there. Section 3.24 measured window sizes.
+- **A constant-size null puts 9–66% of neutral village regions above its
+  1% iHS threshold** (Table 66). Its thresholds are close to the village
+  null's (iHS 4.6 against 4.1). The error is in the bins' means and
+  standard deviations. Leaving out the gene flow from red junglefowl
+  costs little (FPR 0.9–3.6%).
+- **Partial sweeps are found from a frequency of about 0.2.** Below 0.2,
+  iHS and nSL reach 0.04–0.19 and iHH12 at most 0.08. From 0.2 to 0.5,
+  iHS and nSL reach 0.51–0.97, more for older alleles at the same
+  frequency. From 0.5, power is about 1 at r/μ 11–18 (Table 68).
+- **iHH12 keeps old complete sweeps, while iHS and nSL lose them with age
+  and rate.** iHH12 has power 0.95–1 for every sweep that fixed, or
+  nearly, up to about 10,000 generations ago, at every rate and at 100
+  haplotypes. iHS falls to 0.36 and nSL to 0.56 at r/μ 52 for 2Ns 1,000
+  arisen 12,000 generations ago (Table 67).
+- **H12 sees only young sweeps.** Its power is high only while the sweep
+  is partial or just complete. A sweep complete for more than about
+  2,000 generations is invisible to it (Table 67).
+- **100 haplotypes against 200.** Power is equal for iHH12 and for young
+  sweeps. iHS and nSL lose most on old sweeps at high rates (2Ns 500
+  arisen 12,000 generations ago, r/μ 52: iHS 0.24 against 0.41, nSL 0.30
+  against 0.58).
+- **Unphased iHS and nSL have almost no power in this history.** Their
+  neutral scores have a heavy tail at loci whose minor allele has fewer
+  than about 20 copies, at 100 and 200 haplotypes alike (Table 69), so a
+  region's largest score is 10–12 against 4 for phased iHS. Power stays
+  at or below 0.20 at 200 haplotypes. At 100 it reaches 0.47–0.52 on
+  some hard and partial msprime sweeps. houki's unphased scores equal
+  selscan 3.1.0's on these data (a village null, 11,335 loci, largest
+  difference 5 × 10⁻⁶). Dropping loci below 20 copies (MAF 0.1 at 200
+  haplotypes) gives unphased iHS 0.75 and nSL 0.88 on a young sweep (2Ns
+  2,000 arisen 3,000 generations ago, r/μ 11; phased iHS 0.99), and
+  costs phased iHS power on old sweeps.
+
+**Two populations.**
+
+- **A sweep confined to the domestic population is found by every
+  statistic between populations** once it is near fixation there, at
+  every rate and both panel sizes, up to 12,000 generations after it
+  arose: power 0.95–1, the unphased statistics included (Table 70).
+- **If the allele is favoured in red junglefowl too, the statistics
+  between populations lose it.** Migrant copies then swept in red
+  junglefowl as well. Power fell to 0.12–0.64 once both populations had
+  swept, against 0.95–1 when the allele was neutral there. Within the
+  domestic population, power did not change (within ±0.06).
+- **On partial sweeps, iHS and nSL find more than the statistics between
+  populations.** At a final frequency of 0.2–0.5, iHS has power 0.74–1,
+  Rsb 0.26–0.84 and XP-EHH 0.10–0.51 (two sweeps, 2Ns 1,000 and 3,000).
+  Rsb is the strongest of the three there, as Section 3.30 found. The
+  unphased statistics between populations reach at most 0.25.
+- **Gene flow from red junglefowl changes no one-population statistic.**
+  At the five sweeps that both the one- and two-population simulations
+  hold, power differs by at most 0.08 on average over the rates, with no
+  consistent sign.
+- **Gene flow keeps a favoured allele just short of fixation.** In the
+  domestic population its frequency stays at 0.997–0.9999, and only 0–31%
+  of replicates fix it, against 90–100% when it is favoured in both
+  populations. The statistics do not notice the difference.
+
+**Commercial lines.**
+
+- **In a line, only strong selection is seen.** At s 0.02 and 0.05,
+  power stays at or below 0.11 for every statistic, except for standing
+  variants at s 0.05 in lines of 200 and 1,000 founded 100 generations
+  ago (up to 0.30, nSL in a line of 1,000). At s 0.2 it reaches 0.96
+  (Tables 72 and 73).
+- **A line of 50 hides even strong sweeps.** At s 0.2 the allele fixed
+  in 12–97% of the replicates (Table 71), yet the one-population
+  statistics reach at most 0.10 and those between populations at most
+  0.23. Drift alone makes the line's neutral haplotypes as long as a
+  sweep's.
+- **Between populations, power is highest; iHH12 comes next.** In lines
+  of 1,000 founded 100 generations ago, XP-EHH, XP-nSL and Rsb reach
+  0.67–0.96 on standing and hard sweeps, and unphased XP-EHH is about as
+  good (Table 73). In lines of 200 of the same age they reach 0.18–0.89.
+  iHH12 reaches 0.42–0.92 on the same sweeps in lines of 1,000, H12 at
+  most 0.61 (Table 72).
+- **iHS and nSL lose a sweep once it fixes.** Among replicates that fixed
+  the allele (s 0.2, lines of 200 and 1,000), iHS has power 0–0.05 and
+  nSL 0–0.13, against 0.11–0.98 for the statistics between populations.
+  While the allele still segregates they reach up to 0.58: lines founded
+  50 generations ago, and hard sweeps in lines of 1,000 founded 100
+  generations ago (Tables 71 and 72).
+- **A hard sweep from one copy is slow in a large line.** In a line of
+  1,000 at s 0.2 the allele reaches a median frequency of 0.18 after 50
+  generations and 0.94 after 100 (Table 71). Power follows: at most 0.17
+  after 50 generations.
+- **Unphased iHS and nSL have no power in a line:** at most 0.10 in every
+  cell.
+- **The reference population and the panel size change little on
+  average.** Against red junglefowl instead of the village population,
+  power differs by −0.002 on average, but by up to 0.55 in single cells,
+  with either sign. 42 of 756 cell-statistic pairs differ by more than
+  0.1, most of them XP-nSL and unphased XP-nSL, whose thresholds are
+  close (2.62 against 2.47 in the largest case). 200 or 400 haplotypes
+  instead of 100 change power by +0.000 and +0.003 on average (largest
+  0.17 and 0.27).
+- **The village null is no null for a line.** Under it, every statistic
+  between populations has an FPR of 1, H12 0.98–1, and iHH12 0.95–1 in
+  lines of 200 and 1,000. iHS and nSL range from 0 to 0.84 at 100
+  haplotypes and rise with the rate and the line's size (Table 74), and
+  with the panel size (iHS
+  0.31, 0.44 and 0.59 at 100, 200 and 400 haplotypes in a line of 1,000
+  founded 50 generations ago, r/μ 52). Unphased iHS and nSL stay at or
+  below 0.11.
+- **A null matched to the line's diversity is worse for iHS and nSL.**
+  Their FPR is higher than under the village null in every line of 200
+  and 1,000, up to 0.70 for iHS and 0.99 for nSL (Table 74). For iHH12
+  and H12 the two wrong nulls give the same FPR: every line region with
+  a score in the scored zone exceeds both thresholds, and the FPR is the
+  share of regions with such a score. In lines of 50 founded 100
+  generations ago, three quarters of the neutral regions have no iHH12
+  locus within a quarter of a reach of the site.
+
+**Checks.** Regions of 10 sweep reaches give the power of 20 and 40, and
+a line's region the power of one twice as long. SLiM rescaled by 10
+lengthens a sweep by 3–7% and leaves its footprint. For a weak sweep (2Ns
+1,000 arisen 5,000 generations ago) power is equal at q 1, 5 and 10, and
+the final frequency is 0.05 lower at q 10 (Mann–Whitney p 0.03). SMC′ in
+place of the full coalescent for a line's older history leaves its null
+unchanged at a twentieth of the cost (Table 75).
+
+### 3.36 Sweeps in a small closed flock, and its genome against a simulated null
+
+Section 3.35 modelled commercial lines bred from a large breed. This
+experiment modelled a history like that of the birds of Section 2.4: a
+small breed made about 90 generations ago, kept for a while as separate
+strains, then crossed into one flock a few generations ago. It measured
+power by where the allele was selected and what wrong nulls cost. It
+then read the birds' own scans against the simulated null, with and
+without the genotype errors, missing calls and phasing of the real data.
+It used houki 1.1.0, msprime 1.4.4, SLiM 5.2 and Beagle 5.5.
+
+**History.** A breed of 300 individuals was founded from the village
+population of Section 3.35 90 generations ago. Twenty generations ago it
+was split into four strains of 20. Four generations ago the strains were
+crossed in equal parts into one flock of 155 birds per generation, of
+which 35, drawn at random, breed. The sample is 49 birds of the last
+generation (98 haplotypes). Mutations arise at 1.4 times the rate of
+Section 3.35, which gives the birds' nucleotide diversity (0.0036 against
+0.0035). The sizes and times were chosen from a grid of such histories
+by the birds' diversity, Tajima's D, runs of homozygosity and linkage
+disequilibrium between genotypes. Tajima's D is higher in the model than
+in the birds (2.2 against 1.87); the other summaries agree within about
+15%. SLiM simulates the breed, the strains and the flock without
+rescaling, msprime (SMC′) the older history. Only the rates r/μ 11 and
+52 were run.
+
+**Where the allele is selected.** s is the homozygote's advantage, as in
+Section 3.35, and a run that loses the allele starts again.
+
+- **One strain.** One copy in one strain at its founding, selected with
+  s 0.05, 0.2 or 0.5 until the cross and neutral after it.
+- **The breed.** One copy among the breed's founders, selected with s
+  0.05, 0.2 or 0.5 from then on, in every strain and in the flock.
+- **The flock.** Carried by 5% of the breed's founders and neutral until
+  the flock's founders are chosen, then selected with s 0.5 or 1 for
+  four generations.
+
+**Wrong nulls.** The village null and a line of 200 founded 50
+generations ago (both as in Section 3.35), and a constant size of
+459,424 with the birds' diversity (one-population statistics only).
+
+**Regions.** As a line's in Section 3.35, with a reach of 1 / (20 r):
+23.8 Mb at r/μ 11 and 5.0 Mb at 52. References for the statistics
+between populations were 100 haplotypes each of the village population
+and of red junglefowl. Each set had 200 replicates, scored and
+thresholded as in Section 3.35.
+
+**The birds' genomes.** The unfiltered genotypes of Section 2.4, with
+every genotype of quality (GQ) below 20 set to missing, then phased and
+imputed with Beagle as there. Masking leaves 1.07% of the genotypes at
+MAF ≥ 0.05 missing (chromosome 5, 20–30 Mb). The birds have no reference
+panels, so only the six one-population statistics were scanned.
+Chromosomes 1–5 were read against r/μ 11 and chromosomes 21–33 against
+r/μ 52. Every chromosome and every null replicate was cut into windows
+of half a reach (1,190 kb and 252 kb), 1.25 Mb from the ends. A window's
+score is its largest normalised score, the null's windows set the 1%
+threshold, and the result is the share of the birds' windows above it.
+The alleles of the birds are not polarised, so the minor allele was
+coded as allele 1 in both the birds and the null; iHS and nSL change
+sign exactly when the alleles are swapped, and iHH12 does not change.
+
+**A null with the data's errors.** Each simulated genotype was set
+missing with probability 1.07%, else replaced by one of the two other
+genotypes with probability e. Beagle then phased and imputed the
+genotypes as for the birds, and houki scanned the result. e was read off
+where the raw scores of iHH12 and H12, which errors lower most, match
+the birds' (Table 80). On the same stretch, the quality scores imply
+0.11% wrong genotypes at MAF ≥ 0.05 before masking, 95% of them in
+genotypes with GQ below 20.
+
+*Table 76. The selected allele's frequency in the flock at sampling,
+r/μ 11: median (10–90%) and the share of replicates in which it fixed.*
+
+| selected in | s | final frequency | fixed |
+|---|---|---|---|
+| one strain | 0.05 | .06 (.02–.17) | 0 |
+| one strain | 0.2 | .08 (.03–.20) | 0 |
+| one strain | 0.5 | .13 (.04–.29) | 0 |
+| the breed | 0.05 | .17 (.03–.50) | 0 |
+| the breed | 0.2 | .97 (.76–1) | .42 |
+| the breed | 0.5 | 1 | 1 |
+| the flock | 0.5 | .22 (.05–.49) | 0 |
+| the flock | 1 | .31 (.07–.62) | 0 |
+
+(At r/μ 52 the same within 0.06, fixed 0.34 for the breed at s 0.2. In
+the flock case the allele's frequency when selection starts is 0.11
+(0.03–0.29).)
+
+*Table 77. Power at 1% FPR under the history's own null, one-population
+statistics. Two values: r/μ 11 / 52; one where they agree.*
+
+| selected in | s | iHS | nSL | iHH12 | H12 | uiHS | unSL |
+|---|---|---|---|---|---|---|---|
+| one strain | 0.05 | .04/.03 | .02 | .02/0 | .01 | .02 | .02/.01 |
+| one strain | 0.2 | .07/.02 | .04/.03 | .02/.03 | .03/.02 | .01 | .01/.02 |
+| one strain | 0.5 | .04/.02 | .02/.01 | .01/.03 | .02 | .01/.02 | .02/.01 |
+| the breed | 0.05 | .05/.01 | .03/.02 | .03/.01 | .03/.02 | 0/.01 | .01 |
+| the breed | 0.2 | .05/.02 | .05/.17 | .28/.15 | .89/.71 | 0 | .01 |
+| the breed | 0.5 | 0/.01 | .01/.02 | .04/.12 | .89/.68 | 0 | .01/0 |
+| the flock | 0.5 | .04/.03 | .02/.03 | .01 | .01 | .01 | 0/.01 |
+| the flock | 1 | .09/.10 | .05/.07 | .05/.06 | .03/.05 | .02/.05 | .02/.03 |
+
+*Table 78. Power at 1% FPR under the history's own null, statistics
+between populations, against the village population. r/μ 11 / 52.*
+
+| selected in | s | XP-EHH | XP-nSL | Rsb | uXP-EHH | uXP-nSL | uRsb |
+|---|---|---|---|---|---|---|---|
+| one strain | 0.05–0.5 | ≤ .04 | ≤ .04 | ≤ .05 | ≤ .05 | ≤ .03 | ≤ .02 |
+| the breed | 0.05 | .03/0 | .05/.01 | .03/.02 | .06/0 | .02 | .02/.01 |
+| the breed | 0.2 | .75/.52 | .92/.87 | .66/.15 | .92/.81 | .90/.88 | .71/.39 |
+| the breed | 0.5 | .97/.84 | 1 | .91/.36 | 1 | 1 | .96/.79 |
+| the flock | 0.5–1 | ≤ .07 | ≤ .06 | ≤ .09 | ≤ .06 | ≤ .05 | ≤ .05 |
+
+(Against red junglefowl: within 0.13 of these in every cell.)
+
+*Table 79. FPR at nominal 1% of the history's neutral regions when a
+wrong null sets the bins and the threshold. r/μ 11 / 52. Between
+populations: against the village population.*
+
+| statistic | village | line of 200 | constant size |
+|---|---|---|---|
+| iHS | 0 | .01 | .01/.46 |
+| nSL | .01/.79 | 0/.01 | .52/1 |
+| iHH12 | 1 | .03/.40 | 1 |
+| H12 | 1 | 0/.01 | 1 |
+| unphased iHS | .32/.26 | .08/.13 | .33/.45 |
+| unphased nSL | .01 | .02 | .01/.05 |
+| XP-EHH | 1 | .02/.03 | – |
+| XP-nSL | 1 | 0 | – |
+| Rsb | 1 | .07/.84 | – |
+| unphased XP-EHH, XP-nSL | 1 | 0/.01 | – |
+| unphased Rsb | 1 | .05/.08 | – |
+
+*Table 80. Raw scores of the birds and of the null at error rate e,
+r/μ 11 against chromosomes 1–5 (20 replicates; 100 at 0.03%). iHH12: the
+mean; H12: the median window; SD: within ten bins of minor-allele
+frequency from 0.05 to 0.5, averaged.*
+
+| source | iHH12 | H12 | iHS SD | nSL SD | uiHS SD |
+|---|---|---|---|---|---|
+| birds, as phased | .06 | .23 | .40 | .26 | .66 |
+| birds, GQ < 20 masked | .11 | .29 | .39 | .26 | .68 |
+| null, e 0 | .49 | .33 | .25 | .24 | .58 |
+| null, e 0.02% | .17 | .30 | .30 | .24 | .59 |
+| null, e 0.03% | .12 | .28 | .29 | .24 | .59 |
+| null, e 0.04% | .10 | .27 | .30 | .24 | .58 |
+| null, e 0.08% | .05 | .22 | .30 | .24 | .57 |
+
+(Chromosomes 21–33 against r/μ 52 at 0.03%: iHH12 .07 against .08, H12
+.19 against .25, iHS SD .40 against .29.)
+
+*Table 81. Share of the birds' windows above the null's 1% threshold.
+Two values: chromosomes 1–5 (499 windows) / 21–33 (141 windows).*
+
+| statistic | as phased, null e 0 | masked, null e 0 | masked, null e 0.03% |
+|---|---|---|---|
+| iHS | .70/.77 | .61/.67 | .10/.29 |
+| nSL | .20/.40 | .10/.33 | .04/.18 |
+| iHH12 | 0 | 0 | .03/.09 |
+| H12 | 0 | .002/0 | .008/0 |
+| unphased iHS | 0 | 0 | .004/.014 |
+| unphased nSL | .04/.05 | .014/.007 | .018/.007 |
+
+(The null at e 0 is the history's own null of Tables 77 and 78, without
+errors or Beagle.)
+
+**Power in the flock.**
+
+- **Selection in one strain or in the flock alone is not found.** Every
+  statistic stays at 0.10 or below, near the FPR (Tables 77 and 78). The
+  cross dilutes a strain's allele to a median frequency of 0.06–0.13, and
+  four generations in the flock raise a standing allele only to
+  0.22–0.31 (Table 76).
+- **Selection over the breed's whole history is found when strong,
+  between populations and by H12.** At s 0.2, XP-nSL reaches 0.92/0.87,
+  unphased XP-EHH and XP-nSL 0.81–0.92, H12 0.89/0.71 and XP-EHH
+  0.75/0.52. At s 0.5 XP-nSL and unphased XP-EHH and XP-nSL reach 1
+  (Tables 77 and 78). iHS and nSL stay at 0.17 or below: the allele is
+  fixed or nearly so (Table 76). At s 0.05 nothing is found.
+- **Rsb loses the high-recombination class.** At r/μ 52 it falls to
+  0.15 and 0.36, against 0.66 and 0.91 at r/μ 11, while XP-EHH and
+  XP-nSL fall far less (Table 78).
+- **Power rises only above a final frequency of 0.5.** At s 0.2 in the
+  breed, XP-EHH has 0.39 for frequencies 0.5–0.8, 0.78 for 0.8–1 and
+  0.88 once fixed; iHS at most 0.08 in each.
+- **The village and constant-size nulls are no nulls for the flock.**
+  Under the village null every statistic between populations, iHH12 and
+  H12 have an FPR of 1; under the constant size iHH12, H12 and nSL
+  0.52–1. The line of 200 is close to 1% for most statistics, except Rsb
+  (0.84) and iHH12 (0.40) at r/μ 52 (Table 79).
+
+**The birds against the simulated null.**
+
+- **Without errors, the null does not describe the birds.** 70% and 77%
+  of the birds' windows are above its 1% iHS threshold and none above
+  its iHH12 threshold (Table 81). The birds' raw iHH12 is an eighth of
+  the null's, and their iHS varies 1.6 times as much (Table 80).
+- **Beagle itself changes nothing.** The null phased and imputed by
+  Beagle with 1.07% missing genotypes and no errors keeps the scores of
+  its true phase (iHH12 0.49 against 0.51 in the history's null).
+- **Masking low-quality genotypes recovers part of the haplotypes.** It
+  doubles the birds' raw iHH12 (0.06 to 0.11) and raises H12, and leaves
+  iHS, nSL and the unphased statistics unchanged (Table 80). Dropping in
+  addition the rows outside 0.5–2 times the median depth raised iHH12 to
+  0.13 and changed nothing else.
+- **iHH12 and H12 each put the remaining error rate at about 0.03%,** a
+  quarter of the rate the quality scores imply before masking (Table
+  80). The same rate fits chromosomes 21–33.
+- **With that rate, the unphased statistics and H12 are calibrated.**
+  0.4–1.8% of the birds' windows are above their 1% thresholds, iHH12
+  3% and 9%, nSL 4% and 18%, iHS 10% and 29% (Table 81).
+- **iHS varies more in the birds than in any null.** Its SD stays at
+  0.29–0.30 for every error rate from 0.02%, against 0.39–0.40 in the
+  birds on both chromosome classes, while nSL's matches within 0.03
+  (Table 80). nSL counts sites instead of base pairs, which makes it
+  robust to differences in the recombination rate; the null's rate is
+  uniform within each class.
+
+### 3.37 The flock's excess of iHS: recombination maps and other causes
+
+Section 3.36 left one difference between the birds and their simulated
+null unexplained. iHS varies more in the birds than in the null (raw SD
+0.39–0.40 against 0.29–0.30), and 10% and 29% of the birds' windows lie
+above the null's 1% threshold. nSL matches far better. The null's
+recombination rate was uniform within each chromosome class. This
+experiment simulated the null on recombination maps of the chicken
+genome and read both the null and the birds on them. It then tested
+other features of the birds' history and data that might widen iHS. It
+used houki 1.1.0, msprime 1.4.4, SLiM 5.2, Beagle 5.5 and pyrho 0.2.1.
+
+**The linkage map.** The combined sex-averaged map of Elferink et al.
+(2010) has 13,340 SNPs typed in 1,619 broilers of two populations. Its
+positions were lifted from galGal3 to GRCg6a through galGal4, with the
+UCSC chains. A marker was kept if it lay in an aligned block of exactly
+one chain and stayed on its chromosome. Within each chromosome, the
+longest run of markers whose cM never decreases along GRCg6a was kept.
+This keeps 12,366 markers. Chromosome 16 keeps two and chromosomes
+29–33 have none. Over the markers, chromosomes 1–5 have 1.9–2.6 cM/Mb
+and chromosomes 21–28 have 8.6–17.1 cM/Mb. About 500 meioses inform
+each marker, so 53% of the mapped bases lie between adjacent markers
+without a crossover. The map was therefore read in bins of 500 kb, with
+cM interpolated at the bin edges. Beyond the outermost markers each
+chromosome has its mean rate.
+
+**The rate floor.** Every 500 kb bin was raised to at least 5% of its
+chromosome's mean rate, and the other bins were lowered so that each
+chromosome kept its length in cM. This raised 154 of 1,895 bins.
+
+**A map with red junglefowl's shape.** The second map takes its shape
+from linkage disequilibrium in 25 red junglefowl (Section 2.4) and its
+level from the linkage map. pyrho (Spence and Song 2019) estimated a map
+from their 50 haplotypes, with a window of 50 and a block penalty of 50.
+Its size history was the inverse coalescence rate of two red junglefowl
+haplotypes in the model of Section 3.35, gene flow included. Its
+mutation rate was scaled by 1.39 to match their diversity. A 100 kb
+window took the chromosome's median rate if it overlapped an assembly
+gap longer than 100 kb, or if it was in the top 1% of windows by SNP
+count or by observed over expected heterozygosity. The map was then
+binned at 100 kb, and each chromosome was scaled to the linkage map's
+cM over its markers. Beyond the markers the scaled shape continues.
+Chromosomes without markers (16 and 30–33) were scaled to their class's
+mean rate. The same 5% floor was then applied, which raised about 1% of
+the bins.
+
+**The null on a map.** The flock's null was simulated as in Section 3.36,
+with 0.03% genotype errors, 1.07% missing genotypes and Beagle, 100
+replicates in each class. Each replicate ran on a stretch of a map, of
+the region's length. On chromosomes 1–5 there are 84 stretches of 23.8
+Mb, started every quarter of that length. On chromosomes 21–28 there are
+9 stretches of 5.0 Mb, one centred on each chromosome and two on
+chromosome 21. Replicate i ran on stretch i mod n, so both maps used the
+same stretches. SLiM simulated the forward part on the map, and msprime
+the older history on the same map. Each null was read in two ways: in
+base pairs, as in Section 3.36, and with its stretch's map (`--map`).
+The birds were read on the whole map in the second case. Only iHS,
+iHH12 and unphased iHS use a map. The junglefowl null was simulated on
+the floored map and also read without the floor.
+
+**Other features.** Twenty replicates of the flock's null at r/μ 11 were
+run for each variant of its history below. They were scanned on the true
+haplotypes, without errors or Beagle. Section 3.36 found that Beagle
+alone does not change the null's scores.
+
+- **The cross.** The strains contribute 55%, 25%, 15% and 5% of the
+  flock, or two strains contribute half each.
+- **Drift.** The flock has 15 breeders instead of 35, or the strains
+  have 10 birds instead of 20. The cross was 8 generations ago instead
+  of 4, or the strains split 40 generations ago instead of 20.
+- **Gene conversion.** 90% of double-strand breaks end without a
+  crossover, with tracts of 300 bp on average. The crossover rate is
+  unchanged. Only the forward part has it.
+- **An admixed founding.** The breed was founded from K source breeds of
+  N individuals each, which split from the domestic population T
+  generations before the founding: (K, N, T) = (5, 300, 200), (5, 100,
+  200), (5, 1,000, 500) and (2, 100, 500).
+- **A selected trait.** The region holds 238 loci of an additive trait,
+  one per 100 kb. Each was placed at the breed's founding at a frequency
+  drawn log-uniformly from 0.02 to 0.5 (or its complement), with an
+  effect of random sign whose size is normal or gamma (shape 0.2). The
+  phenotype adds the genetic value of the rest of the genome and an
+  environment, for a heritability of 0.3. The region holds 2.4% of the
+  genetic variance, its share of the genome, or 24%. In every generation
+  the best half of each population by phenotype breeds, and the flock's
+  35 breeders are the best of its 155 birds.
+
+The raw scores of Section 3.34's human scans were summarised in the same
+way: YRI and CEU on chromosomes 1–22, and their simulated twins on the
+deCODE map, at the real marker density and with 0.2% or 1% switch
+errors.
+
+*Table 82. iHS against the null on each map: the null's 99% window
+score, the share of the birds' windows above it, and the raw SD of the
+null and of the birds (as in Table 80). "Read on" is the distance iHS
+integrates over, for both the null and the birds. Chromosomes 1–5
+against r/μ 11, in brackets 21–33 against r/μ 52.*
+
+| null on | read on | null 99% | birds above | null SD | birds SD |
+|---|---|---|---|---|---|
+| uniform rates | base pairs | 7.22 (5.50) | .10 (.29) | .29 (.29) | .39 (.40) |
+| linkage map | base pairs | 7.19 (5.37) | .10 (.33) | .29 (.29) | .39 (.40) |
+| linkage map | linkage map | 9.40 (5.60) | .02 (.21) | .33 (.30) | .41 (.40) |
+| linkage map | linkage, floor | 6.64 (5.28) | .11 (.31) | .31 (.30) | .41 (.40) |
+| junglefowl | base pairs | 6.67 (5.21) | .12 (.33) | .30 (.29) | .39 (.40) |
+| junglefowl | junglefowl, floor | 6.68 (5.02) | .08 (.37) | .31 (.30) | .40 (.40) |
+| junglefowl | junglefowl, no floor | 6.65 (5.00) | .08 (.37) | .31 (.30) | .40 (.40) |
+
+(The first row is the null of Section 3.36, Table 81's last column.)
+
+*Table 83. Share of the birds' windows above the null's 1% threshold for
+the other statistics. Chromosomes 1–5 / 21–33. nSL, H12 and unphased
+nSL do not use a map.*
+
+| null, read on | nSL | iHH12 | H12 | uiHS | unSL |
+|---|---|---|---|---|---|
+| uniform, base pairs | .04/.18 | .03/.09 | .008/0 | .004/.014 | .018/.007 |
+| linkage, base pairs | .05/.18 | .03/.09 | .06/.03 | .008/.035 | .012/.007 |
+| linkage, with floor | .05/.18 | .03/.07 | .06/.03 | .012/.021 | .012/.007 |
+| junglefowl, base pairs | .04/.25 | .04/.07 | .03/.03 | .006/.014 | .014/.007 |
+| junglefowl, floor | .04/.25 | .01/.08 | .03/.03 | .004/.014 | .014/.007 |
+
+*Table 84. Extreme iHS in the null by the rate the map gives at the
+locus, relative to the stretch's mean rate, chromosomes 1–5. Loci below
+5%: their share of the null's loci. P: the share of loci with \|z\| > 4,
+among those below 5%, those at 0.5–2 times the mean, and all loci.*
+
+| read on | loci below 5% | P there | P at 0.5–2× | P, all loci |
+|---|---|---|---|---|
+| linkage map | .077 | .030 | <.0001 | .0024 |
+| linkage map, floor | .024 | .0017 | .0001 | .0004 |
+| junglefowl, no floor | .012 | .011 | .0002 | .0003 |
+| junglefowl, floor | .006 | 0 | .0002 | .0002 |
+
+(Chromosomes 21–33 on the linkage map: .026 of loci below 5%, P .021
+there, .0006 over all loci.)
+
+*Table 85. Raw scores of the flock's null and its variants, on the true
+haplotypes at r/μ 11 (20 replicates each). Mean and SD of iHS and nSL
+as in Table 80; iHH12: the mean; H12: the median window.*
+
+| history | iHS mean | iHS SD | nSL mean | nSL SD | iHH12 | H12 |
+|---|---|---|---|---|---|---|
+| the flock's null | .36 | .25 | .29 | .24 | .50 | .34 |
+| shares .55/.25/.15/.05 | .32 | .27 | .26 | .24 | .59 | .39 |
+| two strains | .28 | .25 | .23 | .23 | .73 | .45 |
+| 15 breeders | .30 | .26 | .24 | .24 | .69 | .42 |
+| cross 8 generations ago | .33 | .25 | .27 | .24 | .61 | .38 |
+| strains of 10 | .31 | .25 | .26 | .23 | .68 | .42 |
+| split 40 generations ago | .32 | .24 | .27 | .22 | .65 | .41 |
+| gene conversion | .40 | .25 | .29 | .24 | .29 | .30 |
+| admixed 5 × 300, 200 | .33 | .25 | .25 | .24 | .53 | .39 |
+| admixed 5 × 100, 200 | .30 | .24 | .21 | .23 | .58 | .47 |
+| admixed 5 × 1,000, 500 | .34 | .25 | .26 | .24 | .52 | .37 |
+| admixed 2 × 100, 500 | .10 | .18 | .03 | .12 | .87 | .79 |
+| trait, normal, 2.4% | .24 | .23 | .17 | .23 | .86 | .57 |
+| trait, normal, 24% | .16 | .22 | .09 | .19 | 1.05 | .76 |
+| trait, gamma, 2.4% | .23 | .23 | .17 | .22 | .88 | .58 |
+| trait, gamma, 24% | .19 | .21 | .11 | .20 | 1.01 | .70 |
+| birds, low-GQ masked | .30 | .39 | .21 | .26 | .11 | .29 |
+| null, errors 0.03% | .41 | .29 | .30 | .24 | .12 | .28 |
+
+(The last two rows have genotype errors and Beagle, chromosomes 1–5.)
+
+**The maps.**
+
+- **pyrho follows the linkage map in red junglefowl, not in the birds.**
+  On 1 Mb bins outside masked windows, the junglefowl map agrees with the
+  linkage map at Spearman 0.86, the birds' own map at 0.60. The birds'
+  map totals 53,809 cM, 94% of it in 100 kb windows of more than 20 cM
+  each. No such window can be real: a microchromosome holds about 50 cM
+  in all. Many lie on assembly gaps or in windows of unusual SNP
+  density. The junglefowl map has none.
+- **ReLERNN did worse than pyrho.** ReLERNN (Adrion et al. 2020b), a
+  neural network trained on simulations under the same histories, agreed
+  with the linkage map at 0.80 in junglefowl and 0.45 in the birds.
+- **An LD map's level follows its size history.** The junglefowl map
+  totals 460 cM, 0.12 of the linkage map, so only its shape was used.
+  Its ratio to the linkage map is about half as high on chromosomes
+  21–28 as on 1–5 (0.06–0.11 against 0.14–0.16, outside masked bins).
+
+**The map and iHS.**
+
+- **Simulating the null on a map changes neither iHS's spread nor the
+  birds' windows.** On either map, read in base pairs, the null's raw SD
+  stays at 0.29–0.30. 10–12% of the windows on chromosomes 1–5 and 33%
+  on 21–33 lie above its threshold (Table 82).
+- **Reading on the linkage map seems to remove most of the excess, but
+  this is an artefact.** The birds' share on chromosomes 1–5 falls to
+  2%, because the null's 99% window rises from 7.19 to 9.40. Loci read
+  below 5% of the mean rate are 7.7% of the null's loci, and 3.0% of
+  them have \|z\| > 4, against less than 0.01% at the mean (Table 84).
+  Integrating EHH over a stretch of almost no genetic distance makes iHS
+  extreme. Bins of the linkage map without a crossover hold 92% of the
+  null's \|z\| > 4.
+- **With the floor, the excess returns.** 11% and 31% of the birds'
+  windows lie above the threshold, and the birds' raw SD is 1.31 times
+  the null's on chromosomes 1–5. On the junglefowl map the shares are 8%
+  and 37%, and the ratio 1.29 (Table 82).
+- **The floor bounds the artefact without removing it.** Loci read at
+  5–20% of the mean still have \|z\| > 4 ten times as often as loci at
+  the mean (0.12% against 0.01%). On the junglefowl map the floor does
+  not change the windows, but without it the few loci below 5% of the
+  mean have \|z\| > 4 at 1.1% (Table 84).
+- **The other statistics change little.** The unphased statistics stay
+  at or below 3.5% of windows, and H12 rises from 0.8% to 3–6% on
+  chromosomes 1–5 (Table 83).
+
+**Other causes.**
+
+- **No variant widens iHS.** Its raw SD stays at 0.18–0.27, against 0.25
+  for the flock's null (Table 85). Errors and Beagle raise it to 0.29,
+  and the birds have 0.39.
+- **More recent drift moves the means, not the spread.** Unequal or
+  fewer strains, fewer breeders, a later cross and smaller strains lower
+  the iHS and nSL means toward the birds'. They also raise iHH12 and
+  H12, which the error rate fitted in Section 3.36 would then absorb.
+  The strongest admixed founding and the trait holding 24% of the
+  variance bring H12's 90% quantile to 1.
+- **Gene conversion acts like genotype errors.** It lowers iHH12 from
+  0.50 to 0.29 and lowers H12, and it leaves the SD unchanged.
+- **The excess is broad.** In 2 Mb windows of chromosomes 1–5, normalised
+  against the null, the window's mean iHS has a 5% quantile of −1.99 in
+  the birds, against −0.80 in the null. The SD within a window has a
+  median of 1.11, against 0.89. This SD is the same near the chromosome
+  ends, where recombination is highest, as in their centres (1.10 and
+  1.11). nSL behaves alike but less so (−1.73 against −0.77, and 0.97
+  against 0.90).
+- **No measure of call quality follows the shifted windows.** A window's
+  mean score does not follow the birds' inbreeding, the mapping quality,
+  the depth, the missing calls or the share of sites with excess
+  heterozygosity. The windows with the lowest means are the less diverse
+  ones.
+- **The human panels show the same excess.** On chromosomes 1–22, YRI's
+  raw iHS SD is 0.31 against 0.22 in its null on the deCODE map. The
+  null at the real marker density gives 0.23, and with 0.2% or 1% switch
+  errors 0.22 and 0.24. nSL has 0.24 against 0.17–0.19. In CEU the
+  excess is smaller (iHS 0.29 against 0.24, nSL 0.24 against 0.21), and
+  1% switch errors reach it.
+- **What is left is a hypothesis.** Selection spread over the genome,
+  such as background selection or many weak sweeps, or a feature of real
+  data that the simulations lack, could widen iHS. Neither was tested.
+  The trait tested here narrows iHS.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.**
@@ -2228,8 +3320,9 @@ check counted such rows in the real data with bcftools (`GT="mis"`).
   but iHH12 and H12 do not (Tables 22 and 27). For iHH12, the marker
   density can be corrected (Table 25), but the recombination rate cannot
   be corrected in this way (Table 27), and no correction tested removed
-  its effect at every scale (Table 29). Only Sections 3.14, 3.15 and 3.26 varied the
-  recombination rate, and every other experiment used a uniform rate.
+  its effect at every scale (Table 29). Only Sections 3.14, 3.15, 3.26
+  and 3.37 varied the recombination rate, and every other experiment used
+  a uniform rate.
 - **The region score was chosen on the same simulations.** Absolute power
   is therefore slightly optimistic. Comparisons between statistics are not
   affected.
@@ -2242,8 +3335,22 @@ check counted such rows in the real data with bcftools (`GT="mis"`).
   Table 18) is older than every sweep. Errors were not tested with it.
 - **The error model is simple.** Real errors cluster. Missing genotypes
   were counted only in imputed data, which has none (Table 59).
-- **Real data are limited.** They are one chicken breed and one human
-  chromosome, without recombination maps or ancestral alleles.
+- **Real data are limited.** They are one chicken breed and two human
+  populations, without ancestral alleles. The human map is from
+  parent–offspring pairs at 10 kb. The chicken linkage map is too sparse
+  below about 1 Mb and was lifted from an older assembly.
+- **Two real datasets were compared with a simulated null.** Section 3.34
+  used the human panels, Sections 3.36 and 3.37 the chicken panel. The
+  chicken panel's demography was fitted to a few summaries. Its maps are
+  a linkage map of broilers with 500 kb bins and the shape of a red
+  junglefowl map estimated from linkage disequilibrium. Its genotype
+  errors were modelled as uniform, at one rate fitted to iHH12 and H12.
+- **Two chicken demographies were simulated.** Section 3.35 used one model
+  (Wang et al. 2021) and one breed history behind its lines (300
+  individuals for 200 generations), with selection only from a line's
+  founding. Section 3.36 added one flock history on the same model. Both
+  used uniform recombination within each rate class, except for the
+  flock's null on two maps in Section 3.37.
 - **Some explanations are hypotheses.** These are why old sweeps score
   below neutral after a bottleneck, why errors help completed sweeps, and
   why high cutoffs help iHS. None was tested directly. A tail term does
@@ -2255,7 +3362,7 @@ Every replicate's random seeds derive from its scenario name and number,
 so replicates are regenerated instead of stored. Each experiment runs from
 the repository after `nix develop` and `make venv`.
 
-*Table 60. Commands for each experiment, by the section that reports it,
+*Table 86. Commands for each experiment, by the section that reports it,
 and its run time at 64 parallel jobs unless stated.*
 
 - **3.1–3.4.** `make eval` (half an hour)
@@ -2310,7 +3417,11 @@ and its run time at 64 parallel jobs unless stated.*
   `report` with `--exp x3`; `prototype/evaluate.py analyse x3-real` (3.9 h
   of forward simulation and 9.4 h of scans at 80 jobs)
 - **3.23.** as Section 3.20 with `--exp x4`; `prototype/evaluate.py
-  analyse x4-real` (1.3 h at 80 jobs)
+  analyse x4-real` (1.3 h at 80 jobs) for YRI, and `analyse
+  x4-real-unfiltered --root bench/results/rec/x4` (5 minutes) for the
+  chicken genome, on the unfiltered genotypes of Section 2.4 after `nix
+  run .#beagle -- gt=ixworth.filtered.vcf.gz out=ixworth.phased burnin=20
+  iterations=50` (1 hour at 32 threads)
 - **3.24.** as Section 3.20 with `--exp x5` (1 h at 80 jobs)
 - **3.25.** `prototype/tune.py profile` (3 minutes at 80 jobs)
 - **3.26.** `prototype/evaluate.py run --exp x7` (with `--match const-`,
@@ -2339,6 +3450,63 @@ and its run time at 64 parallel jobs unless stated.*
   `prototype/evaluation/censor.py`, then `censor.py` on their directories
   (2 minutes of scans, most of it the one-thread runs without a cap)
 - **3.33.** `bcftools query -i 'GT="mis"' -f '%POS\n'` on each file
+- **3.34.** Tables 60 and 61: after the chicken grids `village`,
+  `village_slim`, `village_xp_shared` (200 replicates) and `linepilot`
+  (40) of `prototype/evaluation/chicken/e27.py` (`python -m
+  prototype.evaluation.chicken.e27 run <root> <houki> <jobs> <replicates>
+  <grid>`), `python -m prototype.evaluation.simnull stored` (2 minutes).
+  Tables 62–64: the YRI and CEU individuals of each chromosome, as for
+  chromosome 22 (`bcftools view -S <samples> -m2 -M2 -v snps`); then
+  `simnull real bench/results/simnull/genome <houki> 6 1-22`, `simnull
+  run bench/results/simnull/genome <houki> 10 3 1-22 map,thin`, `simnull
+  eval bench/results/simnull/genome 1-22` (9 minutes of real scans, 47
+  minutes of simulation and scans at 10 jobs); Table 64 the same with
+  the root `bench/results/simnull/chr22`, `run ... 8 30 22
+  map,flat,const,thin` and `eval ... 22` (8 minutes)
+- **3.35.** `python -m prototype.evaluation.chicken.e27 run <root> <houki>
+  <jobs> 200 <grid>`, then `e27 eval <root> <grid>`, for the grids
+  `village`, `village_slim`, `village_xp`, `village_xp_shared`,
+  `slimcheck`, `qcheck`, `recapcheck` (100 replicates), `line`,
+  `line_village` and `line_const`. Before `eval` of `line`, link the
+  directories in `raw/` of `line_village` and `line_const` into the line's
+  `raw/`. Tables: `prototype/evaluation/chicken/e27_village_tables.py
+  <root of the grids>`, `e27_xp_tables.py`, `e27_line_tables.py <line
+  eval.json>` and `python -m prototype.evaluation.chicken.e27_minor_count
+  <village_slim root>` (about 95 hours of runs at 16–44 jobs, several
+  grids at once, 34 h of them the line grid, then 5 h for the line's
+  `eval`)
+- **3.36.** The grid: `e27 run <root> <houki> 44 200 ixworth`, `e27 eval
+  <root> ixworth`, then `prototype/evaluation/chicken/e27_ixworth_tables.py
+  <eval.json>` (13 h at 44 jobs, `eval` 1.5 h). The birds: `bcftools
+  +setGT ixworth.filtered.vcf.gz -Oz -o gq20.vcf.gz -- -t q -n . -i
+  'FMT/GQ<20'`, Beagle as in Section 3.23, then `python -m
+  prototype.evaluation.chicken.e27_panel scan <houki> <phased VCF> <out> 44`
+  (2 minutes) and `e27_panel eval <root> <out>`. The null with errors:
+  `e27_panel errnull <errroot> <houki> 11 <e> 0.0107 2000 2019 40` for e
+  0, 0.0002, 0.0004, 0.0006 and 0.0008, the same with 2000 2099 at e
+  0.0003 for r/μ 11 and 52, then `e27_panel summary <errroot> <out>` and
+  `e27_panel eval <root> <out> <errroot> 0.0003` (about 2 h at 40 jobs;
+  Beagle takes 7 minutes per replicate)
+- **3.37.** In `prototype/evaluation/chicken/`. The linkage map:
+  Additional files 1 and 2 of Elferink et al. (2010) as CSV and the UCSC
+  chains `galGal3ToGalGal4` and `galGal4ToGalGal6` in `data/maps/`, then
+  `chicken_map.py build data/maps`, `stretches data/maps` and `floor
+  data/maps <span> <out> 0.05` (seconds). The junglefowl map: `python -m
+  prototype.evaluation.chicken.e27_pyrho --pop rjf table <out> 40`, then
+  `optimize <out> <phased VCF> 50 50 40` (under 1.5 h at 40 threads),
+  `chicken_map.py masks <phased VCF> <out>` (2 minutes), `pyrho data/maps
+  <out> <out>/hetwin.tsv <out>/gaps.tsv <span> <map> 100000 0.05`, and
+  `compare data/maps <out>/opt_p50_w50 <out>/hetwin.tsv <out>/gaps.tsv`
+  for the agreement with the linkage map. The null: with
+  `E27_MAP_DIR=<stretches>`, `python -m
+  prototype.evaluation.chicken.e27_panel errnull <root> <houki> 11 0.0003
+  0.0107 2000 2099 40 map` and the same for 52 (1 h at 2 × 40 jobs), then
+  `e27_mapnull rescan <root> <rescan> <houki> 40` (minutes); the birds
+  with `--map` and the genome map; then `e27_panel summary` and `e27_panel
+  eval none <out> <root or rescan> 0.0003`, and `e27_mapnull artefact
+  <rescan> <root>`. The variants: `e27_variants run <root> <houki> 8`,
+  then `e27_variants summary <root>` (about 2 h per eight variants at 8
+  jobs)
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
@@ -2397,6 +3565,20 @@ every power value with its confidence interval, AUC and localisation, at
 - **Missing genotypes in raw calls.** Imputed data has none (Table 59),
   so how many rows unphased raw calls lose to the rule is not known. Nor
   is the effect of haplotype identity that tolerates errors.
+- **Extreme windows on YRI.** Six to eight times as many real windows
+  as expected lie beyond a simulated null's 0.1% cutoff (Table 62),
+  against 1.8 times on CEU. Whether they are sweeps or features the
+  model lacks, such as structure in the panel or background selection,
+  is not known.
+- **iHS's excess on real genomes.** The chicken flock's raw iHS varies
+  1.3 times as much as its simulated null's, and YRI's 1.4 times
+  (Section 3.37). Neither the recombination map, genotype or switch
+  errors, marker density, the flock's history nor a selected trait
+  explains it. Whether selection spread over the genome, such as
+  background selection, does is not known.
+- **Simulated nulls for small populations.** The window cutoffs of a
+  commercial line differ most from the village history (Table 60), but
+  no real line was compared with its simulated null.
 - **Genotyping arrays.** Random thinning to a tenth of the sites keeps
   most of the power of iHS, nSL and iHH12 (Table 20). Arrays differ from
   random thinning: their sites are chosen for even spacing and common
@@ -2407,10 +3589,27 @@ every power value with its confidence interval, AUC and localisation, at
 
 ## 7. References
 
+- Adrion JR et al. (2020a). A community-maintained standard library of
+  population genetic models. *eLife* 9:e54967. doi:10.7554/eLife.54967
+  (stdpopsim)
+- Adrion JR, Galloway JG, Kern AD (2020b). Predicting the landscape of
+  recombination using deep learning. *Molecular Biology and Evolution*
+  37:1790–1808. doi:10.1093/molbev/msaa038 (ReLERNN)
+- Byrska-Bishop M et al. (2022). High-coverage whole-genome sequencing of
+  the expanded 1000 Genomes Project cohort including 602 trios. *Cell*
+  185:3426–3440. doi:10.1016/j.cell.2022.08.004
+- Elferink MG, van As P, Veenendaal T, Crooijmans RPMA, Groenen MAM
+  (2010). Regional differences in recombination hotspots between two
+  chicken populations. *BMC Genetics* 11:11. doi:10.1186/1471-2156-11-11
+  (linkage map)
 - Ferrer-Admetlla A et al. (2014). *Molecular Biology and Evolution*
   31:1275–1291. doi:10.1093/molbev/msu077 (nSL)
 - Garud NR et al. (2015). *PLoS Genetics* 11:e1005004.
   doi:10.1371/journal.pgen.1005004 (H12)
+- Gutenkunst RN et al. (2009). Inferring the joint demographic history of
+  multiple populations from multidimensional SNP frequency data. *PLoS
+  Genetics* 5:e1000695. doi:10.1371/journal.pgen.1000695
+  (`OutOfAfrica_3G09`)
 - Kong A et al. (2010). Fine-scale recombination rate differences between
   sexes, populations and individuals. *Nature* 467:1099–1103.
   doi:10.1038/nature09525 (pedigree recombination map)
@@ -2427,6 +3626,9 @@ every power value with its confidence interval, AUC and localisation, at
   selection during chicken domestication. *Nature* 464:587–591. doi:10.1038/nature08832 (TSHR)
 - Sabeti PC et al. (2007). *Nature* 449:913–918. doi:10.1038/nature06250
   (XP-EHH)
+- Spence JP, Song YS (2019). Inference and analysis of population-specific
+  fine-scale recombination maps across 26 diverse human populations.
+  *Science Advances* 5:eaaw9206. doi:10.1126/sciadv.aaw9206 (pyrho)
 - Szpiech ZA, Hernandez RD (2014). selscan: an efficient multithreaded
   program to perform EHH-based scans for positive selection. *Molecular
   Biology and Evolution* 31:2824–2827. doi:10.1093/molbev/msu211
@@ -2441,3 +3643,7 @@ every power value with its confidence interval, AUC and localisation, at
 - Voight BF, Kudaravalli S, Wen X, Pritchard JK (2006). A map of recent
   positive selection in the human genome. *PLoS Biology* 4:e72.
   doi:10.1371/journal.pbio.0040072 (iHS)
+- Wang MS et al. (2021). Large-scale genomic analysis reveals the genetic
+  cost of chicken domestication. *BMC Biology* 19:118.
+  doi:10.1186/s12915-021-01052-x (the demographic model of domestic
+  chicken and red junglefowl)
