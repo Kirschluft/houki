@@ -93,9 +93,9 @@ holds the program, the licence texts and this README. The release page shows the
 Compare it with the archive's before unpacking.
 
 ```sh
-sha256sum houki-1.1.0-linux-x86_64.tar.gz
-tar xzf houki-1.1.0-linux-x86_64.tar.gz
-houki-1.1.0-linux-x86_64/houki --version
+sha256sum houki-1.2.0-linux-x86_64.tar.gz
+tar xzf houki-1.2.0-linux-x86_64.tar.gz
+houki-1.2.0-linux-x86_64/houki --version
 ```
 
 On macOS, use `shasum -a 256` instead of `sha256sum`. If macOS refuses to
@@ -132,7 +132,7 @@ houki --ihs tests/fixtures/tiny.vcf --max-extend 200000 --out tiny
 ```
 
 ```
-houki 1.1.0
+houki 1.2.0
   statistics    iHS
   input         tests/fixtures/tiny.vcf
   output        tiny.*  (log: tiny.log)
