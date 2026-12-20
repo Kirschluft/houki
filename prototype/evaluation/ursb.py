@@ -40,17 +40,18 @@ of the four, over the loci all four write in the central 2 Mb.
 from __future__ import annotations
 
 import argparse
-import csv
 import pathlib
 import sys
 
 import numpy as np
+import pandas as pd
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from evaluation import metrics as M  # noqa: E402
 from evaluation import rsb as E30  # noqa: E402
 from evaluation import scenarios as S  # noqa: E402
+from evaluation import tables as T  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 E30_ROOT = ROOT / "bench/results/rsb"
@@ -166,41 +167,28 @@ def score_panel(args) -> tuple[list[dict], dict]:
     return rows, agree
 
 
-def check_e30(rows: list[dict]) -> str:
+def check_e30(rows: pd.DataFrame) -> str:
     """Phased Rsb against E30's metrics_rsb.csv (mean/SD)."""
-    ref = {}
-    with (E30_ROOT / "metrics_rsb.csv").open() as fh:
-        for r in csv.DictReader(fh):
-            if r["stat"] == "Rsb" and r["norm"] == "mean/SD":
-                ref[r["scenario"]] = (float(r["threshold"]), float(r["power"]))
-    n, bad = 0, []
-    for x in rows:
-        if x["stat"] != "Rsb":
-            continue
-        thr, power = ref[x["scenario"]]
-        n += 1
-        if abs(thr - x["threshold"]) > 1e-9 * max(1.0, abs(thr)) or (
-                not np.isnan(x["power"]) and x["power"] != power):
-            bad.append(f"{x['scenario']}: E30 {thr:.6g}/{power} here {x['threshold']:.6g}/{x['power']}")
-    return f"E30 check: {n} rows, {len(bad)} differ" + "".join(f"\n  {b}" for b in bad[:10])
+    ref = T.read(E30_ROOT / "metrics_rsb.csv", sep=",")
+    ref = ref[(ref.stat == "Rsb") & (ref.norm == "mean/SD")]
+    m = rows[rows.stat == "Rsb"].merge(ref, on="scenario", how="left", suffixes=("", "_e30"), validate="one_to_one")
+    same = (m.threshold - m.threshold_e30).abs() <= 1e-9 * m.threshold_e30.abs().clip(lower=1)
+    bad = m[~same | (m.power.notna() & (m.power != m.power_e30))]
+    return f"E30 check: {len(m)} rows, {len(bad)} differ" + "".join(
+        f"\n  {x.scenario}: E30 {x.threshold_e30:.6g}/{x.power_e30} here {x.threshold:.6g}/{x.power}"
+        for x in bad[:10].itertuples())
 
 
-def e21_xp() -> list[dict]:
-    """E21's XP rows at the default setting, frac2@250kb, 1% FPR."""
-    names = {sc.name: sc for sc in E30.scenarios()}
-    out = []
-    with E21.open() as fh:
-        for r in csv.DictReader(fh):
-            if r["score"] != SCORE or float(r["fpr"]) != FPR or r["scenario"] not in names:
-                continue
-            for label, st in XP:
-                if r["stat"] == st:
-                    sc = names[r["scenario"]]
-                    out.append({"model": sc.demography, "rates": sc.rates, "n_hap": sc.n_hap,
-                                "stat": label, "s": sc.s if not sc.is_neutral else "",
-                                "t": sc.t_intro if not sc.is_neutral else "",
-                                "power": float(r["power"]) if not sc.is_neutral else float("nan")})
-    return out
+def e21_xp() -> pd.DataFrame:
+    """E21's XP power at the default setting, frac2@250kb, 1% FPR."""
+    sweeps = {sc.name: sc for sc in E30.scenarios() if not sc.is_neutral}
+    labels = {st: label for label, st in XP}
+    t = T.read(E21, sep=",")
+    t = t[(t.score == SCORE) & (t.fpr == FPR) & t.scenario.isin(sweeps) & t.stat.isin(labels)]
+    sc = t.scenario.map(sweeps)
+    return pd.DataFrame({"model": [x.demography for x in sc], "n_hap": [x.n_hap for x in sc],
+                         "stat": t.stat.map(labels), "s": [x.s for x in sc], "t": [x.t_intro for x in sc],
+                         "power": t.power})
 
 
 def score(root: pathlib.Path, jobs: int) -> None:
@@ -213,66 +201,57 @@ def score(root: pathlib.Path, jobs: int) -> None:
         for a, b in ex.map(score_panel, [(root, *p) for p in panels]):
             rows += a
             agree.append(b)
-    for name, data in (("metrics_ursb.csv", rows), ("agree_ursb.csv", agree)):
-        with (root / name).open("w", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=list(data[0]))
-            w.writeheader()
-            w.writerows(data)
-    print(check_e30(rows))
+    power, agree = pd.DataFrame(rows), pd.DataFrame(agree)
+    power.to_csv(root / "metrics_ursb.csv", index=False, na_rep="nan", lineterminator="\r\n")
+    agree.to_csv(root / "agree_ursb.csv", index=False, na_rep="nan", lineterminator="\r\n")
+    print(check_e30(power))
     print()
-    report(rows + e21_xp(), agree)
+    report(pd.concat([power, e21_xp()]), agree)
     report_yardstick(agree)
 
 
-def report(rows: list[dict], agree: list[dict]) -> None:
+def ranges(agree: pd.DataFrame):
+    """f(model, n, column, format): the column's range over the rate sets."""
+    g = agree.drop(columns="rates").groupby(["model", "n_hap"])
+    lo, hi = g.min(), g.max()
+    return lambda m, n, col, f: f"{lo.at[(m, n), col]:{f}}-{hi.at[(m, n), col]:{f}}"
+
+
+def report(rows: pd.DataFrame, agree: pd.DataFrame) -> None:
     labels = [lb for lb, _, _ in CASES] + [lb for lb, _ in XP]
+    fp = rows[rows.stat == "Rsb unphased"].fpr.dropna()
+    rows = rows[rows.power.notna()]
 
-    def mean(sel):
-        return float(np.mean([x["power"] for x in sel])) if sel else float("nan")
+    def mean(d, by):  # numpy's mean: pandas' own sums differently
+        return d.groupby(by).power.agg(lambda v: np.mean(v.to_numpy()))
 
-    def cell(label, model, weak, n):
-        sel = [x for x in rows if x["stat"] == label and x["model"] == model
-               and x["n_hap"] == n and not np.isnan(x["power"])]
-        if model == "xp":
-            sel = [x for x in sel if ((x["s"], x["t"]) in S.X3_WEAK) == weak]
-        return mean(sel)
-
-    cols = [("xp", False), ("xp", True), ("xpmig", False), ("xpold", False)]
+    col = ["xp weak" if m == "xp" and (s_, t) in S.X3_WEAK else m for m, s_, t in zip(rows.model, rows.s, rows.t)]
+    power = mean(rows.assign(col=col), ["stat", "col", "n_hap"])
     print("Power at 1% FPR, mean over sweeps and rate sets, 100/1,000 haplotypes")
     print("| statistic | `xp` | `xp`, weak | `xpmig` | `xpold` |")
     print("|---|---|---|---|---|")
     for label in labels:
-        cs = [f"{cell(label, m, w, 100):.2f}/{cell(label, m, w, 1000):.2f}" for m, w in cols]
+        cs = [f"{power[label, c, 100]:.2f}/{power[label, c, 1000]:.2f}" for c in ("xp", "xp weak", "xpmig", "xpold")]
         print(f"| {label} | " + " | ".join(cs) + " |")
-    fp = [x["fpr"] for x in rows if x["stat"] == "Rsb unphased" and not np.isnan(x.get("fpr", np.nan))]
     print(f"\nUnphased Rsb realised FPR {min(fp):.4f}-{max(fp):.4f}")
     print()
     print("Per sweep, 100/1,000 haplotypes, mean over rate sets")
-    sweeps = sorted({(x["model"], x["s"], x["t"]) for x in rows if not np.isnan(x["power"])})
+    power = mean(rows, ["model", "s", "t", "stat", "n_hap"])
     print("| model | s | t | " + " | ".join(labels) + " |")
     print("|---|---|---|" + "---|" * len(labels))
-    for m, s_, t in sweeps:
-        cs = []
-        for label in labels:
-            v = [mean([x for x in rows if (x["model"], x["s"], x["t"], x["stat"], x["n_hap"])
-                       == (m, s_, t, label, n)]) for n in S.SIZES]
-            cs.append(f"{v[0]:.2f}/{v[1]:.2f}")
+    for m, s_, t in sorted(set(zip(rows.model, rows.s, rows.t))):
+        cs = [f"{power[m, s_, t, label, 100]:.2f}/{power[m, s_, t, label, 1000]:.2f}" for label in labels]
         print(f"| {m} | {s_} | {t} | " + " | ".join(cs) + " |")
     print()
     print("Phased against unphased Rsb, neutral loci (range over rate sets)")
     print("| model | n | Pearson | Spearman | top 1% shared | loci phased | loci unphased |")
     print("|---|---|---|---|---|---|---|")
-
-    def rng(v, f):
-        return f"{f.format(min(v))}-{f.format(max(v))}"
-
+    rng = ranges(agree)
     for m in MODELS:
         for n in S.SIZES:
-            v = [x for x in agree if (x["model"], x["n_hap"]) == (m, n)]
-            print(f"| {m} | {n} | {rng([x['pearson'] for x in v], '{:.3f}')} | "
-                  f"{rng([x['spearman'] for x in v], '{:.3f}')} | {rng([x['top1'] for x in v], '{:.2f}')} | "
-                  f"{rng([x['loci Rsb'] for x in v], '{:.0f}')} | "
-                  f"{rng([x['loci Rsb unphased'] for x in v], '{:.0f}')} |")
+            print(f"| {m} | {n} | {rng(m, n, 'pearson', '.3f')} | {rng(m, n, 'spearman', '.3f')} | "
+                  f"{rng(m, n, 'top1', '.2f')} | {rng(m, n, 'loci Rsb', '.0f')} | "
+                  f"{rng(m, n, 'loci Rsb unphased', '.0f')} |")
 
 
 # --- rehh subset -----------------------------------------------------------------
@@ -331,29 +310,23 @@ def rehh(binary: str, root: pathlib.Path, jobs: int) -> None:
             with ProcessPoolExecutor(max_workers=jobs) as ex:
                 reps = list(ex.map(rehh_one, todo))
             # Loci all four write, keyed by (replicate, pos).
-            keyed = {}
-            for rule in RULES:
-                k = np.concatenate([i * 10**8 + r[rule][0] for i, r in enumerate(reps)])
-                x = np.concatenate([r[rule][1] for r in reps])
-                keyed[rule] = dict(zip(k.tolist(), x.tolist()))
-            common = sorted(set.intersection(*(set(v) for v in keyed.values())))
-            x = {rule: np.array([keyed[rule][k] for k in common]) for rule in RULES}
-            kk = max(1, int(round(0.01 * len(common))))
-            top = {rule: set(np.argsort(-x[rule], kind="stable")[:kk]) for rule in RULES}
+            keyed = {rule: pd.Series(np.concatenate([r[rule][1] for r in reps]),
+                                     index=np.concatenate([i * 10**8 + r[rule][0] for i, r in enumerate(reps)]))
+                     for rule in RULES}
+            x = pd.concat(keyed, axis=1, join="inner").sort_index()
+            kk = max(1, int(round(0.01 * len(x))))
+            top = {rule: set(np.argsort(-x[rule].to_numpy(), kind="stable")[:kk]) for rule in RULES}
             what = "neutral" if sc.is_neutral else f"s {sc.s} t {sc.t_intro}"
             for i, ra in enumerate(RULES):
                 for rb in RULES[i + 1:]:
                     rows.append({"model": model, "replicates": what, "a": ra, "b": rb,
                                  "pearson": float(np.corrcoef(x[ra], x[rb])[0, 1]),
                                  "spearman": float(spearmanr(x[ra], x[rb])[0]),
-                                 "top1": len(top[ra] & top[rb]) / kk, "common": len(common),
+                                 "top1": len(top[ra] & top[rb]) / kk, "common": len(x),
                                  **{f"loci {r}": len(keyed[r]) for r in RULES}})
-            print(f"{model} {what}: {len(common)} common loci", flush=True)
+            print(f"{model} {what}: {len(x)} common loci", flush=True)
     root.mkdir(parents=True, exist_ok=True)
-    with (root / "rehh_ursb.csv").open("w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
-        w.writeheader()
-        w.writerows(rows)
+    pd.DataFrame(rows).to_csv(root / "rehh_ursb.csv", index=False, na_rep="nan", lineterminator="\r\n")
     print(f"\nRaw Rsb, {REHH_REPS} replicates each, {REHH_RATES} rates, {REHH_N} haplotypes; "
           "Pearson / Spearman / top 1% shared")
     print("| model | replicates | pair | Pearson | Spearman | top 1% |")
@@ -363,21 +336,18 @@ def rehh(binary: str, root: pathlib.Path, jobs: int) -> None:
               f"{r['spearman']:.3f} | {r['top1']:.2f} |")
 
 
-def report_yardstick(agree: list[dict]) -> None:
-    if "pearson XP-EHH" not in agree[0]:
+def report_yardstick(agree: pd.DataFrame) -> None:
+    if "pearson XP-EHH" not in agree:
         return
     print()
     print("Phased against unphased, neutral loci: Pearson / top 1% shared (range over rate sets)")
     print("| model | n | XP-EHH | XP-nSL | Rsb |")
     print("|---|---|---|---|---|")
+    rng = ranges(agree)
     for m in MODELS:
         for n in S.SIZES:
-            v = [x for x in agree if (x["model"], x["n_hap"]) == (m, n)]
-            cs = []
-            for sfx in (" XP-EHH", " XP-nSL", ""):
-                p = [x[f"pearson{sfx}"] for x in v]
-                t = [x[f"top1{sfx}"] for x in v]
-                cs.append(f"{min(p):.2f}-{max(p):.2f} / {min(t):.2f}-{max(t):.2f}")
+            cs = [f"{rng(m, n, f'pearson{sfx}', '.2f')} / {rng(m, n, f'top1{sfx}', '.2f')}"
+                  for sfx in (" XP-EHH", " XP-nSL", "")]
             print(f"| {m} | {n} | " + " | ".join(cs) + " |")
 
 

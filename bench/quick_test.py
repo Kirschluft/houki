@@ -9,11 +9,15 @@ The empirical check is separate: run on real binaries, the comparison must
 report a known difference (LTO on or off) and call a binary against itself
 "no effect".
 
+It also checks that the scripts that must run without pandas do.
+
     python3 -I bench/quick_test.py
 """
 
+import os
 import pathlib
 import random
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -139,11 +143,23 @@ def test_parse_timing_requires_the_line() -> None:
     raise AssertionError("missing TIMING line was accepted")
 
 
+def test_the_gates_load_without_pandas() -> None:
+    # docgen.py runs in CI and simnull.py on users' machines, both without
+    # pandas. docgen.py and refresh.py import compat.py, which uses it.
+    here = pathlib.Path(__file__).resolve().parent
+    code = ("import sys; sys.modules['pandas'] = None; sys.path[:0] = sys.argv[1:]; "
+            "import compat, docgen, goldencmp, quick, refresh, simnull, work")
+    r = subprocess.run([sys.executable, "-I", "-c", code, str(here), str(here.parent / "scripts")],
+                       # Given a directory, compat.py runs no binary to name one.
+                       env={**os.environ, "COMPAT_DIR": os.devnull}, capture_output=True, text=True)
+    check("imports without pandas", (r.returncode, r.stderr), (0, ""))
+
+
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:
         t()
-    print(f"OK: {len(tests)} quick.py statistics tests passed")
+    print(f"OK: {len(tests)} quick.py tests passed")
     return 0
 
 

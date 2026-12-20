@@ -121,6 +121,24 @@ def masks_count_windows_and_gaps():
     assert C.gap_lines(every) == ["1\t5\t100006\t100001", "1\t200006\t300007\t100001"]
 
 
+def masks_take_the_top_percent_by_either_measure():
+    # 201 windows over two chromosomes, so that the top 1% is the two largest
+    # values. Window 5 of chromosome 1 has the most SNPs, window 7 the highest
+    # ratio, window 9 of chromosome 2 is second in both, the rest are equal.
+    rows = {(c, k): [100, 1.0] for c, n in (("1", 101), ("2", 100)) for k in range(n)}
+    rows["1", 5][0], rows["1", 7][1], rows["2", 9] = 900, 3.0, [800, 2.0]
+    with tempfile.TemporaryDirectory() as d:
+        hetwin, gaps = pathlib.Path(d) / "hetwin.tsv", pathlib.Path(d) / "gaps.tsv"
+        hetwin.write_text("".join(f"{c}\t{k * C.HW_BIN}\t{n}\t0.3000\t0.3000\t{r:.3f}\n"
+                                  for (c, k), (n, r) in rows.items()))
+        gaps.write_text("1\t500\t200500\t200000\n1\t300000\t450000\t150000\n2\t7\t100008\t100001\n")
+        bad, gp = C.read_masks(hetwin, gaps)
+        assert bad == {"1": {5, 7}, "2": {9}}, bad
+        assert gp == {"1": [(500, 200_500), (300_000, 450_000)], "2": [(7, 100_008)]}, gp
+        gaps.write_text("")  # a population without a gap
+        assert C.read_masks(hetwin, gaps) == (bad, {})
+
+
 def stretch_reads_alike_as_houki_map():
     import numpy as np
     from evaluation.chicken import e27_mapnull as M
@@ -210,7 +228,8 @@ def main():
     houki_floors_a_map_as_floor_rates_does(binary)
     tests = [chains_lift_points, order_keeps_a_longest_monotone_run, stretch_rates_are_binned,
              pyrho_map_is_masked_scaled_and_floored, floor_keeps_the_total,
-             masks_count_windows_and_gaps, stretch_reads_alike_as_houki_map]
+             masks_count_windows_and_gaps, masks_take_the_top_percent_by_either_measure,
+             stretch_reads_alike_as_houki_map]
     for t in tests:
         t()
     print(f"OK: {len(tests) + 1} chicken map tests passed")

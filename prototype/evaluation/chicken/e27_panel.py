@@ -42,6 +42,7 @@ GGA21-33 against r/mu 52, GGA6-20 (r/mu 18, not simulated) against both.
 """
 
 import dataclasses
+import io
 import json
 import pathlib
 import subprocess
@@ -52,6 +53,7 @@ import numpy as np
 from . import e27 as E
 from .. import metrics as M
 from .. import run as R
+from .. import tables as T
 
 STATS = ("ihs", "nsl", "ihh12", "h12", "uihs", "unsl")
 SIGNED = ("ihs", "nsl", "uihs", "unsl")
@@ -73,13 +75,8 @@ def scan(binary: str, vcf: str, out: pathlib.Path, threads: int) -> None:
             raise RuntimeError(f"{' '.join(cmd)}:\n{r.stderr[-2000:]}")
     q = subprocess.run(["bcftools", "query", "-f", "%CHROM\t%POS\n", vcf], capture_output=True, text=True,
                        check=True)
-    span: dict[str, list[int]] = {}
-    for line in q.stdout.splitlines():
-        c, p = line.split("\t")
-        p = int(p)
-        s = span.setdefault(c, [p, p])
-        s[0], s[1] = min(s[0], p), max(s[1], p)
-    (out / "span.tsv").write_text("".join(f"{c}\t{a}\t{b}\n" for c, (a, b) in span.items()))
+    pos = T.read(io.StringIO(q.stdout), ("chrom", "pos")).groupby("chrom", sort=False).pos
+    pos.agg(["min", "max"]).to_csv(out / "span.tsv", sep="\t", header=False)
 
 
 def fold(st: str, dac: np.ndarray, score: np.ndarray, n_hap: int) -> tuple[np.ndarray, np.ndarray]:
@@ -150,23 +147,12 @@ def null_windows(c: E.Cell, null_d: dict, sig: np.ndarray, width: float) -> np.n
 
 def read_real(path: pathlib.Path, st: str, n_hap: int) -> dict:
     """{chrom: {pos, end, dac, score}} of a houki .out."""
-    with open(path) as fh:
-        names = fh.readline().rstrip("\n").split("\t")
     win = st in R.WINDOWED
-    cols = ["chr", "start", "end", "h12"] if win else ["chr", "pos", "freq", R.STATS[st][1]]
-    idx = [names.index(x) for x in cols]
-    chrom = np.loadtxt(path, dtype=str, skiprows=1, usecols=[idx[0]], delimiter="\t")
-    a = np.loadtxt(path, skiprows=1, usecols=idx[1:], delimiter="\t")
-    out = {}
-    for ch in np.unique(chrom):
-        s = chrom == ch
-        if win:
-            out[str(ch)] = {"pos": a[s, 0].astype(np.int64), "end": a[s, 1].astype(np.int64),
-                            "score": a[s, 2]}
-        else:
-            out[str(ch)] = {"pos": a[s, 0].astype(np.int64), "dac": np.rint(a[s, 1] * n_hap),
-                            "score": a[s, 2]}
-    return out
+    t = T.read(path, columns=("chr", "start", "end", "h12") if win else ("chr", "pos", "freq", R.STATS[st][1]))
+    t.columns = ["chr", "pos", "end" if win else "dac", "score"]
+    if not win:
+        t["dac"] = np.rint(t.dac * n_hap)
+    return {c: {k: g[k].to_numpy() for k in t.columns[1:]} for c, g in t.groupby("chr")}
 
 
 def load_outs(root: pathlib.Path) -> dict:
@@ -192,8 +178,7 @@ def rate_dir(rate: float) -> str:
 
 def evaluate(grid: pathlib.Path, out: pathlib.Path, errnull: pathlib.Path | None = None,
              rate: float = 0.0) -> dict:
-    span = {c: (int(a), int(b)) for c, a, b in
-            (ln.split("\t") for ln in (out / "span.tsv").read_text().splitlines())}
+    span = {c: (a, b) for c, a, b in T.read(out / "span.tsv", ("chrom", "first", "last")).itertuples(index=False)}
     real = {st: read_real(out / f"{st}.out", st, E.IX_N) for st in STATS}
     res: dict = {"stats": STATS, "key_m": KEY_M, "classes": {}, "real_loci": {
         st: int(sum(len(d["pos"]) for d in real[st].values())) for st in STATS}}

@@ -45,6 +45,7 @@ import machine  # noqa: E402
 import pins  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.append(str(REPO))
 DATA = REPO / "data/bench"
 KGP = DATA / "1kGP"
 CHR22 = KGP / "1kGP_high_coverage_Illumina.chr22.filtered.SNV_INDEL_SV_phased_panel.vcf.gz"
@@ -481,15 +482,14 @@ SECTIONS = {"ihs": run_ihs, "map": run_map, "nsl": run_nsl, "nsl_norm": run_nsl_
 # -- reading and comparing -----------------------------------------------------
 
 
-def table(path: Path) -> tuple[list[str], dict]:
-    """Rows keyed by (chr, pos) of a tab-separated output with a header."""
-    with open(path) as f:
-        hdr = f.readline().rstrip("\n").split("\t")
-        rows = {}
-        for line in f:
-            t = line.rstrip("\n").split("\t")
-            rows[(t[0], int(t[2]))] = t
-    return hdr, rows
+def table(path: Path | list[Path]):
+    """The rows of a tab-separated output, or of several as one table. pandas
+    comes in here and not above: bench/docgen.py imports this module, and the
+    docs are checked by a Python without it."""
+    import pandas as pd
+    from prototype.evaluation import tables
+
+    return pd.concat([tables.read(p) for p in (path if isinstance(path, list) else [path])])
 
 
 def half_ulp_sig(x: float) -> float:
@@ -504,57 +504,32 @@ def rel(a: float, b: float) -> float:
     return abs(a - b) / abs(b) if b else (0.0 if a == 0 else math.inf)
 
 
-def pearson(x: list[float], y: list[float]) -> float:
-    mx, my = statistics.fmean(x), statistics.fmean(y)
-    sxy = sum((a - mx) * (b - my) for a, b in zip(x, y))
-    sxx = sum((a - mx) ** 2 for a in x)
-    syy = sum((b - my) ** 2 for b in y)
-    return sxy / math.sqrt(sxx * syy)
-
-
-def ranks(x: list[float]) -> list[float]:
-    order = sorted(range(len(x)), key=lambda i: x[i])
-    r = [0.0] * len(x)
-    i = 0
-    while i < len(order):
-        j = i
-        while j + 1 < len(order) and x[order[j + 1]] == x[order[i]]:
-            j += 1
-        for k in range(i, j + 1):
-            r[order[k]] = (i + j) / 2
-        i = j + 1
-    return r
-
-
-def compare(hfile: Path, sfile: Path, cols: list[str], score: str | None = None) -> dict:
-    """Shared loci, frequency agreement, and per-column agreement."""
-    hh, hr = table(hfile)
-    sh_, sr = table(sfile)
-    shared = sorted(hr.keys() & sr.keys())
-    out = {"houki": len(hr), "selscan": len(sr), "shared": len(shared),
-           "houki_only": sorted(hr.keys() - sr.keys()), "selscan_only": len(sr.keys() - hr.keys())}
-    fcol = "freq" if "freq" in hh else ("p1" if "p1" in hh else None)
-    if fcol:
-        hi, si = hh.index(fcol), sh_.index(fcol)
-        out["freq_diff"] = sum(abs(float(hr[k][hi]) - float(sr[k][si])) > 1e-6 for k in shared)
-    allin = [True] * len(shared)
+def compare(hfile: Path, sfile: Path | list[Path], cols: list[str], score: str | None = None,
+            keep: dict | None = None) -> dict:
+    """Shared loci, frequency agreement, and per-column agreement; with `keep`
+    ((chr, pos) -> bool), over the loci it marks."""
+    h, s = table(hfile), table(sfile)
+    if keep:
+        h, s = (t[[keep.get(k, False) for k in zip(t.chr, t.pos)]] for t in (h, s))
+    m = h.merge(s, on=["chr", "pos"], how="outer", suffixes=("_h", "_s"), validate="one_to_one", indicator=True)
+    only, both = m[m._merge == "left_only"], m[m._merge == "both"]
+    out = {"houki": len(h), "selscan": len(s), "shared": len(both),
+           "houki_only": list(zip(only.chr, only.pos)), "selscan_only": len(s) - len(both)}
+    f = "freq" if "freq" in h else "p1"
+    out["freq_diff"] = ((both[f + "_h"] - both[f + "_s"]).abs() > 1e-6).sum()
+    allin = [True] * len(both)
     for c in cols:
-        hi, si = hh.index(c), sh_.index(c)
-        hv = [float(hr[k][hi]) for k in shared]
-        sv = [float(sr[k][si]) for k in shared]
-        ok = [within_printing(a, b) for a, b in zip(hv, sv)]
+        pairs = list(zip(both[c + "_h"], both[c + "_s"]))
+        ok = [within_printing(a, b) for a, b in pairs]
         allin = [a and b for a, b in zip(allin, ok)]
-        rels = [rel(a, b) for a, b in zip(hv, sv)]
+        rels = [rel(a, b) for a, b in pairs]
         out[c] = {"within_printing": sum(ok), "within_1pct": sum(r <= 0.01 for r in rels),
                   "median_rel": statistics.median(rels) if rels else 0.0,
-                  "max_abs": max((abs(a - b) for a, b in zip(hv, sv)), default=0.0)}
+                  "max_abs": max((abs(a - b) for a, b in pairs), default=0.0)}
     out["all_within_printing"] = sum(allin)
     if score:
-        hi, si = hh.index(score), sh_.index(score)
-        hv = [float(hr[k][hi]) for k in shared]
-        sv = [float(sr[k][si]) for k in shared]
-        out["pearson"] = pearson(hv, sv)
-        out["spearman"] = pearson(ranks(hv), ranks(sv))
+        x, y = both[score + "_h"], both[score + "_s"]
+        out["pearson"], out["spearman"] = x.corr(y), x.corr(y, method="spearman")
     return out
 
 
@@ -586,39 +561,23 @@ def norm_compare(key: str, stat: str) -> str:
     sn = sorted(sd.glob("*.norm"))
     if not hn or not sn:
         return f"{key}: norm outputs missing"
-    hh, hr = table(hn[0])
-    sh_, sr = table(sn[0])
-    shared = hr.keys() & sr.keys()
-    ncol = f"norm_{stat}"
-    hi, si = hh.index(ncol), sh_.index(ncol) if ncol in sh_ else len(sh_) - 2
-    crit_h, crit_s = hh.index("crit"), len(sh_) - 1
-    crit_diff = sum(hr[k][crit_h] != sr[k][crit_s] for k in shared)
-    marked = sum(sr[k][crit_s] != "0" for k in shared)
-    md = max((abs(float(hr[k][hi]) - float(sr[k][si])) for k in shared), default=0.0)
-    s = (f"{key}: .norm loci selscan {len(sr):,} houki {len(hr):,} shared {len(shared):,}; "
-         f"crit differs {crit_diff} ({marked:,} marked); max |norm diff| {md:.1e}")
+    h, s = table(hn[0]), table(sn[0])
+    m = h.merge(s, on=["chr", "pos"], suffixes=("_h", "_s"), validate="one_to_one")
+    md = (m[f"norm_{stat}_h"] - m[f"norm_{stat}_s"]).abs().max()
+    line = (f"{key}: .norm loci selscan {len(s):,} houki {len(h):,} shared {len(m):,}; "
+            f"crit differs {(m.crit_h != m.crit_s).sum()} ({(m.crit_s != 0).sum():,} marked); max |norm diff| {md:.1e}")
     hw = sorted(hd.glob("*.windows"))
     sw = sorted(sd.glob("*.windows"))
     if hw and sw:
-        def win(f):
-            rows = [ln.rstrip("\n").split("\t") for ln in open(f)]
-            return rows[0], {(r[0], r[1]): r for r in rows[1:]}
-        wha, wa = win(sw[0])
-        _, wb = win(hw[0])
-        both = wa.keys() & wb.keys()
+        h, s = table(hw[0]), table(sw[0])
+        m = h.merge(s, on=["chr", "start"], suffixes=("_h", "_s"), validate="one_to_one")
         diff = {}
-        for j, c in enumerate(wha[3:], 3):
-            n = 0
-            for k in both:
-                x, y = wa[k][j], wb[k][j]
-                if x == "NA" or y == "NA":
-                    n += x != y
-                elif abs(float(x) - float(y)) > 6e-6 * abs(float(x)) + 6e-7:
-                    n += 1
-            diff[c] = n
-        s += (f"\n  windows: selscan {len(wa)} houki {len(wb)} (houki only {len(wb.keys() - wa.keys())}); "
-              f"differing per column {diff}")
-    return s
+        for c in s.columns[3:]:
+            x, y = m[c + "_s"], m[c + "_h"]
+            diff[c] = int(((x.isna() != y.isna()) | ((x - y).abs() > 6e-6 * x.abs() + 6e-7)).sum())
+        line += (f"\n  windows: selscan {len(s)} houki {len(h)} (houki only {len(h) - len(m)}); "
+                 f"differing per column {diff}")
+    return line
 
 
 def homozygous_ok(vcf: Path) -> dict:
@@ -662,21 +621,14 @@ def report(args) -> None:
     if "ihs" in only:
         print("## iHS, chicken genome (houki one run; selscan per chromosome)")
         hfile = H / "ihs.genome.ihs.out"
-        tmp = S / "ihs.genome.ihs.out"
-        with open(tmp, "w") as o:
-            o.write("chr\tid\tpos\tfreq\tihh1\tihh0\tihs\n")
-            for c in chicken_chroms():
-                with open(S / f"ihs.{c}.ihs.out") as f:
-                    f.readline()
-                    o.writelines(f)
-        r = compare(hfile, tmp, ["ihh1", "ihh0", "ihs"], score="ihs")
+        r = compare(hfile, [S / f"ihs.{c}.ihs.out" for c in chicken_chroms()], ["ihh1", "ihh0", "ihs"], score="ihs")
         print(f"shared {r['shared']:,}; houki {r['houki']:,} selscan {r['selscan']:,}; "
               f"houki-only {len(r['houki_only'])} (beyond 1 Mb of an end: {ends(GENOME, r['houki_only'])}); "
               f"selscan-only {r['selscan_only']}; freq differs {r['freq_diff']}")
         print(f"Pearson {r['pearson']:.6f} Spearman {r['spearman']:.6f}; iHS within 1% "
               f"{100 * r['ihs']['within_1pct'] / r['shared']:.3f}%; iHH1/iHH0 within 1% "
               f"{r['ihh1']['within_1pct']:,} / {r['ihh0']['within_1pct']:,}")
-        r10 = compare(H / "ihs.genome.ihs.out", S / "ihs.chr10.ihs.out", ["ihh1", "ihh0"])
+        r10 = compare(hfile, S / "ihs.chr10.ihs.out", ["ihh1", "ihh0"])
         print(f"chr10: selscan {r10['selscan']:,} loci, shared {r10['shared']:,}; iHH1/iHH0 within 1% "
               f"{r10['ihh1']['within_1pct']:,} / {r10['ihh0']['within_1pct']:,}")
         print(f"selscan genome time (sum at 44 threads): "
@@ -717,10 +669,8 @@ def report(args) -> None:
                       f"Pearson {r['pearson']:.5f}; {cols[0]} median rel {r[cols[0]]['median_rel']:.2g}; "
                       f"time selscan {wall(db, f'{stat}{v}.selscan')}, houki {wall(db, f'{stat}{v}.houki')}")
             print(norm_compare(stat, stat))
-        p1 = table(H / "xpehh_fair.xpehh.out")
-        ix = p1[0].index("p1")
-        print(f"p1 = 1 loci in xpehh_fair: {sum(float(t[ix]) == 1.0 for t in p1[1].values()):,} "
-              f"of {len(p1[1]):,}\n")
+        p1 = table(H / "xpehh_fair.xpehh.out").p1
+        print(f"p1 = 1 loci in xpehh_fair: {(p1 == 1).sum():,} of {len(p1):,}\n")
 
     if "ihh12" in only:
         print("## iHH12, defaults, 8 threads")
@@ -738,25 +688,17 @@ def report(args) -> None:
     if "unphased" in only:
         print("## Unphased, defaults, 8 threads")
         for c, stat in UNPHASED:
-            r = compare(H / f"unph.{c}.{stat}.out", S / f"unph.{c}.{stat}.out", ["ihh1", "ihh0", stat],
-                        score=stat)
+            pair = H / f"unph.{c}.{stat}.out", S / f"unph.{c}.{stat}.out", ["ihh1", "ihh0", stat]
+            r = compare(*pair, score=stat)
             line = (f"{c} {stat}: all loci {r['selscan']:,} / {r['houki']:,}, Pearson {r['pearson']:.3f}, "
                     f"within printing {r['all_within_printing']:,}; time {wall(db, f'unph.{c}.{stat}.selscan')}"
                     f" / {wall(db, f'unph.{c}.{stat}.houki')}")
             if stat == "ihs":
-                ok = homozygous_ok(NSL_SETS[c])
-                hh, hr = table(H / f"unph.{c}.{stat}.out")
-                sh_, sr = table(S / f"unph.{c}.{stat}.out")
-                hk = {k for k in hr if ok.get(k)}
-                sk = {k for k in sr if ok.get(k)}
-                both = sorted(hk & sk)
-                cols = [(hh.index(x), sh_.index(x)) for x in ("ihh1", "ihh0", stat)]
-                win = sum(all(within_printing(float(hr[k][a]), float(sr[k][b])) for a, b in cols)
-                          for k in both)
-                small = sum(not ok.get(k, True) for k in hr)
-                line += (f"\n  both classes >= 2: selscan {len(sk):,} houki {len(hk):,}, within printing "
-                         f"{win:,}; houki loci with a class < 2: {small:,} of {len(hr):,} "
-                         f"({100 * small / len(hr):.0f}%)")
+                big = compare(*pair, keep=homozygous_ok(NSL_SETS[c]))
+                small = r["houki"] - big["houki"]
+                line += (f"\n  both classes >= 2: selscan {big['selscan']:,} houki {big['houki']:,}, within printing "
+                         f"{big['all_within_printing']:,}; houki loci with a class < 2: {small:,} of {r['houki']:,} "
+                         f"({100 * small / r['houki']:.0f}%)")
             print(line)
         print(norm_compare("unph.chr10.ihs", "ihs"))
         print()

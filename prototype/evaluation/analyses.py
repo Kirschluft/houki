@@ -23,9 +23,11 @@ from __future__ import annotations
 import pathlib
 
 import numpy as np
+import pandas as pd
 
 from . import metrics as M
 from . import scenarios as S
+from . import tables as T
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -132,32 +134,33 @@ REAL_PANELS = {
 }
 
 
-def _read_keyed(path: pathlib.Path, value_cols: list[str]) -> tuple[np.ndarray, np.ndarray]:
-    """A houki table as (sorted int64 keys, float columns in key order). The
-    key is chromosome x 1e10 + position (the `pos` or `start` column);
-    chromosomes are numbered by name, so keys agree across files."""
-    names = open(path).readline().rstrip("\n").split("\t")
-    pcol = "pos" if "pos" in names else "start"
-    chrom = np.loadtxt(path, dtype=str, delimiter="\t", skiprows=1, usecols=0, ndmin=1)
-    num = np.loadtxt(path, delimiter="\t", skiprows=1, ndmin=2,
-                     usecols=[names.index(pcol)] + [names.index(c) for c in value_cols])
-    cid = np.array([_chrom_id(c) for c in np.unique(chrom)], dtype=np.int64)
-    _, inv = np.unique(chrom, return_inverse=True)
-    key = cid[inv] * 10_000_000_000 + num[:, 0].astype(np.int64)
-    order = np.argsort(key, kind="stable")
-    return key[order], num[order, 1:]
-
-
-def _chrom_id(name: str) -> int:
-    """A stable number per chromosome name (digits as themselves, others hashed
-    above 1,000)."""
-    return int(name) if name.isdigit() else 1_000 + sum(ord(ch) * 31 ** i for i, ch in enumerate(name)) % 100_000
+def _read_run(norm: pathlib.Path, stat: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The loci (chr, pos, norm) of a .norm file and its 100 kb windows (chr,
+    start, frac, perc). XP windows rank each tail; here the top one (longer
+    haplotypes in --pop)."""
+    frac, perc = ("frac_top", "perc_top") if stat.startswith("xp") else ("frac_extreme", "perc")
+    win = T.read(norm.with_name(norm.name + ".100kb.windows"), columns=("chr", "start", frac, perc))
+    return (T.read(norm, columns=("chr", "pos", f"norm_{stat}")).rename(columns={f"norm_{stat}": "norm"}),
+            win.rename(columns={frac: "frac", perc: "perc"}))
 
 
 def _spearman(a: np.ndarray, b: np.ndarray) -> float:
     from scipy.stats import spearmanr
 
     return float(spearmanr(a, b).statistic)
+
+
+def _against(base: tuple, run: tuple) -> str:
+    """A run (EHH evaluations, loci, windows) against the base run: the
+    evaluations, the loci, the rank correlations over the loci and the ranked
+    windows of both, the base's top 1% windows in the run's top 1% and 5%."""
+    (e0, loci0, win0), (e, loci, win) = base, run
+    both = loci0.merge(loci, on=["chr", "pos"], validate="one_to_one")
+    w = win0.merge(win, on=["chr", "start"], validate="one_to_one")
+    ranked, top, n = w[(w.perc_x > 0) & (w.perc_y > 0)], w[w.perc_x == 1], (win0.perc == 1).sum()
+    return (f"{e / e0:.2f} | {len(loci):,} | {_spearman(both.norm_x, both.norm_y):.3f} | "
+            f"{_spearman(ranked.frac_x, ranked.frac_y):.3f} | "
+            f"{(top.perc_y == 1).sum()}/{n} | {top.perc_y.isin((1, 5)).sum()}/{n}")
 
 
 def _real_levels(out: pathlib.Path, stat: str, option: str, levels: list, base, label: str) -> None:
@@ -183,27 +186,14 @@ def _real_levels(out: pathlib.Path, stat: str, option: str, levels: list, base, 
             evals = next(int(f.split("=")[1]) for line in err.splitlines()
                          if line.startswith("COUNTERS ") for f in line.split()
                          if f.startswith("core_site_evals="))
-            loci = _read_keyed(stem, [f"norm_{stat}"])
-            win = _read_keyed(stem.with_name(stem.name + ".100kb.windows"), ["frac_extreme", "perc"])
-            runs[c] = (evals, loci, win)
-        e0, (lk0, lv0), (wk0, wv0) = runs[base]
-        top1_0 = wk0[wv0[:, 1] == 1]
-        print(f"\n{panel}: {len(lk0):,} loci, {int((wv0[:, 1] > 0).sum()):,} ranked windows, "
-              f"{len(top1_0)} in the top 1% at {label} {base:g}")
+            runs[c] = (evals, *_read_run(stem, stat))
+        _, loci, win = runs[base]
+        print(f"\n{panel}: {len(loci):,} loci, {(win.perc > 0).sum():,} ranked windows, "
+              f"{(win.perc == 1).sum()} in the top 1% at {label} {base:g}")
         print(f"{label} | EHH work | loci | Spearman norm_{stat} | Spearman frac_extreme | "
               f"top 1% kept | {base:g}'s top 1% in top 5%")
         for c in levels:
-            e, (lk, lv), (wk, wv) = runs[c]
-            _, i0, i1 = np.intersect1d(lk0, lk, assume_unique=True, return_indices=True)
-            rho_l = _spearman(lv0[i0, 0], lv[i1, 0])
-            _, j0, j1 = np.intersect1d(wk0, wk, assume_unique=True, return_indices=True)
-            ok = (wv0[j0, 1] > 0) & (wv[j1, 1] > 0)
-            rho_w = _spearman(wv0[j0[ok], 0], wv[j1[ok], 0])
-            top1 = wk[wv[:, 1] == 1]
-            top5 = wk[(wv[:, 1] == 1) | (wv[:, 1] == 5)]
-            print(f"{c:g} | {e / e0:.2f} | {len(lk):,} | {rho_l:.3f} | {rho_w:.3f} | "
-                  f"{len(np.intersect1d(top1, top1_0))}/{len(top1_0)} | "
-                  f"{len(np.intersect1d(top1_0, top5))}/{len(top1_0)}")
+            print(f"{c:g} | {_against(runs[base], runs[c])}")
 
 
 def cutoffs_real(root: pathlib.Path) -> None:
@@ -258,27 +248,15 @@ def _real_settings(out: pathlib.Path, stat: str, settings: dict, panels: dict) -
             evals = next(int(f.split("=")[1]) for line in err.splitlines()
                          if line.startswith("COUNTERS ") for f in line.split()
                          if f.startswith("core_site_evals="))
-            # XP windows rank each tail; the top one (longer haplotypes in --pop).
-            wcols = ["frac_top", "perc_top"] if stat.startswith("xp") else ["frac_extreme", "perc"]
-            runs[label] = (evals, _read_keyed(norm, [f"norm_{stat}"]), _read_keyed(win_path, wcols))
-        e0, (lk0, lv0), (wk0, wv0) = runs[base]
-        top1_0 = wk0[wv0[:, 1] == 1]
+            runs[label] = (evals, *_read_run(norm, stat))
+        _, loci, win = runs[base]
         flags = " ".join(settings[base]) or "phased"
-        print(f"\n{panel} {stat} ({flags}): {len(lk0):,} loci, {int((wv0[:, 1] > 0).sum()):,} ranked windows, "
-              f"{len(top1_0)} in the top 1% at {base}")
+        print(f"\n{panel} {stat} ({flags}): {len(loci):,} loci, {(win.perc > 0).sum():,} ranked windows, "
+              f"{(win.perc == 1).sum()} in the top 1% at {base}")
         print(f"setting | EHH work | loci | Spearman norm_{stat} | Spearman window fraction | "
               f"top 1% kept | {base}'s top 1% in top 5%")
         for label in settings:
-            e, (lk, lv), (wk, wv) = runs[label]
-            _, i0, i1 = np.intersect1d(lk0, lk, assume_unique=True, return_indices=True)
-            _, j0, j1 = np.intersect1d(wk0, wk, assume_unique=True, return_indices=True)
-            ok = (wv0[j0, 1] > 0) & (wv[j1, 1] > 0)
-            top1 = wk[wv[:, 1] == 1]
-            top5 = wk[(wv[:, 1] == 1) | (wv[:, 1] == 5)]
-            print(f"{label} | {e / e0:.2f} | {len(lk):,} | {_spearman(lv0[i0, 0], lv[i1, 0]):.3f} | "
-                  f"{_spearman(wv0[j0[ok], 0], wv[j1[ok], 0]):.3f} | "
-                  f"{len(np.intersect1d(top1, top1_0))}/{len(top1_0)} | "
-                  f"{len(np.intersect1d(top1_0, top5))}/{len(top1_0)}")
+            print(f"{label} | {_against(runs[base], runs[label])}")
 
 
 def _one_pop_panels() -> dict:
@@ -389,20 +367,17 @@ def x8_real(root: pathlib.Path) -> None:
                         if not win.exists():
                             subprocess.run([binary, "norm", f"--{stat}", "--files", str(link), "--winsize", str(w),
                                             "--crit-val", f"{c:g}"], capture_output=True, text=True, check=True)
-                        chrom = np.loadtxt(win, dtype=str, delimiter="\t", skiprows=1, usecols=0, ndmin=1)
-                        names = open(win).readline().rstrip("\n").split("\t")
-                        a = np.loadtxt(win, delimiter="\t", skiprows=1, ndmin=2,
-                                       usecols=[names.index(k) for k in ("start", "end", "perc")])
-                        tops[(w, c)] = (chrom[a[:, 2] == 1], a[a[:, 2] == 1, :2], a[:, 1].max())
-                ch0, iv0, _ = tops[(100_000, 2.0)]
+                        t = T.read(win, columns=("chr", "start", "end", "perc"))
+                        tops[(w, c)] = t[t.perc == 1]
+                top0 = tops[(100_000, 2.0)]
                 label = f"{panel} {stat}" + (" unphased" if sub == "x4u" else "")
-                print(f"\n{label}: {len(iv0)} top-1% windows at 100 kb, crit 2")
+                print(f"\n{label}: {len(top0)} top-1% windows at 100 kb, crit 2")
                 print("winsize | crit | top-1% windows | Mb covered | default's top 1% overlapped")
-                for (w, c), (ch, iv, _) in tops.items():
-                    kept = sum(any((ch == ch0[i]) & (iv[:, 0] <= iv0[i, 1]) & (iv[:, 1] >= iv0[i, 0]))
-                               for i in range(len(iv0)))
-                    cover = float((iv[:, 1] - iv[:, 0] + 1).sum()) / 1e6
-                    print(f"{w // 1000} kb | {c:g} | {len(iv)} | {cover:.1f} | {kept}/{len(iv0)}")
+                for (w, c), t in tops.items():
+                    kept = sum(((t.chr == b.chr) & (t.start <= b.end) & (t.end >= b.start)).any()
+                               for b in top0.itertuples())
+                    cover = (t.end - t.start + 1).sum() / 1e6
+                    print(f"{w // 1000} kb | {c:g} | {len(t)} | {cover:.1f} | {kept}/{len(top0)}")
 
 
 ANALYSES = {"trough": trough, "bottleneck": bottleneck, "unphased": unphased, "ihh12": ihh12,

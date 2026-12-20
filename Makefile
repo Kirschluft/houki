@@ -66,13 +66,15 @@ test-oracle:
 test-bench:
 	$(PY) -I bench/quick_test.py
 
-$(EVAL_STAMP): $(wildcard prototype/*.py prototype/evaluation/*.py prototype/evaluation/*.slim) \
+$(EVAL_STAMP): $(wildcard prototype/*.py prototype/evaluation/*.py prototype/evaluation/*.slim \
+                         prototype/evaluation/chicken/*.py prototype/evaluation/chicken/*.slim) \
               scripts/simnull.py
 	$(MAKE) test-eval
 	@mkdir -p $(dir $@) && touch $@
 
 ## test-eval      the evaluation scripts of docs/research.md: scenarios, runner, metrics, work (prototype/evaluation/)
 test-eval:
+	$(PY) -I prototype/evaluation/test_tables.py
 	$(PY) -I prototype/evaluation/test_scenarios.py
 	$(PY) -I prototype/evaluation/test_run.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_metrics.py $(CURDIR)/target/release/houki

@@ -111,13 +111,14 @@
       devShells = forAll (system: pkgs:
         let
           # Panel generation. scikit-allel, needed only for the cross-check,
-          # is not in nixpkgs; `make venv` pip-installs it. pyslim, scipy and
-          # matplotlib serve the simulation study (docs/research.md).
+          # is not in nixpkgs; `make venv` pip-installs it. pandas, pyslim,
+          # scipy and matplotlib serve the simulation study (docs/research.md).
           python = pkgs.python3.withPackages (ps: with ps; [
             demes
             matplotlib
             msprime
             numpy
+            pandas
             pip
             pyslim
             scipy

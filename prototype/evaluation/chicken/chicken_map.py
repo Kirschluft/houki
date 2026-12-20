@@ -54,6 +54,12 @@ import pathlib
 import sys
 from dataclasses import dataclass, field
 
+import numpy as np
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
+
+from prototype.evaluation import tables as T  # noqa: E402
+
 
 @dataclass
 class Chain:
@@ -240,13 +246,21 @@ CLASSES = {11: [str(c) for c in range(1, 6)], 52: [str(c) for c in range(21, 29)
 
 
 def read_lifted(path: pathlib.Path) -> dict[str, tuple[list[int], list[float]]]:
-    out: dict[str, tuple[list[int], list[float]]] = {}
-    for ln in path.read_text().splitlines():
-        c, _, cm, bp = ln.split("\t")
-        b, m = out.setdefault(c, ([], []))
-        b.append(int(bp))
-        m.append(float(cm))
-    return out
+    """A map (CHR ID CM BP) -> {chromosome: (positions, cM)}."""
+    t = T.read(path, ("chr", "id", "cm", "bp"))
+    return {c: (g.bp.tolist(), g.cm.tolist()) for c, g in t.groupby("chr", sort=False)}
+
+
+def read_span(path: pathlib.Path) -> dict[str, int]:
+    """span.tsv (chrom, first, last) -> {chromosome: last}, in file order."""
+    t = T.read(path, ("chrom", "first", "last"))
+    return dict(zip(t["chrom"], t["last"]))
+
+
+def read_stretch(path: pathlib.Path) -> tuple[list[int], list[int], list[float]]:
+    """A stretch ("end rate" lines) -> ends, interval lengths, rates."""
+    t = T.read(path, ("end", "rate"), sep=" ")
+    return t.end.tolist(), np.diff(t.end, prepend=-1).tolist(), t.rate.tolist()
 
 
 def cm_at(bp: list[int], cm: list[float]):
@@ -279,7 +293,6 @@ def stretch_rates(bp: list[int], cm: list[float], start: int, length: int) -> li
 
 
 def stretches(root: pathlib.Path) -> dict:
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
     from prototype.evaluation.chicken import e27 as E
 
     lifted = read_lifted(root / "elferink2010" / "galgal6.map")
@@ -324,10 +337,8 @@ def houki_genome(root: pathlib.Path, span: pathlib.Path, out: pathlib.Path) -> d
     lifted = read_lifted(root / "elferink2010" / "galgal6.map")
     how = {}
     with open(out, "w") as fh:
-        for ln in span.read_text().splitlines():
-            c, _, last = ln.split("\t")
-            end = int(last) + BIN
-            xs = list(range(1, end + 1, BIN))
+        for c, last in read_span(span).items():
+            xs = list(range(1, last + BIN + 1, BIN))
             if c in lifted and len(lifted[c][0]) > 10:
                 at = cm_at(*lifted[c])
                 ys = [at(x) for x in xs]
@@ -348,15 +359,9 @@ def houki_stretch(name: str, out: pathlib.Path, chrom: str = "1", stretches: pat
         from prototype.evaluation.chicken import e27 as E
         stretches = E.MAP_DIR
 
-    cm, prev = 0.0, 0
-    rows = [f"{chrom}\t.\t0.00000\t1\n"]
-    for ln in (stretches / f"{name}.txt").read_text().splitlines():
-        e, r = ln.split()
-        e = int(e)
-        cm += (e + 1 - prev) * float(r) * 100
-        prev = e + 1
-        rows.append(f"{chrom}\t.\t{cm:.5f}\t{e + 1}\n")
-    out.write_text("".join(rows))
+    ends, lengths, rates = read_stretch(stretches / f"{name}.txt")
+    cm = np.cumsum([0.0] + [l * r * 100 for l, r in zip(lengths, rates)])
+    out.write_text("".join(f"{chrom}\t.\t{c:.5f}\t{e + 1}\n" for c, e in zip(cm, [0] + ends)))
 
 
 # --- a pyrho map's shape at the linkage map's level (step 5, option a) -------
@@ -366,17 +371,11 @@ HW_BIN = 100_000  # the masks' windows (hetwin.tsv)
 
 def read_rmap(path: pathlib.Path) -> tuple[list[int], list[float]]:
     """pyrho's rmap (start end rate-per-bp) -> boundaries and cumulative cM."""
-    pos, cum = [], [0.0]
-    for ln in path.read_text().splitlines():
-        a, b, r = ln.split()
-        a, b = int(a), int(b)
-        if not pos:
-            pos.append(a)
-        elif a != pos[-1]:
-            raise ValueError(f"{path}: interval at {a} does not start where the last ended ({pos[-1]})")
-        pos.append(b)
-        cum.append(cum[-1] + (b - a) * float(r) * 100)
-    return pos, cum
+    t = T.read(path, ("start", "end", "rate"))
+    off = t.start != t.end.shift(fill_value=t.start[0])
+    if off.any():
+        raise ValueError(f"{path}: interval at {t.start[off].iloc[0]} does not start where the last ended")
+    return [t.start[0].item(), *t.end], [0.0, *((t.end - t.start) * t.rate * 100).cumsum()]
 
 
 def interp(pos: list[int], cum: list[float], x: float) -> float:
@@ -392,25 +391,11 @@ def interp(pos: list[int], cum: list[float], x: float) -> float:
 def read_masks(hetwin: pathlib.Path, gaps: pathlib.Path) -> tuple[dict[str, set[int]], dict[str, list]]:
     """The masks of step 5 B (genome.py): 100 kb windows in the top 1% by
     Hobs/Hexp or by SNP count, and the population's gaps."""
-    rows = [ln.split("\t") for ln in hetwin.read_text().splitlines() if ln]
-
-    def q99(v: list[float]) -> float:
-        v = sorted(v)
-        k = (len(v) - 1) * 0.99  # numpy's default (linear) percentile
-        i = int(k)
-        return v[i] + (v[min(i + 1, len(v) - 1)] - v[i]) * (k - i)
-
-    n_hi, r_hi = q99([float(r[2]) for r in rows]), q99([float(r[5]) for r in rows])
-    bad: dict[str, set[int]] = {}
-    for r in rows:
-        if float(r[5]) > r_hi or float(r[2]) > n_hi:
-            bad.setdefault(r[0], set()).add(int(r[1]) // HW_BIN)
-    gp: dict[str, list] = {}
-    for ln in gaps.read_text().splitlines():
-        if ln:
-            c, a, b = ln.split("\t")[:3]
-            gp.setdefault(c, []).append((int(a), int(b)))
-    return bad, gp
+    w = T.read(hetwin, ("chr", "start", "snps", "hobs", "hexp", "ratio"))
+    w = w[(w.snps > w.snps.quantile(0.99)) | (w.ratio > w.ratio.quantile(0.99))]
+    g = T.read(gaps, ("chr", "start", "end", "length"))
+    return ({c: set(x.start // HW_BIN) for c, x in w.groupby("chr")},
+            {c: list(zip(x.start, x.end)) for c, x in g.groupby("chr")})
 
 
 GAP = 100_000  # a gap: adjacent rows further apart than this
@@ -466,7 +451,6 @@ def compare(root: pathlib.Path, rmaps: pathlib.Path, hetwin: pathlib.Path, gaps:
     by the masks (read_masks: no gap, no masked 100 kb window), their
     Spearman correlation; and the share of the pyrho map's cM in 100 kb
     windows of more than 20 cM."""
-    import numpy as np
     from scipy.stats import spearmanr
 
     lifted = read_lifted(root / "elferink2010" / "galgal6.map")
@@ -477,9 +461,7 @@ def compare(root: pathlib.Path, rmaps: pathlib.Path, hetwin: pathlib.Path, gaps:
         f = rmaps / f"{c}.rmap"
         if not f.exists() or len(lifted[c][0]) < 10:
             continue
-        st, en, r = np.loadtxt(f, ndmin=2).T
-        cum = np.concatenate([[0], np.cumsum((en - st) * r * 100)])
-        pos = np.concatenate([[st[0]], en])
+        pos, cum = read_rmap(f)
         eb, ec = np.array(sorted(zip(*lifted[c])), float).T
         e = np.arange(max(eb[0], pos[0]), min(eb[-1], pos[-1]), 1e6)
         p_, e_ = np.diff(np.interp(e, pos, cum)), np.diff(np.interp(e, eb, ec))
@@ -594,7 +576,7 @@ def pyrho_map(root: pathlib.Path, rmaps: pathlib.Path, hetwin: pathlib.Path, gap
     markers), else the class's uniform rate over pyrho's extent."""
     lifted = read_lifted(root / "elferink2010" / "galgal6.map")
     bad, gp = read_masks(hetwin, gaps)
-    last = {c: int(b) for c, _, b in (ln.split("\t") for ln in span.read_text().splitlines())}
+    last = read_span(span)
     index = json.loads((root / "elferink2010" / "stretches" / "index.json").read_text())
     chroms = set(last) | {r["chrom"] for rows in index.values() for r in rows}
     maps, summary = {}, {}
@@ -664,16 +646,11 @@ def elferink_floor(root: pathlib.Path, span: pathlib.Path, out: pathlib.Path, fl
     lifted = read_lifted(root / "elferink2010" / "galgal6.map")
     mean = {c: (cm[-1] - cm[0]) / 100 / (bp[-1] - bp[0]) for c, (bp, cm) in lifted.items() if len(bp) > 10}
     houki_genome(root, span, out / "genome.raw.map")
-    rows: dict[str, list[tuple[int, float]]] = {}
-    for ln in (out / "genome.raw.map").read_text().splitlines():
-        c, _, cm, bp = ln.split("	")
-        rows.setdefault(c, []).append((int(bp), float(cm)))
     raised = {"genome": 0, "genome_bins": 0, "stretches": 0, "stretch_bins": 0}
     with open(out / "genome.map", "w") as fh:
-        for c, pts in rows.items():
-            ys = [y for _, y in pts]
+        for c, (xs, ys) in read_lifted(out / "genome.raw.map").items():
             if c in mean:
-                ls = [b - a for (a, _), (b, _) in zip(pts, pts[1:])]
+                ls = [b - a for a, b in zip(xs, xs[1:])]
                 rs = [(y1 - y0) / 100 / l for y0, y1, l in zip(ys, ys[1:], ls)]
                 rs, n = floor_rates(ls, rs, floor * mean[c])
                 raised["genome"] += n
@@ -681,7 +658,7 @@ def elferink_floor(root: pathlib.Path, span: pathlib.Path, out: pathlib.Path, fl
                 ys = [0.0]
                 for l, r in zip(ls, rs):
                     ys.append(ys[-1] + l * r * 100)
-            for (x, _), y in zip(pts, ys):
+            for x, y in zip(xs, ys):
                 fh.write(f"{c}\t.\t{y:.5f}\t{x}\n")
     src = root / "elferink2010" / "stretches"
     d = out / "stretches"
@@ -689,10 +666,8 @@ def elferink_floor(root: pathlib.Path, span: pathlib.Path, out: pathlib.Path, fl
     index = json.loads((src / "index.json").read_text())
     for rws in index.values():
         for r in rws:
-            ends, rs = zip(*((int(e), float(x)) for e, x in
-                             (ln.split() for ln in (src / f"{r['name']}.txt").read_text().splitlines())))
-            ls = [e + 1 - (ends[i - 1] + 1 if i else 0) for i, e in enumerate(ends)]
-            rs, n = floor_rates(ls, list(rs), floor * mean[r["chrom"]])
+            ends, ls, rs = read_stretch(src / f"{r['name']}.txt")
+            rs, n = floor_rates(ls, rs, floor * mean[r["chrom"]])
             raised["stretches"] += n
             raised["stretch_bins"] += len(rs)
             r["bins_zero"] = sum(x == 0 for x in rs)
