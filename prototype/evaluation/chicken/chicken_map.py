@@ -21,8 +21,8 @@ is counted.
     python3 -I prototype/evaluation/chicken/chicken_map.py pyrho data/maps RMAPS HETWIN GAPS SPAN OUT BIN FLOOR
     python3 -I prototype/evaluation/chicken/chicken_map.py floor data/maps SPAN OUT FLOOR
 
-stretches cuts the lifted map into the stretches profile D's null runs on
-(E27 Part 2, step 5): for r/mu 11 (GGA1-5) and 52 (GGA21-28), stretches
+stretches cuts the lifted map into the stretches the flock's null runs on
+(docs/research.md 3.37): for r/mu 11 (GGA1-5) and 52 (GGA21-28), stretches
 of the null cell's length, started every quarter length within the marker
 span (a micro shorter than the cell: one stretch centred on it). Rates are
 taken in BIN bp bins from the cM interpolated linearly at the bin edges:
@@ -34,14 +34,14 @@ span the chromosome's mean rate applies. Each stretch is written as SLiM's
 elferink2010/stretches/rm<r/mu>_<i>.txt, with index.json.
 
 pyrho builds a map from a pyrho map's shape at the linkage map's level
-(step 5, option a; pyrho_map below): masked 100 kb windows filled with the
+(pyrho_map below): masked 100 kb windows filled with the
 chromosome's median, BIN bp bins, each chromosome scaled to the lifted
 map's cM over its marker span, every bin's rate at least FLOOR x the
 chromosome's mean. It writes OUT/genome.map (houki's, for SPAN's
 chromosomes), OUT/stretches (the same stretches as above, cut from the new
 map; e27 reads them with E27_MAP_DIR) and OUT/summary.json. floor writes
-the lifted map's genome map (houki) and its stretches with the same floor
-(option b), each stretch and chromosome keeping its cM.
+the lifted map's genome map (houki) and its stretches with the same floor,
+each stretch and chromosome keeping its cM.
 """
 
 from __future__ import annotations
@@ -364,7 +364,7 @@ def houki_stretch(name: str, out: pathlib.Path, chrom: str = "1", stretches: pat
     out.write_text("".join(f"{chrom}\t.\t{c:.5f}\t{e + 1}\n" for c, e in zip(cm, [0] + ends)))
 
 
-# --- a pyrho map's shape at the linkage map's level (step 5, option a) -------
+# --- a pyrho map's shape at the linkage map's level --------------------------
 
 HW_BIN = 100_000  # the masks' windows (hetwin.tsv)
 
@@ -389,8 +389,8 @@ def interp(pos: list[int], cum: list[float], x: float) -> float:
 
 
 def read_masks(hetwin: pathlib.Path, gaps: pathlib.Path) -> tuple[dict[str, set[int]], dict[str, list]]:
-    """The masks of step 5 B (genome.py): 100 kb windows in the top 1% by
-    Hobs/Hexp or by SNP count, and the population's gaps."""
+    """The masks of a pyrho map (the files `masks` writes): 100 kb windows
+    in the top 1% by Hobs/Hexp or by SNP count, and the population's gaps."""
     w = T.read(hetwin, ("chr", "start", "snps", "hobs", "hexp", "ratio"))
     w = w[(w.snps > w.snps.quantile(0.99)) | (w.ratio > w.ratio.quantile(0.99))]
     g = T.read(gaps, ("chr", "start", "end", "length"))
@@ -639,7 +639,7 @@ def floor_rates(lengths: list[int], rates: list[float], fl: float) -> tuple[list
 
 
 def elferink_floor(root: pathlib.Path, span: pathlib.Path, out: pathlib.Path, floor: float) -> dict:
-    """Option b: the lifted map's genome map (houki_genome) and its
+    """The lifted map's genome map (houki_genome) and its
     stretches with every BIN bin's rate at least floor x the chromosome's
     mean over the marker span; a stretch keeps its cM, a chromosome its cM
     up to the last point. out/genome.map, out/stretches (same names)."""

@@ -4,7 +4,7 @@
 //! instructions per cycle from cache, so a sibling finds no idle slots:
 //! genome 1.29 s on 44 threads, 1.31 s on 88). Half the logical CPUs, the earlier default, equals the
 //! physical cores only where every core has two threads; on a machine without
-//! hyperthreading it left half the cores idle (decision 2026-10-31).
+//! hyperthreading it left half the cores idle.
 //!
 //! On Linux the physical cores are the distinct hyperthread sets
 //! (`topology/core_cpus_list`) among the CPUs this process may use

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The Bonn Ixworth panel's fine-scale recombination map from LD with pyrho
-(Spence and Song 2019), under profile D's history (E27 Part 2, step 5 B;
-plans/post_release.md), and the same for two of the paper's comparison
-populations as a check of the method.
+(Spence and Song 2019), under the flock's history (docs/research.md
+3.36, 3.37), and the same for two of the paper's comparison populations as a
+check of the method.
 
     python3 -m prototype.evaluation.chicken.e27_pyrho [--pop POP] sizes
     python3 -m prototype.evaluation.chicken.e27_pyrho [--pop POP] table OUT THREADS
@@ -13,12 +13,12 @@ populations as a check of the method.
 POP is ixworth (the default), broiler_a or rjf (POPS).
 
 pyrho runs as `nix run .#pyrho` (flake.nix). pyrho models one panmictic
-population with piecewise-constant sizes; profile D has a cross of four
-strains. Its sizes here are D's inverse instantaneous coalescence rate
-(IICR) for two Bonn haplotypes, from msprime's model of the same history
-(Bonn, the strains, the breed, then DOM's history from the demes file),
-taken at the middle of each of its epochs (POPS). Mutations at D's rate (mu x
-IX_C). The table is for the panel's 98 haplotypes, --approx with a Moran
+population with piecewise-constant sizes; the flock's history has a cross of
+four strains. Its sizes here are the history's inverse instantaneous
+coalescence rate (IICR) for two Bonn haplotypes, from msprime's model of the
+same history (Bonn, the strains, the breed, then DOM's history from the demes
+file), taken at the middle of each of its epochs (POPS). Mutations at its rate
+(mu x IX_C). The table is for the panel's 98 haplotypes, --approx with a Moran
 population of 98 (pyrho's recommendation).
 
 sizes prints the epochs; table writes OUT/table.hdf; hyperparam simulates
@@ -31,10 +31,10 @@ pyrho's rates, one point per pyrho interval.
 
 The comparison populations (data/<pop>.filtered.vcf.gz, filtered like the
 panel, phased the same way with Beagle 5.5): broiler_a (20 birds) under
-profile C (a breed of BREED_N for BREED_T generations from DOM, then a
-line of 200 for 50 generations, as IX_LINE_NULL), rjf (25 red junglefowl)
-under GGS's lineage of the demes graph with its gene flow. Each one's
-mutation scale is its pi over the model's expected pi at mu: pi from the
+a commercial line's history (a breed of BREED_N for BREED_T generations
+from DOM, then a line of 200 for 50 generations, as IX_LINE_NULL), rjf (25 red
+junglefowl) under GGS's lineage of the demes graph with its gene flow. Each
+one's mutation scale is its pi over the model's expected pi at mu: pi from the
 sum of 2pq n/(n-1) over biallelic SNPs of GGA1-5 relative to the panel's
 (ixworth 2.14142e6, broiler_a 2.23193e6, rjf 2.66160e6; 2026-12-14),
 times IX_PI.
@@ -78,8 +78,8 @@ def P() -> Pop:
 
 
 def demography():
-    """msprime's model of the population POP: profile D (as test_e27's check
-    of the forward run) with DOM's history behind the breed, profile C's
+    """msprime's model of the population POP: the flock's (as test_e27's check
+    of the forward run) with DOM's history behind the breed, the commercial
     line, or the demes graph."""
     import msprime
 
@@ -130,7 +130,7 @@ def sizes() -> list[float]:
 
 
 def mu() -> float:
-    """D's rate (mu x IX_C), or mu times the population's pi over the
+    """The flock's rate (mu x IX_C), or mu times the population's pi over the
     model's expected pi at mu (2 mu E[T2])."""
     if POP == "ixworth":
         return E.MU_CHICKEN * E.IX_C

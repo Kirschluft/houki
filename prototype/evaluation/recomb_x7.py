@@ -1,8 +1,8 @@
-"""X7: `--map` for unphased iHS and XP-EHH (research.md 3.26, E25),
+"""`--map` for unphased iHS and XP-EHH (research.md 3.26),
 from the arrays of `evaluate.py run --exp x7` (scenarios.x7_grid).
 
-Scored as E13/E14 (recomb.py): every set is normalised and thresholded on
-the neutral set of its genome, the uniform map (u) for the cold stretch and
+Scored as 3.14 and 3.15 (recomb.py): every set is normalised and thresholded
+on the neutral set of its genome, the uniform map (u) for the cold stretch and
 the hotspot, any deCODE segment (d) for the deCODE tenths, each with the
 same map setting given to houki (none, the true map, the map read every
 1 Mb). For a neutral set the share of regions above the genome's 1%
@@ -12,7 +12,7 @@ for a sweep set it is the power there.
 Three families, each with its own nulls (a simulator's nulls only judge its
 own sweeps):
 
-    one    unphased iHS on E13's msprime regions (seven sweeps per map)
+    one    unphased iHS on 3.14's msprime regions (seven sweeps per map)
     split  XP-EHH, phased and unphased, on msprime's two populations
            (neutral only: false positives by map)
     xp     XP-EHH, phased and unphased, SLiM xp: X3_WEAK's two sweeps on
@@ -123,7 +123,7 @@ def report(root: pathlib.Path) -> pathlib.Path:
         return [r for r in rows if all(r[k] == v for k, v in kw.items())]
 
     gmaps = [GMAP_LABEL[g or "none"] for g in S.X7_GMAPS]
-    parts = ["# X7: --map for unphased iHS and XP-EHH", "",
+    parts = ["# --map for unphased iHS and XP-EHH", "",
              f"{S.FLANK // 1000} kb flanks, human rates, default cutoff. Region score {SCORE}; "
              "threshold the 1% quantile of the genome's null (u for cold and hot, d for the "
              "deCODE tenths), with the same map setting. Cells: 100 / 1,000 haplotypes "

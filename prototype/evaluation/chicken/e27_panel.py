@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The Bonn Ixworth panel's own scan read against profile D's simulated
-null (E27 Part 2, step 4; plans/post_release.md).
+"""The Bonn Ixworth panel's own scan read against the flock's simulated
+null (docs/research.md 3.36).
 
     python3 -m prototype.evaluation.chicken.e27_panel scan HOUKI VCF OUT THREADS
     python3 -m prototype.evaluation.chicken.e27_panel eval GRID OUT [ERRNULL RATE]
@@ -10,12 +10,12 @@ null (E27 Part 2, step 4; plans/post_release.md).
 scan runs houki over the phased panel (one-population statistics: the
 panel has no DOM or GGS birds, so no XP statistic) into OUT/<stat>.out,
 and the rows' span per chromosome into OUT/span.tsv. eval reads the
-profile D grid (GRID, the root of grid "ixworth") and writes OUT/eval.json
+flock's grid (GRID, the root of grid "ixworth") and writes OUT/eval.json
 and a summary on stdout. With ERRNULL and RATE, the null is instead
-profile D's neutral history through the data's pipeline (errnull below),
+the flock's neutral history through the data's pipeline (errnull below),
 and the output eval_e<RATE x 1e5>.json.
 
-errnull simulates replicates FIRST..LAST of profile D's null at r/mu
+errnull simulates replicates FIRST..LAST of the flock's null at r/mu
 R_MU (the grid's cell, its seeds), writes the 49 birds' genotypes once
 (ERRNULL/rm<R_MU>/truth), then per RATE: every genotype missing with
 probability MISSING, else replaced by one of the two other genotypes with
@@ -58,6 +58,7 @@ from .. import tables as T
 STATS = ("ihs", "nsl", "ihh12", "h12", "uihs", "unsl")
 SIGNED = ("ihs", "nsl", "uihs", "unsl")
 KEY_M = 0.25  # half-width in reaches, the grid's headline
+# "D" (and "D+errors" below): the flock's own null.
 NULLS = (("D", None), ("village", "village"), ("line", "line"), ("const", "const"))
 CLASSES = {11: [str(c) for c in range(1, 6)], 52: [str(c) for c in range(21, 34)],
            "18 vs 11": [str(c) for c in range(6, 21)], "18 vs 52": [str(c) for c in range(6, 21)]}
@@ -259,13 +260,13 @@ def summary(res: dict) -> str:
                              + "/".join(f"{x:.2f}" for x in r["null_q"]) + " | "
                              + "/".join(f"{x:.2f}" for x in r["real_q"]) + " |")
         d = rows["nulls"].get("D", rows["nulls"].get("D+errors", {}))
-        lines.append("\nRegions beyond D's threshold (merged across statistics):\n")
+        lines.append("\nRegions beyond the threshold of the flock's null (merged across statistics):\n")
         for ch, a, b, sts in regions({st: r["where"] for st, r in d.items()}):
             lines.append(f"- {ch}:{a / 1e6:.2f}-{b / 1e6:.2f} Mb: {', '.join(sts)}")
     return "\n".join(lines) + "\n"
 
 
-# --- profile D's null through the data's pipeline ----------------------------
+# --- the flock's null through the data's pipeline ----------------------------
 
 
 def stretch(r_mu: int, rep: int) -> str:
@@ -380,7 +381,7 @@ def raw_table(root: pathlib.Path, out: pathlib.Path) -> str:
                 o = nd[st]["offsets"]
                 ds = [{k: v[o[i]:o[i + 1]] for k, v in nd[st].items() if k != "offsets"} for i in range(len(o) - 1)]
                 cells.append(raw_summary(st, ds))
-            lines.append(f"| D, r/mu {r_mu}, {int(d.name[1:]) / 1e3:.2f}% ({n}) | " + " | ".join(cells) + " |")
+            lines.append(f"| flock's null, r/mu {r_mu}, {int(d.name[1:]) / 1e3:.2f}% ({n}) | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
 

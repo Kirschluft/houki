@@ -223,9 +223,10 @@ def experiment_grids():
 
 
 def x7_maps():
-    # X7: per map setting, E13's 60 one-population scenarios, msprime's two
-    # populations neutral on 7 maps, SLiM xp nulls on u and d and 2 sweeps on
-    # 6 maps, per size; every set's genome null (u or d) in the grid.
+    # x7: per map setting, rmap_grid's 60 one-population scenarios,
+    # msprime's two populations neutral on 7 maps, SLiM xp nulls on u and d and
+    # 2 sweeps on 6 maps, per size; every set's genome null (u or d) in the
+    # grid.
     g = S.x7_grid()
     assert len(g) == len(S.X7_GMAPS) * (len(S.rmap_grid()) + 2 * (7 + 2 + 12)), len(g)
     names = {sc.name for sc in g}

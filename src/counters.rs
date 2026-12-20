@@ -27,7 +27,7 @@
 //!
 //! Without the feature every function here is an empty `#[inline(always)]`,
 //! `ENABLED` is false, and nothing is printed. That the default build pays
-//! nothing is measured, not assumed: see the step's commit.
+//! nothing is measured, not assumed.
 
 /// The counted quantities. Zero-initialised, so `Counts::default()` is also
 /// "nothing measured".

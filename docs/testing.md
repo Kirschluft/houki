@@ -8,7 +8,7 @@ measured again.
 
 ```sh
 nix develop      # Rust, Python with msprime and numpy, profilers
-make venv        # .venv from requirements.txt; needed for scikit-allel
+make venv        # .venv: the devshell's packages plus scikit-allel
 make selscan     # selscan v3.1.0 into vendor/
 ```
 

@@ -38,7 +38,7 @@ DESIGN = {
     "dense": (DATA / "dense.vcf", 1_000_000),
     "mid": (DATA / "mid.vcf", 1_000_000),
     "chr10": (DATA / "real_chr/chr10.vcf", 1_000_000),
-    # The scheduling design panel (make simgenome; decision 2026-10-31).
+    # The scheduling design panel (make simgenome).
     "simgenome": (DATA / "simgenome.vcf.gz", 1_000_000),
 }
 HELD_OUT = {

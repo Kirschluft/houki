@@ -1,6 +1,6 @@
 """Validate the core identity behind houki, against brute force.
 
-The claim (DESIGN.md section 1): for the PBWT prefix array a_k and divergence
+The claim: for the PBWT prefix array a_k and divergence
 array d_k at site k, haplotypes a_k[i] and a_k[i-1] match on the whole interval
 [c..k] iff d_k[i] <= c. So the haplotype families for EVERY core c <= k are the
 maximal runs of d_k <= c, all readable from the single column (a_k, d_k).

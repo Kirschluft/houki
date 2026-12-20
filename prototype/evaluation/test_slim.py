@@ -54,7 +54,7 @@ def cutoff_dom_grid():
         assert SL.cache_dir(S.STATS_ROOT, sc) == SL.cache_dir(S.STATS_ROOT, p)
         assert sc.seeds(3) == p.seeds(3)
     assert SL.base_name(S.by_name("dom-human-n100-hard-s0.01-t2000-c0.05")) == "dom-hard-s0.01-t2000"
-    # X3's flanked XP runs are their own forward runs; settings share them.
+    # x3's flanked XP runs are their own forward runs; settings share them.
     assert SL.base_name(S.by_name("xp-human-n100-hard-s0.05-t300-c0.1-x3")) == "xp-hard-s0.05-t300-flank1000000"
     assert SL.base_name(S.by_name("xp-chicken-n1000-hard-s0.05-t300-owagh-x3")) == "xp-hard-s0.05-t300-flank1000000"
     assert SL.base_name(S.by_name("dom-chicken-n1000-neutral-c0.3")) == "dom-neutral"

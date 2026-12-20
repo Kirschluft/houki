@@ -48,8 +48,7 @@ WORK = ROOT / "out" / "quick"
 
 # The chromosomes concatenated into the real multi-chromosome case. Small, and
 # between them they carry duplicate positions and a chromosome boundary, which
-# is where the input handling went wrong before 5706fd4 and where no simulated
-# panel can reach.
+# are easy to handle wrongly and which no simulated panel has.
 REAL_MIX = ["chr10", "chr16", "chr22", "chr32", "chrZ"]
 
 # name: (panel, max_extend, threads)

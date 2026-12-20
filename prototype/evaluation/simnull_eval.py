@@ -184,7 +184,7 @@ def cases() -> dict[str, dict]:
             "args": ["--ihs", "--nsl", "--ihh12", "--h12", "--chrom", chrom]}
         out[f"chicken_null_{cls}"] = chicken_null(cls, real=f"chicken_{cls}")
 
-    # True phase, the data's errors, and a phaser (step 5).
+    # True phase, the data's errors, and a phaser.
     for way, extra in WAYS.items():
         out[f"phase_chicken_{way}"] = chicken_null("r21", reps=20, seed=400, extra=extra)
         out[f"phase_human_{way}"] = human_null("YRI", stats="ihs,nsl,ihh12,h12",
@@ -247,7 +247,7 @@ def cases() -> dict[str, dict]:
     out["v3_human_yri_flat"] = {"kind": "null", "real": "yri",
                                 "args": flat + ["--rec", "1.559e-8"]}
 
-    # Runtime (step 7): the default run and a genome's worth of sequence.
+    # Runtime: the default run and a genome's worth of sequence.
     out["time_default_t1"] = chicken_null("r21", stats="ihs", seed=700, extra=["--no-thin"])
     out["time_default_t40"] = chicken_null("r21", stats="ihs", seed=700, extra=["--no-thin"])
     out["time_genome_t40"] = chicken_null("r21", stats="ihs", reps=100, seed=800,

@@ -12,7 +12,7 @@
 //! "this did not change", never "this is right" -- that is what concordance.rs
 //! is for.
 //!
-//! Regenerate with `bench/golden.sh --commit`; the parameters below and the
+//! Regenerate with `bench/golden.sh commit`; the parameters below and the
 //! ones in that script are the same, and nothing else may produce a golden.
 
 use std::path::Path;
@@ -152,10 +152,10 @@ fn output_matches_the_goldens() {
     }
 }
 
-/// The two-chromosome fixture exists to pin the input handling fixed in
-/// commit 5706fd4: duplicate positions are dropped, and each chromosome is
-/// scanned on its own. A regenerated fixture that lost either property would
-/// still match its golden while testing nothing, so check the fixture itself.
+/// The two-chromosome fixture exists to pin the input handling: duplicate
+/// positions are dropped, and each chromosome is scanned on its own. A
+/// regenerated fixture that lost either property would still match its golden
+/// while testing nothing, so check the fixture itself.
 #[test]
 fn twochrom_fixture_has_duplicates_on_two_chromosomes() {
     let text = std::fs::read_to_string(fixtures().join("twochrom.vcf")).unwrap();

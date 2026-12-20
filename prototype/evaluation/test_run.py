@@ -125,7 +125,7 @@ def thinning(binary):
 def experiment_options(binary):
     # A recommendations setting reaches houki: on the same replicate, --alt
     # changes the scores of every statistic it applies to (not the loci of
-    # iHS at this size), the H12 window is the key's, and X1 runs unphased
+    # iHS at this size), the H12 window is the key's, and x1 runs unphased
     # iHS at its cutoff.
     base = R.run_replicate(binary, S.by_name("const-human-n100-neutral-x4"), 0)
     alt = R.run_replicate(binary, S.by_name("const-human-n100-neutral-oalt-x4"), 0)

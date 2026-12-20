@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Tables of the profile D grid of e27.py (grid "ixworth", E27 Part 2):
-outcomes per case, power per case and statistic against profile D's own
-null, what the misspecified nulls cost (the FPR of D's null under each
+"""Tables of the flock's grid of e27.py (grid "ixworth", docs/research.md
+3.36): outcomes per case, power per case and statistic against the flock's
+own null, what the misspecified nulls cost (the FPR of that null under each
 one's normalisation and threshold, and the power under them), power by
 final frequency, simulation cost.
 
@@ -78,15 +78,15 @@ def main(path):
         q = lambda k: " ".join(pair([x[k][i] for x in rr]) for i in range(3))  # noqa: E731
         print(f"| {dict(CASES)[case]} | {s:g} | {q('freq_q')} | {pair([x['fixed'] for x in rr])} | "
               f"{q('freq0_q') if 'freq0_q' in rr[0] else '-'} | {pair([x['restarts_mean'] for x in rr])} |")
-    table("Power at 1% FPR, profile D's own null, one-population statistics", own, ONE)
-    table("Power at 1% FPR, profile D's own null, XP against DOM", own, XP)
-    table("Power at 1% FPR, profile D's own null, XP against GGS", own, XP_GGS)
+    table("Power at 1% FPR, the flock's own null, one-population statistics", own, ONE)
+    table("Power at 1% FPR, the flock's own null, XP against DOM", own, XP)
+    table("Power at 1% FPR, the flock's own null, XP against GGS", own, XP_GGS)
     for null, name in MISNULLS:
         mis = index(rows, null)
         if not mis:
             continue
         stats = [st for st in ONE + XP + XP_GGS if any(k[2] == st for k in mis)]
-        print(f"\nFPR of profile D's null under the {name} (per statistic, r/mu 11/52; one row "
+        print(f"\nFPR of the flock's null under the {name} (per statistic, r/mu 11/52; one row "
               "per null: the same for every case)\n")
         k0 = cell_keys(mis)[0]
         print("| " + " | ".join(stats) + " |\n|" + "---|" * len(stats))

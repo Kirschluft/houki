@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build tests/fixtures/twochrom.vcf from tiny.vcf.
 
-The fixture pins the input handling fixed in commit 5706fd4, which a
-single-chromosome panel cannot reach:
+The fixture pins the input handling that a single-chromosome panel
+cannot reach:
 
   * two chromosomes, whose positions both span the full simulated range, so
     the concatenated POS column is not sorted across the boundary;
@@ -19,7 +19,7 @@ byte. Run from the repository root:
 
     python3 -I tests/fixtures/make_twochrom.py
 
-and regenerate the golden afterwards (bench/golden.sh --commit), because the
+and regenerate the golden afterwards (bench/golden.sh commit), because the
 fixture's rows decide it.
 """
 

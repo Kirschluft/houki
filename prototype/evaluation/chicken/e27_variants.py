@@ -1,20 +1,21 @@
-"""Variants of profile D's history and their raw scores (docs/research.md
+"""Variants of the flock's history and their raw scores (docs/research.md
 3.37, Table 85): which change to the flock's genealogy widens iHS?
 
     python3 -m prototype.evaluation.chicken.e27_variants run ROOT HOUKI JOBS [VARIANT ...]
     python3 -m prototype.evaluation.chicken.e27_variants summary ROOT
 
-run simulates replicates 2000-2019 of profile D's null at r/mu 11 for each
-variant (the same seeds as D's null where the cell is unchanged), and scans
-the true haplotypes (no errors, no Beagle) for iHS, nSL, iHH12 and H12 into
-ROOT/<variant>/r<rep>/. summary prints the raw scores as e27_panel's
-summary does: the mean and SD (within ten folded frequency bins, averaged)
-of iHS and nSL, iHH12's mean, H12's median and 90% quantile.
+run simulates replicates 2000-2019 of the flock's null at r/mu 11 for each
+variant ("D" is that null itself; the same seeds where the cell
+is unchanged), and scans the true haplotypes (no errors, no Beagle) for
+iHS, nSL, iHH12 and H12 into ROOT/<variant>/r<rep>/. summary prints the raw
+scores as e27_panel's summary does: the mean and SD (within ten folded
+frequency bins, averaged) of iHS and nSL, iHH12's mean, H12's median and 90%
+quantile.
 
 A variant changes e27's constants, e27_ixworth.slim's optional constants
 (PROPS, GC, QTL_N and its companions) or, for ADM, the breed's founding:
 K source breeds of N each, split from DOM T generations before the
-founding (the recapitation only; SLiM's run is D's).
+founding (the recapitation only; SLiM's run is the flock's).
 """
 
 import dataclasses
@@ -105,7 +106,8 @@ def one(root: pathlib.Path, houki: str, variant: str, rep: int) -> None:
     d = root / variant / f"r{rep}"
     if (d / "DONE").exists():
         return
-    # IX_T_SPLIT sets the cell's reach and so its length: keep D's length.
+    # IX_T_SPLIT sets the cell's reach and so its length:
+    # keep the flock's length.
     d_len = E.ixworth(11, "breed", 0.2).null().length
     setup(variant)
     d.mkdir(parents=True, exist_ok=True)

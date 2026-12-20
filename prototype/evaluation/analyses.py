@@ -14,7 +14,7 @@ arrays (bench/results/stats/raw/) come from `evaluate.py run`.
                 windows on real data? Chicken genome and 1kGP YRI chr22,
                 each cutoff >= 0.05 against 0.05 (houki's in-run norm and
                 100 kb windows; output in <root>/../cutoffs_real/)
-    nsl-real    E18's follow-up: the same for nSL's --max-extend-nsl, each
+    nsl-real    the same for nSL's --max-extend-nsl (research.md 3.18), each
                 limit against 100 sites (output in <root>/../nsl_limit_real/)
 """
 
@@ -208,7 +208,7 @@ def nsl_real(root: pathlib.Path) -> None:
 
 # The recommendations experiments on real genomes (research.md 3.19,
 # criterion 4: top-1% windows kept against the default): an agreement check
-# between settings, no statement about the populations. X3's pair: YRI
+# between settings, no statement about the populations. The x3 pair: YRI
 # against CEU on chr22 (data/bench/1kGP/README).
 KGP = REPO / "data/bench/1kGP"
 XP_PANELS = {"yri-ceu-chr22": (KGP / "YRI_CEU.chr22.snps.vcf.gz",
@@ -264,21 +264,22 @@ def _one_pop_panels() -> dict:
 
 
 def x1_real(root: pathlib.Path) -> None:
-    """X1: unphased iHS by cutoff."""
+    """Unphased iHS by cutoff (research.md 3.20)."""
     _real_settings(root.parent / "rec_real" / "x1", "ihs",
                    {"default": ["--unphased"], **{f"c{c:g}": ["--unphased", "--cutoff", f"{c:g}"]
                                                   for c in S.REC_CUTOFFS}}, _one_pop_panels())
 
 
 def x2_real(root: pathlib.Path) -> None:
-    """X2: unphased nSL by --max-extend-nsl."""
+    """Unphased nSL by --max-extend-nsl (research.md 3.21)."""
     _real_settings(root.parent / "rec_real" / "x2", "nsl",
                    {"default": ["--unphased"], **{f"me{k}": ["--unphased", "--max-extend-nsl", str(k)]
                                                   for k in (50, 200, 400)}}, _one_pop_panels())
 
 
 def x3_real(root: pathlib.Path) -> None:
-    """X3: the XP statistics on YRI against CEU, chr22, phased and unphased."""
+    """The XP statistics on YRI against CEU, chr22, phased and unphased
+    (research.md 3.22)."""
     for stat in ("xpehh", "xpnsl"):
         for unph in ([], ["--unphased"]):
             settings = {"default": unph, **{f"c{c:g}": unph + ["--cutoff", f"{c:g}"] for c in S.REC_CUTOFFS},
@@ -291,7 +292,8 @@ def x3_real(root: pathlib.Path) -> None:
 
 
 def x4_real(root: pathlib.Path) -> None:
-    """X4: --alt and --keep-low-freq for the one-population statistics."""
+    """--alt and --keep-low-freq for the one-population statistics
+    (research.md 3.23)."""
     for stat in ("ihs", "nsl", "ihh12"):
         for unph in ([[]] if stat == "ihh12" else [[], ["--unphased"]]):
             _real_settings(root.parent / "rec_real" / ("x4u" if unph else "x4"), stat,
@@ -301,13 +303,13 @@ def x4_real(root: pathlib.Path) -> None:
 
 # The chicken genome without the panel file's minor-count floor: the
 # unfiltered VCF (PASS biallelic SNPs, no MAF filter) phased and imputed with
-# Beagle 5.5 (bench/results/panel/phase.sh). For X4 only: --keep-low-freq is
+# Beagle 5.5 (command in research.md 5). For 3.23 only: --keep-low-freq is
 # the one setting the floor touches.
 UNFILTERED_CHICKEN = REPO / "data/ixworth.phased.vcf.gz"
 
 
 def x4_real_unfiltered(root: pathlib.Path) -> None:
-    """X4 on the unfiltered chicken genome."""
+    """x4_real on the unfiltered chicken genome."""
     panels = {"chicken-unfiltered": (UNFILTERED_CHICKEN, [])}
     for stat in ("ihs", "nsl", "ihh12"):
         for unph in ([[]] if stat == "ihh12" else [[], ["--unphased"]]):
@@ -317,10 +319,10 @@ def x4_real_unfiltered(root: pathlib.Path) -> None:
 
 
 def x7_real(root: pathlib.Path) -> None:
-    """X7: XP-EHH, phased and unphased, on YRI against CEU, chr22, without a
-    map and with the deCODE map (the E13 map, chr22, as CHR ID CM BP). Both
-    score only the map's span (21.7-45.6 Mb): outside it the map would be
-    extrapolated."""
+    """XP-EHH, phased and unphased, on YRI against CEU, chr22, without a map
+    and with the deCODE map (research.md 3.26; the map of 3.14, chr22,
+    as CHR ID CM BP). Both score only the map's span (21.7-45.6 Mb): outside it
+    the map would be extrapolated."""
     out = root.parent / "rec_real" / "x7"
     out.mkdir(parents=True, exist_ok=True)
     gmap = out / "decode_chr22.map"
@@ -338,11 +340,11 @@ def x7_real(root: pathlib.Path) -> None:
 
 
 def x8_real(root: pathlib.Path) -> None:
-    """X8: window size and --crit-val on the real genomes. `houki norm` on
-    X4's default outputs (rec_real/x4, x4u) at each window setting; against
-    the default (100 kb, crit 2): how many of the default's top-1% windows
-    overlap a top-1% window of the setting, and the share of the genome the
-    top-1% windows cover."""
+    """Window size and --crit-val on the real genomes (research.md 3.27).
+    `houki norm` on x4_real's default outputs (rec_real/x4, x4u) at each
+    window setting; against the default (100 kb, crit 2): how many of the
+    default's top-1% windows overlap a top-1% window of the setting, and the
+    share of the genome the top-1% windows cover."""
     import subprocess
 
     from . import windows_x8 as X8

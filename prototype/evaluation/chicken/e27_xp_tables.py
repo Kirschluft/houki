@@ -49,7 +49,7 @@ def index(rows):
 
 
 def fmt(x):
-    # Powers are k / 200: round half up on the exact decimal, as the plan notes did.
+    # Powers are k / 200: round half up on the exact decimal.
     from decimal import Decimal, ROUND_HALF_UP
     s = str(Decimal(repr(round(x, 6))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
     return "1" if s == "1.00" else ("0" if s == "0.00" else s.lstrip("0"))

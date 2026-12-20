@@ -1,17 +1,17 @@
-"""E30: Rsb against XP-EHH, XP-EHH --wagh and XP-nSL, research.md 3.30.
+"""Rsb against XP-EHH, XP-EHH --wagh and XP-nSL, research.md 3.30.
 
-E21's three SLiM two-population models with 1 Mb flanks (`xp` with its two
-weak sweeps, `xpmig`, `xpold`; both rate sets, 100 and 1,000 haplotypes per
-population; 1,000 neutral and 500 sweep replicates) are scanned for Rsb,
-XP-EHH, XP-EHH --wagh and XP-nSL at houki's defaults (Rsb: 1 Mb reach, gap
-rules on). E21's arrays were not kept, so its forward runs are simulated
-again from their seeds (`prototype/evaluate.py slim --exp x3`) and all four
-statistics scanned; `score` checks that XP-EHH, --wagh and XP-nSL give
-E21's thresholds and power (bench/results/rec/x3/metrics_x3.csv).
+The three SLiM two-population models of research.md 3.22 with 1 Mb flanks
+(`xp` with its two weak sweeps, `xpmig`, `xpold`; both rate sets, 100 and 1,000
+haplotypes per population; 1,000 neutral and 500 sweep replicates) are scanned
+for Rsb, XP-EHH, XP-EHH --wagh and XP-nSL at houki's defaults (Rsb: 1 Mb reach,
+gap rules on). The arrays of 3.22 are not kept, so its forward runs are
+simulated again from their seeds (`prototype/evaluate.py slim --exp x3`) and
+all four statistics scanned; `score` checks that XP-EHH, --wagh and XP-nSL give
+the thresholds and power of 3.22 (bench/results/rec/x3/metrics_x3.csv).
 
 Each statistic is normalised against its model's neutral replicates in one
-bin, as E21, once by mean and SD (houki's default) and once by median and
-MAD (--norm-center median --norm-scale mad), and scored by E21's region
+bin, as in 3.22, once by mean and SD (houki's default) and once by median
+and MAD (--norm-center median --norm-scale mad), and scored by its region
 score: the share of loci with z >= 2 within 250 kb of the centre (the top
 tail: the sweep is in --pop). Per panel, statistic and normalisation:
 
@@ -57,7 +57,7 @@ MODELS = ("xp", "xpmig", "xpold")
 
 
 def scenarios() -> list[S.Scenario]:
-    """E21's scenarios at the default setting."""
+    """The scenarios of research.md 3.22 at the default setting."""
     return [sc for sc in S.x3_grid() if not sc.opts and sc.cutoff is None]
 
 
@@ -110,7 +110,7 @@ def run(binary: str, root: pathlib.Path, jobs: int, chunk: int = 100) -> None:
 
 
 class Norm:
-    """One bin over the neutral loci: mean and SD (metrics.Bins, as E21),
+    """One bin over the neutral loci: mean and SD (metrics.Bins, as in 3.22),
     or median and MAD."""
 
     def __init__(self, score: np.ndarray, robust: bool):
@@ -181,8 +181,8 @@ def score_panel(args) -> tuple[list[dict], list[dict]]:
 
 
 def check_e21(rows: list[dict]) -> str:
-    """XP-EHH, --wagh and XP-nSL at mean/SD against E21: threshold and power
-    of every scenario."""
+    """XP-EHH, --wagh and XP-nSL at mean/SD against research.md 3.22: threshold
+    and power of every scenario."""
     ref = {}
     with E21.open() as fh:
         for r in csv.DictReader(fh):
@@ -194,14 +194,14 @@ def check_e21(rows: list[dict]) -> str:
             continue
         key = (x["scenario"], x["st"])
         if key not in ref:
-            bad.append(f"{key}: not in E21")
+            bad.append(f"{key}: not in metrics_x3.csv")
             continue
         thr, power = ref[key]
         n += 1
         if abs(thr - x["threshold"]) > 1e-9 * max(1.0, abs(thr)) or (
                 not np.isnan(x["power"]) and x["power"] != power):
-            bad.append(f"{key}: E21 {thr:.6g}/{power} here {x['threshold']:.6g}/{x['power']}")
-    return (f"E21 check: {n} rows, {len(bad)} differ" + "".join(f"\n  {b}" for b in bad[:10]))
+            bad.append(f"{key}: metrics_x3.csv {thr:.6g}/{power} here {x['threshold']:.6g}/{x['power']}")
+    return (f"check against research.md 3.22: {n} rows, {len(bad)} differ" + "".join(f"\n  {b}" for b in bad[:10]))
 
 
 def score(root: pathlib.Path, jobs: int) -> None:

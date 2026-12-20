@@ -1,15 +1,15 @@
-"""E29: equal-count frequency bins (`--bin-mode count`), research.md 3.29.
+"""Equal-count frequency bins (`--bin-mode count`), research.md 3.29.
 
-E1's msprime panels (two demographies, two rate sets, 100 and 1,000
+The msprime panels of 3.1 (two demographies, two rate sets, 100 and 1,000
 haplotypes; 2,000 neutral replicates and 500 per sweep) are simulated again
 from their seeds, and houki writes iHS and nSL without normalisation. Each
-panel is then normalised against its neutral replicates, as E1 does, once
+panel is then normalised against its neutral replicates, as in 3.1, once
 with bins of equal width (houki's default, 100 bins) and once with 100
 bins holding about as many neutral loci each (houki's FreqHistogram::edges,
 ported below). Per panel, statistic and mode:
 
     lost     share of loci in bins of fewer than 20 neutral loci
-    power    E1's region score (share of |z| >= 2 within 250 kb of the
+    power    3.1's region score (share of |z| >= 2 within 250 kb of the
              centre) at 1% FPR, mean over the sweeps
     fpr      the realised FPR on the neutral replicates
 

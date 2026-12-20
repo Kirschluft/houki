@@ -1,17 +1,18 @@
-"""E31: unphased Rsb against phased Rsb, research.md 3.31.
+"""Unphased Rsb against phased Rsb, research.md 3.31.
 
-E30's scenarios (E21's SLiM two-population models `xp`, `xpmig`, `xpold`
-with 1 Mb flanks, both rate sets, 100 and 1,000 haplotypes per population;
-1,000 neutral and 500 sweep replicates) are scanned for unphased Rsb
-(`--rsb --unphased`: individuals by genotype, nEHHS over the pairs within the
-core's genotypes). The forward runs are the cached ones; phased Rsb is E30's
-scan (bench/results/rsb/raw), and `score` checks that it gives E30's
-thresholds and power (bench/results/rsb/metrics_rsb.csv).
+The scenarios of rsb.py (research.md 3.30: the SLiM two-population models
+`xp`, `xpmig`, `xpold` of 3.22 with 1 Mb flanks, both rate sets, 100 and
+1,000 haplotypes per population; 1,000 neutral and 500 sweep replicates) are
+scanned for unphased Rsb (`--rsb --unphased`: individuals by genotype, nEHHS
+over the pairs within the core's genotypes). The forward runs are the cached
+ones; phased Rsb is rsb.py's scan (bench/results/rsb/raw), and `score` checks
+that it gives rsb.py's thresholds and power
+(bench/results/rsb/metrics_rsb.csv).
 
-Normalised and scored as E30 (one bin over the model's neutral loci, mean
-and SD; E21's region score frac2@250kb, the top tail). Per panel:
+Normalised and scored as rsb.py does (one bin over the model's neutral loci,
+mean and SD; the region score frac2@250kb, the top tail). Per panel:
 
-    power    at 1% FPR per sweep, phased and unphased Rsb, beside E21's
+    power    at 1% FPR per sweep, phased and unphased Rsb, beside 3.22's
              phased and unphased XP-EHH and XP-nSL (metrics_x3.csv)
     agree    on the neutral replicates, over the loci both write: Pearson
              and Spearman of the two z, and the share of phased Rsb's top 1%
@@ -19,7 +20,7 @@ and SD; E21's region score frac2@250kb, the top tail). Per panel:
     loci     written per replicate, phased and unphased
 
 and, as a yardstick for `agree`, the same for XP-EHH and XP-nSL: unphased
-scans of the neutral replicates (`run-xp`, under <root>/xp) against E30's
+scans of the neutral replicates (`run-xp`, under <root>/xp) against rsb.py's
 phased ones.
 
 A reference point on a subset (`rehh`): rehh 3.2.3's scan_hh phased and
@@ -57,9 +58,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 E30_ROOT = ROOT / "bench/results/rsb"
 E21 = E30.E21
 SCORE, FPR = E30.SCORE, E30.FPR
-# (label, statistic, root): Rsb from E30's scans, unphased Rsb from E31's.
+# (label, statistic, root): phased Rsb from rsb.py's scans, unphased Rsb from
+# this script's.
 CASES = (("Rsb", "rsb", "e30"), ("Rsb unphased", "ursb", "e31"))
-# E21's XP columns for context: (label, statistic in metrics_x3.csv).
+# The XP columns of research.md 3.22 for context: (label, statistic in
+# metrics_x3.csv).
 XP = (("XP-EHH", "xpehh"), ("XP-EHH unphased", "uxpehh"),
       ("XP-nSL", "xpnsl"), ("XP-nSL unphased", "uxpnsl"))
 MODELS = E30.MODELS
@@ -168,19 +171,20 @@ def score_panel(args) -> tuple[list[dict], dict]:
 
 
 def check_e30(rows: pd.DataFrame) -> str:
-    """Phased Rsb against E30's metrics_rsb.csv (mean/SD)."""
+    """Phased Rsb against rsb.py's metrics_rsb.csv (mean/SD)."""
     ref = T.read(E30_ROOT / "metrics_rsb.csv", sep=",")
     ref = ref[(ref.stat == "Rsb") & (ref.norm == "mean/SD")]
     m = rows[rows.stat == "Rsb"].merge(ref, on="scenario", how="left", suffixes=("", "_e30"), validate="one_to_one")
     same = (m.threshold - m.threshold_e30).abs() <= 1e-9 * m.threshold_e30.abs().clip(lower=1)
     bad = m[~same | (m.power.notna() & (m.power != m.power_e30))]
-    return f"E30 check: {len(m)} rows, {len(bad)} differ" + "".join(
-        f"\n  {x.scenario}: E30 {x.threshold_e30:.6g}/{x.power_e30} here {x.threshold:.6g}/{x.power}"
+    return f"check against rsb.py: {len(m)} rows, {len(bad)} differ" + "".join(
+        f"\n  {x.scenario}: rsb.py {x.threshold_e30:.6g}/{x.power_e30} here {x.threshold:.6g}/{x.power}"
         for x in bad[:10].itertuples())
 
 
 def e21_xp() -> pd.DataFrame:
-    """E21's XP power at the default setting, frac2@250kb, 1% FPR."""
+    """The XP power of research.md 3.22 at the default setting, frac2@250kb,
+    1% FPR."""
     sweeps = {sc.name: sc for sc in E30.scenarios() if not sc.is_neutral}
     labels = {st: label for label, st in XP}
     t = T.read(E21, sep=",")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test of E27's cells (prototype/evaluation/chicken/e27.py). Runs in
+"""Self-test of the cells of prototype/evaluation/chicken/e27.py. Runs in
 `make check`, a few seconds.
 
     python3 -I prototype/evaluation/chicken/test_e27.py
@@ -513,7 +513,7 @@ def line_constant_null_matches_its_diversity():
 
 
 def ixworth_grid_is_consistent():
-    """Profile D's cells: every one fits, the misspecified nulls share the
+    """The flock's cells: every one fits, the misspecified nulls share the
     sweep's region and site, the SLiM constants place each case."""
     cells = E.ixworth_cells()
     assert len({c.name for c in cells}) == len(cells)
@@ -538,10 +538,10 @@ def ixworth_grid_is_consistent():
 
 
 def ixworth_forward_follows_the_history():
-    """SLiM's profile D against msprime's discrete-time model of the same
-    history (the fit's: Bonn at IX_N2, the strains, the breed): the share
-    of pairs of Bonn haplotypes that coalesce after the breed's founding.
-    Then the cases' alleles, and one whole replicate."""
+    """SLiM's flock against msprime's discrete-time model of the same
+    history (Bonn at IX_N2, the strains, the breed): the share of pairs of Bonn
+    haplotypes that coalesce after the breed's founding. Then the cases'
+    alleles, and one whole replicate."""
     import msprime
     import pyslim
     import tskit
@@ -671,7 +671,7 @@ def main():
              ixworth_map_follows_the_stretch, ixworth_qtl_mode_selects_the_trait]
     for t in tests:
         t()
-    print(f"OK: {len(tests)} E27 tests passed")
+    print(f"OK: {len(tests)} tests of e27.py passed")
 
 
 if __name__ == "__main__":

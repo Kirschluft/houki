@@ -21,7 +21,7 @@ ONE = ("ihs", "nsl", "ihh12", "h12", "uihs", "unsl")
 
 
 def fmt(x):
-    # Powers are k / 200: round half up on the exact decimal, as the plan notes did.
+    # Powers are k / 200: round half up on the exact decimal.
     from decimal import Decimal, ROUND_HALF_UP
     s = str(Decimal(repr(round(x, 6))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
     return "1" if s == "1.00" else ("0" if s == "0.00" else s.lstrip("0"))
@@ -57,7 +57,7 @@ def index(path, null=None):
 def t1():
     ix = index(ROOT / "village/eval.json", "village")
     for n in (200, 100):
-        print(f"\nT1 village msprime, n {n}\n")
+        print(f"\nvillage msprime, n {n}\n")
         print("| 2Ns | kind | " + " | ".join(ONE) + " |")
         for two_ns in (3000, 6000):
             for kind in ("hard", "hard-age3000", "hard-end0.8", "hard-end0.5", "soft0.01", "soft0.05"):
@@ -69,7 +69,7 @@ def t1():
 
 def t2():
     rows = json.load(open(ROOT / "village/eval.json"))
-    print("\nT2 misspecified nulls: actual FPR of the village null at nominal 1% (fpr@0.25), "
+    print("\nMisspecified nulls: actual FPR of the village null at nominal 1% (fpr@0.25), "
           "mean [min-max] over cells (each cell's sweep rows repeat the same null: one per (r, 2Ns, n))\n")
     for h in ("const400k", "village_gf"):
         for st in ONE:
@@ -103,7 +103,7 @@ def present(path, title, stats, n=200):
 
 def by_freq(path, n=200, stats=("ihs", "nsl", "ihh12", "h12")):
     ix = index(path)
-    print(f"\nT4 by final frequency, n {n} (classes with >= 20 in every r)\n")
+    print(f"\nBy final frequency, n {n} (classes with >= 20 in every r)\n")
     for (nn, two_ns, kind, st), d in sorted(ix.items()):
         if nn != n or st != stats[0] or set(d) != set(R):
             continue
@@ -132,7 +132,7 @@ if __name__ == "__main__":
     slim = ROOT / "village_slim/eval.json"
     t1()
     t2()
-    present(slim, "T3 village_slim", ("ihs", "nsl", "ihh12", "h12"))
-    present(slim, "T3 village_slim", ("ihs", "nsl", "ihh12", "h12"), n=100)
+    present(slim, "village_slim", ("ihs", "nsl", "ihh12", "h12"))
+    present(slim, "village_slim", ("ihs", "nsl", "ihh12", "h12"), n=100)
     by_freq(slim)
     unphased_max()

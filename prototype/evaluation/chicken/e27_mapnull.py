@@ -1,4 +1,4 @@
-"""Profile D's null on a recombination map, read on the map (docs/research.md
+"""The flock's null on a recombination map, read on the map (docs/research.md
 3.37).
 
     python3 -m prototype.evaluation.chicken.e27_mapnull rescan SRC DST HOUKI JOBS [FLAG...]

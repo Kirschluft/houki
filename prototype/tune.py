@@ -19,7 +19,8 @@ only one of the two runs writes.
     nsl       nSL's power at several --max-extend-nsl on simulated sweeps
               (constant size, human and chicken rates): does the best
               limit differ with the marker density? `--unphased`: unphased
-              nSL; `--demography bottleneck`: the held-out panels (X2)
+              nSL; `--demography bottleneck`: the held-out panels
+              (research.md 3.21)
 
 Run: `.venv/bin/python -I prototype/tune.py profile|sample --root bench/results/t0`.
 """
@@ -50,7 +51,7 @@ VARIANTS = {
     "ihh12": ("--ihh12", [], None),
     "ihh12_noextend": ("--ihh12", ["--max-extend", "0"], "ihh12"),
     "ihh12_nomaxgap": ("--ihh12", ["--max-gap", "0"], "ihh12"),
-    # X6 (research.md 3.25): the unphased statistics' bounds, and the
+    # research.md 3.25: the unphased statistics' bounds, and the
     # loci --trunc-ok adds, on every unit.
     "uihs": ("--ihs", ["--unphased"], None),
     "uihs_noextend": ("--ihs", ["--unphased", "--max-extend", "0"], "uihs"),
@@ -380,9 +381,9 @@ def nsl(root: pathlib.Path, binary: str, jobs: int, neutral_reps: int, sweep_rep
         unphased: bool = False, demography: str = "const") -> None:
     """Power of nSL (share of loci with |z| >= 2 within NSL_HALF, 1% FPR,
     frequency bins from the null) at each --max-extend-nsl; unphased nSL with
-    `unphased` (X2), on `demography`'s panels (const: E18's design;
-    bottleneck: held out). Into <root>/nsl.tsv, or <root>/[u]nsl-<demography>.tsv
-    for the others."""
+    `unphased` (research.md 3.21), on `demography`'s panels (const:
+    3.18's design; bottleneck: held out). Into <root>/nsl.tsv, or
+    <root>/[u]nsl-<demography>.tsv for the others."""
     from concurrent.futures import ProcessPoolExecutor
 
     from evaluation import metrics as Mx
@@ -439,7 +440,7 @@ def main(argv=None) -> int:
     ap.add_argument("--window", type=int, default=1_000_000)
     ap.add_argument("--neutral-reps", type=int, default=500)
     ap.add_argument("--sweep-reps", type=int, default=200)
-    ap.add_argument("--unphased", action="store_true", help="nsl: unphased nSL (X2)")
+    ap.add_argument("--unphased", action="store_true", help="nsl: unphased nSL (research.md 3.21)")
     ap.add_argument("--demography", default="const", choices=("const", "bottleneck"),
                     help="nsl: the panels (bottleneck: held out)")
     a = ap.parse_args(argv)

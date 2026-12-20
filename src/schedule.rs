@@ -204,7 +204,7 @@ fn plan(panels: &[Panel], threads: usize, reach: Reach, fill: bool) -> Vec<Plan>
 /// Bytes a scan task works on per haplotype: the PBWT's `a`, `d` and the
 /// next column's two, and the prefix counts, 4 bytes each.
 const TASK_BYTES_PER_HAPLOTYPE: usize = 20;
-/// Smallest team once teams are chosen (grid of 2026-11-19, b79f75c: at 22
+/// Smallest team once teams are chosen (grid of 2026-11-19: at 22
 /// threads one team of 22 beat two of 11 on m1-1 and m1-10 by 10-20%; at 8
 /// threads one team of 8 beat four of 2 on m1-1, 1.40 against 1.93 s).
 const MIN_TEAM: usize = 12;
@@ -212,7 +212,7 @@ const MIN_TEAM: usize = 12;
 /// its barriers. At 100k teams of 11 beat the region split where it leaves
 /// threads idle (1 Mb, 4 tasks: iHS 0.108 against 0.286 s at 44 threads)
 /// and lose where it does not (10 Mb: 1.7-3.5x for every statistic); at
-/// 10,000 (cohort) they lose (grids of 2026-11-20, after eb6b5aa).
+/// 10,000 (cohort) they lose (grids of 2026-11-20).
 const MIN_TEAM_HAPLOTYPES: usize = 100_000;
 /// When a statistic's direction tasks may run on teams (src/team.rs): from
 /// `from` haplotypes, where the region split would leave a team's worth of
@@ -734,8 +734,8 @@ mod tests {
 
     #[test]
     fn teams_follow_the_grid() {
-        // Measured on the Xeon (97.5 MB cache), 2026-11-19, b79f75c: the
-        // best threads:team, or one indistinguishable from it.
+        // Measured on the Xeon (97.5 MB cache), 2026-11-19: the best
+        // threads:team, or one indistinguishable from it.
         let cache = 99_840 << 10;
         let rule =
             |m, tasks, threads| super::at_once_rule(m, tasks, threads, cache, Some(Teams::CACHE));

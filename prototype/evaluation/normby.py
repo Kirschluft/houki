@@ -1,4 +1,4 @@
-"""E28: normalising by chromosome or group (`--norm-by`, `--norm-groups`),
+"""Normalising by chromosome or group (`--norm-by`, `--norm-groups`),
 research.md 3.28.
 
 On the chicken genome, iHS and XP-EHH are scanned once without

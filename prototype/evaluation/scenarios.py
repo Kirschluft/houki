@@ -61,9 +61,9 @@ DEMOGRAPHIES = ("const", "bottleneck")
 # <root>/slim/, root = $S0_ROOT or bench/results/stats.
 SLIM_MODELS = ("dom", "xp", "rec", "xpmig", "xpold")
 XP_MODELS = ("xp", "xpmig", "xpold")
-# msprime's two populations (X7): neutral only (msprime has no sweep in a
-# model of several populations), the demography of SLiM's xp: two of N
-# split SPLIT generations ago from one of N.
+# msprime's two populations (research.md 3.26): neutral only (msprime has no
+# sweep in a model of several populations), the demography of SLiM's xp: two of
+# N split SPLIT generations ago from one of N.
 XP_MSPRIME = ("split",)
 SPLIT = 2_001
 STATS_ROOT = pathlib.Path(
@@ -459,15 +459,16 @@ def _variants(scs, cutoffs=(), opts=(), exp=""):
 
 
 def x1_grid() -> list[Scenario]:
-    """X1, unphased iHS by cutoff: the constant-size and bottleneck msprime
-    panels with flanks (E4, E9), and SLiM dom without (E8: FEW_CUTOFFS)."""
+    """research.md 3.20, unphased iHS by cutoff: the constant-size and
+    bottleneck msprime panels with flanks, and SLiM dom without (FEW_CUTOFFS),
+    as in 3.7."""
     flanked = [dataclasses.replace(sc, flank=FLANK) for sc in grid()]
     dom = [sc for sc in slim_grid() if sc.demography == "dom"]
     return (_variants(flanked, REC_CUTOFFS, exp="x1")
             + _variants(dom, [c for c in FEW_CUTOFFS if c != 0.05], exp="x1"))
 
 
-# X3 only: weaker sweeps on the design model, as xp's own five reach power
+# x3 only: weaker sweeps on the design model, as xp's own five reach power
 # 1.0 (three of them) or 0.8-0.95 at every setting (pilot, 2026-11-27). In a
 # 25-replicate pilot these two reached 0.15-0.36 (phased) at the default;
 # s 0.0025 from 1,500 ago (median frequency 0.2) did not exceed the FPR.
@@ -475,9 +476,9 @@ X3_WEAK = ((0.005, 1000), (0.0025, 2000))  # (s, t_intro)
 
 
 def x3_grid() -> list[Scenario]:
-    """X3, the two-population statistics: SLiM xp, xpmig and xpold with 1 Mb
-    flanks, by cutoff, XP-nSL's limit, --wagh and --alt; xp also with the
-    X3_WEAK sweeps."""
+    """research.md 3.22, the two-population statistics: SLiM xp, xpmig and
+    xpold with 1 Mb flanks, by cutoff, XP-nSL's limit, --wagh and --alt; xp
+    also with the X3_WEAK sweeps."""
     weak = [Scenario("xp", r, n, "hard", s=s, t_intro=t) for r in RATES for n in SIZES
             for s, t in X3_WEAK]
     xp = [dataclasses.replace(sc, flank=FLANK) for sc in slim_grid() + weak if sc.is_xp]
@@ -485,20 +486,22 @@ def x3_grid() -> list[Scenario]:
 
 
 def x4_grid() -> list[Scenario]:
-    """X4, --alt and --keep-low-freq: the msprime panels (E1), no flanks."""
+    """research.md 3.23, --alt and --keep-low-freq: the msprime panels, no
+    flanks."""
     return _variants(grid(), (), ["alt", "klf"], exp="x4")
 
 
 def x5_grid() -> list[Scenario]:
-    """X5, H12's window: the msprime panels and SLiM dom, no flanks."""
+    """research.md 3.24, H12's window: the msprime panels and SLiM dom, no
+    flanks."""
     dom = [sc for sc in slim_grid() if sc.demography == "dom"]
     return _variants(grid() + dom, (), [f"w{k}" for k in H12_WINDOWS], exp="x5")
 
 
-# X7, --map for XP-EHH and unphased iHS: E13's maps (rmap_grid), each
-# without a map given to houki and with GMAPS (E14). Unphased iHS on E13's
-# msprime regions; XP-EHH (phased and unphased) neutral on msprime's two
-# populations (false positives at each map, 2,000 regions as E13), and
+# research.md 3.26, --map for XP-EHH and unphased iHS: 3.14's maps (rmap_grid),
+# each without a map given to houki and with GMAPS (3.15). Unphased iHS on
+# 3.14's msprime regions; XP-EHH (phased and unphased) neutral on msprime's two
+# populations (false positives at each map, 2,000 regions as 3.14), and
 # X3_WEAK's sweeps on SLiM xp with the map (power: xp's other sweeps are
 # detected at every setting), judged against SLiM nulls on the uniform map
 # and on any deCODE segment. 1 Mb flanks throughout (the real maps need them).

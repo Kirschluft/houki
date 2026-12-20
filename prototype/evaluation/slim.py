@@ -24,8 +24,8 @@ panels of its model (they share genealogies; each is analysed on its own).
 Nulls are SLiM runs too (SEL 0), with the same demography, so a difference
 between simulators cannot pass for power.
 
-A scenario with a recombination map (X7: scenarios.rate_map) runs SLiM on
-that map (sweeps.slim's MAPFILE) and recapitates on it.
+A scenario with a recombination map (research.md 3.26: scenarios.rate_map)
+runs SLiM on that map (sweeps.slim's MAPFILE) and recapitates on it.
 
 Cached as <root>/slim/<base>/r<rep>.trees with r<rep>.json (final frequency
 of the beneficial allele in the target population, origins left, seeds).
@@ -51,7 +51,7 @@ REC_T = 500  # rec: forward generations, for its sweeps and its null alike
 # exactly (same seeds, equal tables; checked on xp, dom and rec runs when
 # xpmig and xpold were added, 2026-11-06): their caches stay valid. The next
 # two differ from the current script in comments only (2026-11-07, 11-13);
-# the last lacks MAPFILE (X7), which runs without a map do not read (equal
+# the last lacks MAPFILE, which runs without a map do not read (equal
 # tables but for metadata, an xp run, 2026-11-27).
 SAME_RUNS_AS = ("2418ce99f18088149479120af9f6de734395656165b67a645a745117fe5b91f2",
                 "6fcda104925637ad73642e9fd207b28f4f197785a25922a3fd4f8edef3eaec35",

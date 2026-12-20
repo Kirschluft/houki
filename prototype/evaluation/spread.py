@@ -1,4 +1,5 @@
-"""E28, Table 48: how evenly one genome-wide scale fits the chromosomes.
+"""research.md 3.28, Table 48: how evenly one genome-wide scale fits the
+chromosomes.
 
 For normalised houki outputs (.norm files), per chromosome the SD of the
 normalised scores, then over the chromosomes with at least 1,000 loci their

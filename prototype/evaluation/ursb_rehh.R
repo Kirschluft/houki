@@ -1,6 +1,6 @@
-# E31's rehh reference point (prototype/evaluation/ursb.py rehh): rehh
-# 3.2.3's scan_hh on one replicate's VCF, phased and with phased = FALSE
-# (rows 2i - 1 and 2i one individual), the first N_A samples against the
+# The rehh reference point of research.md 3.31 (prototype/evaluation/ursb.py
+# rehh): rehh 3.2.3's scan_hh on one replicate's VCF, phased and with phased =
+# FALSE (rows 2i - 1 and 2i one individual), the first N_A samples against the
 # rest, on houki's XP panel (sites monomorphic in both populations dropped),
 # with houki's gap rules (scalegap 20 kb, maxgap 200 kb). Writes pos and
 # ln(INES1 / INES2) of each rule where both INES are positive and finite.

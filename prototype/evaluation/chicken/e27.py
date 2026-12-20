@@ -1,4 +1,4 @@
-"""E27: sweeps and nulls at large Ne, regions sized to the sweep's reach.
+"""Sweeps and nulls at large Ne, regions sized to the sweep's reach.
 
 A cell is set by Ne, theta per bp (4 Ne mu), r/mu, 2Ns and the panel size;
 mu, r and s follow. The sweep's reach in bp is s / (r ln 2Ns), and a region
@@ -44,7 +44,7 @@ such a cell is SLiM's neutral run over NULL_INTRO generations at SLIM_Q,
 one per region length, whatever the cell's own origin and q.
 - village_xp: both populations of the demes file with its gene flow, the
   sweep in DOM, n_hap haplotypes from each (SLiM, present mode only).
-- line: a commercial line (profile C). A breed founded from DOM with
+- line: a commercial line (research.md 3.35). A breed founded from DOM with
   BREED_N individuals BREED_T + t_line generations ago, closed, then the
   line founded from it with Ne individuals t_line generations ago. SLiM
   runs both unscaled (q 1), the allele arising at the line's founding;
@@ -61,16 +61,16 @@ one per region length, whatever the cell's own origin and q.
   the line's panel only, over the line's region (msprime, neutral only).
   What a size estimated from diversity, without the history, costs.
 
-- ixworth: profile D, the Bonn Ixworth panel (E27 Part 2): the breed
+- ixworth: the Bonn Ixworth flock (research.md 3.36): the breed
   founded IX_T generations ago at IX_NB, four strains of IX_NS from
   IX_T_SPLIT generations ago, crossed in equal parts IX_T_X generations
   ago into the Bonn flock (IX_N2C birds per generation, IX_N2 of them
   breeding: drift of IX_N2), 49 birds of the last generation sampled; mutations at IX_C x
-  mu (the fit's diversity scale), r at mu's rate. SLiM unscaled from the
-  founding (e27_ixworth.slim), recapitated as a line, with the line's
-  references. Region sized as a line of t_line IX_T_SPLIT. Cases (where
-  the allele is selected): "strain", a new copy in the first strain at its
-  founding, selected there only, neutral after the cross; "breed", a new
+  mu (the diversity scale fitted to the birds), r at mu's rate. SLiM
+  unscaled from the founding (e27_ixworth.slim), recapitated as a line, with
+  the line's references. Region sized as a line of t_line IX_T_SPLIT. Cases
+  (where the allele is selected): "strain", a new copy in the first strain at
+  its founding, selected there only, neutral after the cross; "breed", a new
   copy at the founding, selected everywhere; "bonn", standing on IX_F0 of
   the founders' haplosomes, neutral until the Bonn founders are chosen
   (their parents' generation counts, as the founders were picked on
@@ -114,8 +114,8 @@ PILOT_STATS = ("ihs", "nsl")
 REACH_MULTS = (0.25, 0.5, 1.0)  # score half-widths, in reaches
 FPR = 0.01
 
-# Chicken (plans/post_release.md, E27 findings): mu per site per generation,
-# g = 1 year, as Wang et al. 2021 scale their model.
+# Chicken (research.md 3.35): mu per site per generation, g = 1 year,
+# as Wang et al. 2021 scale their model.
 MU_CHICKEN = 1.91e-9
 DEMES = pathlib.Path(__file__).resolve().parent / "demes" / "chicken_wang2021.yaml"
 VILLAGE_NOW = 152_156  # DOM's present size in the demes file
@@ -128,59 +128,58 @@ LAST_EPOCH = 6_990  # generations: DOM's present epoch starts here
 # 2Ns 2,000 met the size change.
 DURATION_MARGIN = 2.5
 # r/mu of the chicken recombination classes (Elferink et al. 2010, Table 1;
-# post_release.md, "E27 r classes"): GGA1-5, GGA6-20, GGA21-33 at
+# research.md 3.35): GGA1-5, GGA6-20, GGA21-33 at
 # 2.1e-8, 3.4e-8 and 9.9e-8.
 R_CLASSES = (11, 18, 52)
 SPLIT = 12_377  # generations: DOM and GGS split from ANC (demes file)
 # Two-population statistics: DOM (the sweep, --pop) against GGS (--ref-pop).
 XP_STATS = ("xpehh", "xpnsl", "rsb", "uxpehh", "uxpnsl", "ursb")
-# A line (profile C): the XP statistics against DOM and, as <stat>_ggs,
+# A line: the XP statistics against DOM and, as <stat>_ggs,
 # against GGS; the one-population ones within the line.
 LINE_STATS = XP_STATS + tuple(f"{st}_ggs" for st in XP_STATS) + STATS
 SLIM_Q = 10  # the SLiM grids' rescaling (rescaling check, 2026-12-08)
 # A present-mode cell's null: SLiM's neutral run over this window, which
 # spans DOM's size change (the older history is the coalescent's either way).
 NULL_INTRO = 12_000
-# Profile C (post_release.md, "User decisions, 2026-12-09"): the breed
-# behind a commercial line, its size and its generations before the line.
+# The commercial line (research.md 3.35): the breed behind it, its size
+# and its generations before the line.
 BREED_N = 300
 BREED_T = 200
 # A line's XP references: haplotypes of DOM and of GGS, whatever the line's
-# panel (user, 2026-12-09 evening), so panel effects are the line's alone.
+# panel, so panel effects are the line's alone.
 LINE_REF = 100
 # A line's region keeps the scored zone (one reach about the site) this far
 # from its edges: houki's --max-extend (1 Mb) and a margin. A real
 # chromosome has no edge near a central locus, so a curve is cut at 1 Mb and
-# kept; at a region's edge it would drop the locus (user, 2026-12-09
-# evening: longer regions, not --trunc-ok).
+# kept; at a region's edge it would drop the locus, hence longer regions
+# and not --trunc-ok.
 LINE_EDGE = 1_250_000
-# Profile D, the Bonn Ixworth history (post_release.md, "E27 Part 2, step
-# 3: stages 2 and 3, and profile D chosen"; the user's account of the flock
-# and its decisions, 2026-12-12).
+# The flock's history, the Bonn Ixworth panel's (research.md 3.36): sizes and
+# times chosen from a grid of histories by the birds' summary statistics.
 IX_T = 90  # generations since the breed's founding
 IX_NB = 300
 IX_T_SPLIT = 20  # the four strains' founding, generations ago
 IX_NS = 20
 IX_T_X = 4  # the cross into the Bonn flock
-IX_N2 = 35  # Bonn's breeders per generation (the fit's N_2)
+IX_N2 = 35  # Bonn's breeders per generation
 IX_N2C = 155  # Bonn's birds per generation (~155 chicks kept, the panel's paper)
-IX_C = 1.4  # mutations at IX_C x mu: the fit's diversity scale
+IX_C = 1.4  # mutations at IX_C x mu: the diversity scale fitted to the birds
 IX_N = 98  # the panel: 49 birds
-IX_F0 = 0.05  # case "bonn": standing, as Part 1's and Part 3's
+IX_F0 = 0.05  # case "bonn": standing, as LINE_F0
 IX_CASES = ("strain", "breed", "bonn")
 IX_LINE_NULL = (200, 50)  # the misspecified line null's N_c and t_c
 IX_PI = 0.00351  # the panel's pi (macro): the constant-size null's
 IX_MISNULLS = ("village", "line", "const")
 # Histories with a line's region and sample layout (the panel, then
-# LINE_REF each of DOM and GGS): the line, its misspecified null, profile D.
+# LINE_REF each of DOM and GGS): the line, its misspecified null, the flock.
 LINE_HISTORIES = ("line", "village_line", "ixworth")
 # A line's misspecified nulls (Cell.null), evaluated where present.
 LINE_MISNULLS = ("village", "const")
 # Histories over a line's region (1 / (r t_line) reaches): those and the
 # line's constant-size null, which has the line's panel only.
 LINE_REGIONS = LINE_HISTORIES + ("const_line",)
-# DOM's expected diversity in the demes graph (simulated, post_release.md
-# "E27 XP path and a pi correction": 0.00344 +- 0.00002).
+# DOM's expected diversity in the demes graph (simulated: 0.00344
+# +- 0.00002).
 PI_DOM = 0.00344
 
 
@@ -206,11 +205,11 @@ class Cell:
     recap: str = ""
     # History "line", standing variation: the allele is on start_freq of the
     # breed's founders and drifts until the line's founding, where selection
-    # starts (user, 2026-12-09 evening); without it, the copies are placed
-    # on the line's first generation.
+    # starts; without it, the copies are placed on the line's first
+    # generation.
     drift: bool = False
     # History "village_xp": the allele is selected in DOM only and neutral
-    # in GGS, as a domestication sweep (plan B iii). Without it a migrant
+    # in GGS, as a domestication sweep. Without it a migrant
     # copy sweeps in GGS too (the first village_xp run: GGS fixed it in most
     # cells). Not in the seeds: both forms of a cell share the forward
     # run's seeds.
@@ -326,7 +325,7 @@ class Cell:
                 ln = dataclasses.replace(ln, k=self.length / ln.reach)
                 assert ln.length == self.length, (ln.length, self.length)
                 return ln
-            raise ValueError(f"profile D has no misspecified null {history!r}")
+            raise ValueError(f"the flock has no misspecified null {history!r}")
         if self.history == "line":
             out = dataclasses.replace(self, neutral=True, two_ns=0.0, start_freq=0.0,
                                       end_freq=1.0, age=0, drift=False, local=False)
@@ -378,8 +377,8 @@ def line(r_mu: float, n_c: int, t_c: int, s: float, n_hap: int, **kw) -> Cell:
 
 
 def ixworth(r_mu: float, case: str, s: float, **kw) -> Cell:
-    """A cell of profile D: the Bonn flock's size, mu 1.91e-9 (mutations
-    at IX_C x mu), the region as a line's of t_line IX_T_SPLIT, SLiM
+    """A cell of the flock's history: the Bonn flock's size, mu 1.91e-9
+    (mutations at IX_C x mu), the region as a line's of t_line IX_T_SPLIT, SLiM
     unscaled, SMC' in the recapitation, the 49 birds."""
     reach = 1 / (MU_CHICKEN * r_mu * IX_T_SPLIT)
     if case == "bonn":
@@ -710,7 +709,7 @@ def line_demography(top: float, slim_pops: tuple[str, ...] = ("p0",)):
     """The recapitation of a line run (unscaled): SLiM's p0 holds the line
     and the breed back to their founders at `top`, which were a sample of
     DOM; DOM and GGS carry the present-day reference samples, with the
-    graph's history from the present on. Profile D's run has more SLiM
+    graph's history from the present on. The flock's run has more SLiM
     populations (`slim_pops`, in table order): only p0 holds lineages at
     `top`, the others are placeholders."""
     import msprime
@@ -867,7 +866,7 @@ def recapitate_line(c: Cell, ts, s_recap: int, s_sample: int, s_mut: int):
                                   model=msprime.SMCK(1) if c.recap == "smc" else None)
     rng = np.random.default_rng(s_sample)
     alive = pyslim.individuals_alive_at(ts, 0)
-    # The panel's population: the line (p0), or profile D's Bonn flock (p5).
+    # The panel's population: the line (p0), or the Bonn flock (p5).
     line_alive = alive[ts.individual_populations[alive] == (5 if c.history == "ixworth" else 0)]
     if c.nested:
         keep = rng.permutation(line_alive)[: c.n_hap // 2]  # panel n: the first n / 2
@@ -1086,9 +1085,10 @@ SLIMCHECK_Q = (1, 5, 10, 25, 50)  # q 1: unscaled, ~10 min per replicate
 
 
 def slimcheck_cells() -> list[Cell]:
-    """SLiM's rescaling against msprime (plan step 5): the village hard
-    complete sweeps at r/mu 11, n 200, in SLiM at each q, beside msprime's
-    sweep and null (the village grid's cells; link their raw dirs)."""
+    """SLiM's rescaling against msprime (research.md 3.35, Table 75):
+    the village hard complete sweeps at r/mu 11, n 200, in SLiM at each q,
+    beside msprime's sweep and null (the village grid's cells; link their raw
+    dirs)."""
     cells = []
     for two_ns in VILLAGE_2NS:
         base = chicken(11, two_ns, 200)
@@ -1100,7 +1100,7 @@ def slimcheck_cells() -> list[Cell]:
 # generations ago. An established allele follows logit p = s t / 2 -
 # ln(2 N s) (N at the origin), so the origins of a 2Ns span outcomes from a
 # partial sweep to one that fixed thousands of generations ago; the final
-# frequencies measured are in plans/post_release.md.
+# frequencies measured are in research.md 3.35, Table 67.
 # One population (DOM's lineage, no gene flow, as the msprime village cells):
 # selection too weak for msprime's cells (the sweep outlasts the last
 # epoch), and origins in the 51,687 epoch after domestication.
@@ -1184,13 +1184,13 @@ def linepilot_cells() -> list[Cell]:
     return cells
 
 
-# Profile C, the commercial line (user, 2026-12-09 and 12-10): the line's
-# size and age, r, nested panels of 100 / 200 / 400 haplotypes where the
-# line holds them; per (N_c, t_c, r, panel) a standing variant drifting
-# through the breed from one start frequency (finding 4: f0 barely sets the
-# frequency at the founding), hard sweeps from one copy at the founding,
-# both at three s, and the null; the placed standing variant (copies put on
-# the line's first generation) at N_c 200 as the small comparison.
+# The commercial line (research.md 3.35): the line's size and age, r, nested
+# panels of 100 / 200 / 400 haplotypes where the line holds them; per (N_c,
+# t_c, r, panel) a standing variant drifting through the breed from one start
+# frequency (f0 barely sets the frequency at the founding), hard sweeps from
+# one copy at the founding, both at three s, and the null; the placed standing
+# variant (copies put on the line's first generation) at N_c 200 as the small
+# comparison.
 LINE_NC = (50, 200, 1_000)
 LINE_TC = (50, 100)
 LINE_S = (0.02, 0.05, 0.2)
@@ -1231,8 +1231,8 @@ def line_const_cells() -> list[Cell]:
             for n in LINE_PANELS if n <= 2 * n_c]
 
 
-# Profile D's evaluation (user, 2026-12-12: all three cases, D only): s per
-# case, two r classes, per r the null and three misspecified nulls.
+# The flock's grid (research.md 3.36), all three cases: s per case, two r
+# classes, per r the null and three misspecified nulls.
 IX_S = {"strain": (0.05, 0.2, 0.5), "breed": (0.05, 0.2, 0.5), "bonn": (0.5, 1.0)}
 IX_R = (R_CLASSES[0], R_CLASSES[-1])
 

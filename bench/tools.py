@@ -607,7 +607,7 @@ def migrate(a) -> None:
         tool = key.split("/")[1]
         v = "3.1.0" if tool == "selscan" else houki_now
         db["runs"].setdefault(key, {})[v] = {**old["runs"][key], "version": v,
-                                              **({"commit": "b11b7b2-modified"} if tool == "houki" else {})}
+                                              **({"commit": "unreleased"} if tool == "houki" else {})}
     # Outputs: a file belongs to the version that last wrote it.
     moved = 0
     for f in sorted(OUT.glob("*.t*.*")):

@@ -1,6 +1,6 @@
-"""X8: window reporting (`--winsize`, `--crit-val`), research.md 3.27 (E26).
+"""Window reporting (`--winsize`, `--crit-val`), research.md 3.27.
 
-Re-scores the stored default runs of X4 (E1's msprime panels, no flanks,
+Re-scores the stored default runs of 3.23 (3.1's msprime panels, no flanks,
 `evaluate.py run --exp x4`): no new simulation. Each 2 Mb replicate is
 treated as a stretch of a genome made of the neutral replicates, and laid
 into windows as houki's window summary does (src/post/windows.rs):
@@ -168,8 +168,8 @@ def report(out: pathlib.Path) -> pathlib.Path:
         for k in ("fpr", "null250", "power", "power250"):
             r[k] = float(r[k])
     panels = [(d, r, n) for d in S.DEMOGRAPHIES for r in S.RATES for n in S.SIZES]
-    parts = ["# X8: window size and critical value", "",
-             "Window-level power at the top 1% of neutral windows (E1's panels, X4's default runs). "
+    parts = ["# Window size and critical value", "",
+             "Window-level power at the top 1% of neutral windows (the msprime panels, default runs). "
              "Cells per panel: power of the site's window; mean over the sweeps.", ""]
     for st in STATS:
         head = ["winsize", "crit", "fpr (range)"] + [f"{d} {r} {n}" for d, r, n in panels] + ["const mean", "bottleneck mean"]
