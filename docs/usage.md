@@ -44,7 +44,9 @@ skipped. Case is ignored, and only the part before a `|` is read, since
 ## Statistics
 
 Choose at least one statistic. Without one, houki prints its help and
-exits with status 2. Each statistic writes `<PREFIX>.<statistic>.out`.
+exits with status 2. Each statistic writes `<PREFIX>.<statistic>.out`, and
+every run writes `<PREFIX>.log` and `<PREFIX>.settings.json`
+(["What a run reports"](#what-a-run-reports)).
 
 | Flag | Statistic | Normalised |
 |---|---|---|
@@ -393,6 +395,10 @@ tails. For the XP statistics and Rsb, it is -1 at the bottom tail. `norm_ihs` is
 the value usually called iHS. Loci in frequency bins of fewer than 20 loci
 are left out. For iHH12, only the top tail counts as extreme.
 
+Normalising a genome against itself ranks its windows but does not say how
+often a neutral genome produces such a window.
+[null.md](null.md) builds a reference for that from simulated neutral data.
+
 **`--density-norm`** (iHH12 only) standardises iHH12 × √density instead of
 iHH12 and writes `.ihh12.out.density.norm`. iHH12 is larger where markers
 are sparse, so a single genome-wide normalisation marks sparse regions as
@@ -532,8 +538,13 @@ houki norm --ihs --files chr1.ihs.out chr2.ihs.out          # chrN.ihs.out.100bi
 `houki norm` takes one of `--ihs`, `--nsl`, `--xpehh`, `--xpnsl`, `--rsb`
 and `--ihh12`, plus the normalisation and window options above. It reads
 houki's and selscan's `.out` files, plain or gzip-compressed, and writes
-its log to `<first file>.<BINS>bins.norm.log` unless `--log` names another
+its log to `<first normalised file>.log` unless `--log` names another
 file. The result matches a single run up to the six printed decimals.
+
+The parts must be scanned with the same settings. `houki norm` reads the
+[settings record](#the-settings-record) beside each of its inputs, warns
+when two of them differ, and writes a record of its own that holds the
+scan's settings and the normalisation together.
 
 ## Exit status
 
@@ -610,3 +621,49 @@ matter, and with `--recommended` there are none of those.
 The log adds the command line, every parameter, per-chromosome counts,
 the normalisation bins and finer timings. It is written as the run goes,
 so a run that stops on an error still leaves a log that says why.
+
+### The settings record
+
+Every run that finishes also writes `<PREFIX>.settings.json`, the run's
+settings as JSON, and `houki norm` writes `<normalised file>.settings.json`.
+A program that needs to know how a file was made reads this file. The log is
+written to be read by people.
+
+```json
+{
+  "houki": "1.1.0",
+  "format": 1,
+  "command": "scan",
+  "input": { "vcf": "flock.vcf.gz", "pop": null, "regions": [] },
+  "output": { "out": "scan/flock", "gzip": false, "layout": "detail" },
+  "run": { "threads": 8, "team": null, "separate_passes": false },
+  "statistics": {
+    "ihs": {
+      "scan": { "maf": 0.01, "cutoff": 0.1, "max_extend": 1000000 },
+      "scan_args": ["--maf", "0.01", "--recommended"],
+      "norm": { "bins": 100, "crit_val": 2, "norm_center": "mean" },
+      "windows": { "winsize": 100000, "min_snps": 10, "qbins": 10 },
+      "norm_args": ["--bins", "100", "--crit-val", "2"],
+      "files": [{ "out": "scan/flock.ihs.out", "norm": "...", "windows": "..." }]
+    }
+  }
+}
+```
+
+The example leaves out most keys. A real record names every setting.
+
+- **Each statistic has its own entry**, with defaults and `--recommended`
+  applied, so two statistics of one run can hold different values.
+- **`scan`, `norm` and `windows` decide the scores.** A setting has the name
+  of its option, and a statistic lists only the settings it reads. `norm`
+  and `windows` are `null` where nothing was normalised. `input`, `output`
+  and `run` say where the data came from and how the run ran.
+- **`scan_args`** are the scoring options the command line gave, and
+  **`norm_args`** the options that make `houki norm` normalise other files
+  the same way.
+- **`houki norm` carries the scan's settings over** from the record beside
+  each input, so a normalised file has one complete record however it was
+  made. Where an input has no record, `scan` is `null`. Inputs that were
+  scanned with different settings are reported under Check.
+- **`format`** is the version of this layout. It goes up only when a program
+  written for the old layout would misread the new one.

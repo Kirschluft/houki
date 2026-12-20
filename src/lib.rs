@@ -33,6 +33,7 @@ pub mod run;
 pub mod runlog;
 mod scan;
 mod schedule;
+pub mod settings;
 mod team;
 #[cfg(test)]
 mod testutil;

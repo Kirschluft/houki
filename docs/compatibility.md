@@ -202,8 +202,12 @@ before the MAF filter. The rules come from these files of selscan 3.1.0.
   `--wagh`. houki refuses both commands.
 - **Log.** houki writes one `<PREFIX>.log` per run, where selscan writes
   `<PREFIX>.ihs.log`, or `<PREFIX>.multi.log` for several statistics.
-  `houki norm` logs to `<first file>.<bins>bins.norm.log`, and `selscan
-  norm` to `norm.log`.
+  `houki norm` logs to `<first normalised file>.log`, and `selscan norm`
+  to `norm.log`.
+- **Settings record.** houki also writes `<PREFIX>.settings.json`, every
+  setting of the run as JSON, and `houki norm` writes one beside its
+  normalised file ([usage.md](usage.md#the-settings-record)). selscan
+  writes its parameters into the log only.
 - **Bad genotypes.** selscan stops at the first genotype that is not
   phased and biallelic. With `--filter-vcf` it skips that site instead,
   and also any site whose REF or ALT is not a single base. houki skips the
@@ -269,7 +273,7 @@ None of these changes the output of a run that does not use them.
 - **A run report** on stderr and a fuller log. They give the version, the
   command line, every parameter, the filter counts, the loci not written
   per chromosome, timings, peak memory, and hints where a default acts on
-  the data.
+  the data. The settings are also written as JSON, for programs to read.
 
 ## Rsb and rehh
 

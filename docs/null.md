@@ -1,0 +1,277 @@
+# Cutoffs from a simulated null
+
+houki normalises a genome's scores against the genome itself, so its window
+summary always puts about 1% of windows in the top 1%, whatever the data
+holds. That ranking is enough to pick candidates. What it cannot say is how
+often a window that extreme turns up without selection.
+
+`scripts/simnull.py` gives a reference for that. It simulates neutral regions
+with msprime under a demography you give it, scans and normalises them with
+houki exactly as you scanned your own data, and reports the score a neutral
+locus or window reaches with probability 1% or 0.1%. With your own scan's
+output it also places each of your windows against the null's.
+
+Read the result for what it is. Both sides are normalised on themselves, so
+what is compared are normalised scores. A difference in the mean or the
+spread of the raw scores between your data and the model is removed before
+anything is compared, and a cutoff does not measure a score in absolute
+terms.
+
+- **For single loci the null adds little.** The cutoffs of iHS and nSL come
+  out close to those of a normal distribution, 2.58 at 1%.
+- **The gain is in the windows,** where the null says how often neutral data
+  gathers extreme loci in one window.
+- **A window's `p` is its rank against the model you gave,** not a calibrated
+  probability. It moves with the demography and the recombination rates, and
+  an excess of extreme windows mixes selection with whatever the model lacks.
+
+[research.md](research.md#340-a-script-for-tail-cutoffs-from-a-simulated-null)
+has the measurements.
+
+This page is step 5 of [workflow.md](workflow.md), which puts it in the
+order of a whole scan.
+
+The script needs msprime, demes and numpy, and stdpopsim for `--stdpopsim`.
+`nix develop` provides all four. `simnull.py -h` lists the options and
+`simnull.py --help` explains each of them.
+
+## Step 1: scan your own data
+
+Run houki as you normally would, into a directory of its own.
+
+```sh
+mkdir scan
+houki --ihs --nsl --ihh12 flock.vcf.gz --maf 0.01 --out scan/flock
+```
+
+Beside its output the run leaves `scan/flock.settings.json`, the
+[settings record](usage.md#the-settings-record): every setting the run used,
+listed per statistic. The simulated data has to be scanned with the same
+settings, and that record is what the next step follows.
+[usage.md](usage.md) describes every option and output, and
+[setup.md](setup.md) the settings that depend on the data.
+
+## Step 2: run the script on the same VCF
+
+Give the script the VCF, the directory of your scan (`--scan-output`), and
+what the simulation itself needs: a demography (`--demes`), a mutation rate
+(`--mu`) and a recombination rate (`--rec`) or map (`--map`).
+
+```sh
+simnull.py --vcf flock.vcf.gz --demes flock.yaml --mu 1.91e-9 --rec 2.1e-8 \
+    --scan-output scan/ --out null/
+```
+
+`flock.yaml` is the demography, written as a
+[demes](https://popsim-consortium.github.io/demes-spec) model. Here it is
+one population of 100,000 that fell to 5,000 two hundred generations ago.
+
+```yaml
+time_units: generations
+demes:
+  - name: flock
+    epochs:
+      - {start_size: 100000, end_time: 200}
+      - {start_size: 5000, end_time: 0}
+```
+
+The statistics and every scoring, filter and normalisation option come from
+the record, so nothing of your houki command is typed twice. What the record
+cannot give stays with you.
+
+| your houki run | the script |
+|---|---|
+| the VCF | `--vcf` |
+| `--pop`, `--ref-pop` | `--pop`, `--ref-pop` |
+| `--map` | `--map`. The simulated regions are then scanned on that map too |
+| the statistics, the options, the normalisation | from `--scan-output` |
+
+`--stats` picks among the statistics of your scan, and `--houki-args "..."`
+adds options to the record's or replaces them. Without `--scan-output`, or
+for output of a houki that wrote no record, name both yourself:
+`--stats ihs,nsl,ihh12 --houki-args "--maf 0.01"`.
+
+**The demography** comes from exactly one of three options. `--demes FILE`
+takes any demes YAML model, `--stdpopsim SPECIES/MODEL` any published model
+(`--stdpopsim list` prints them), and `--profile NAME` one of the two
+[built-in profiles](#the-built-in-profiles). The script infers no demography.
+SMC++, MSMC2 and Relate estimate one from your own data and write demes YAML.
+A model with several demes needs `--deme` to name the one your panel comes
+from, and for the XP statistics the reference population after a comma.
+
+**The mutation rate,** `--mu`, per site per generation. A demes file holds
+none, so `--demes` always needs it. A stdpopsim model and a profile bring
+their own, which `--mu` replaces.
+
+**The recombination rate,** either `--rec` for a uniform rate or `--map` for
+a genetic map in houki's format. A rate that varies along the genome shapes
+the haplotype lengths of the neutral regions, so a map makes them more like
+real ones.
+
+Scoring is a separate choice. A scan measures distance in base pairs or on
+the map, and a cutoff is comparable only with scores measured the same way.
+So the script follows your own scan: if its record says it had `--map`, the
+simulated regions are scanned on the map too. Without a record,
+`--scans-use-map` does the same. [setup.md](setup.md#a-genetic-map---map)
+suggests base pairs for iHS, unphased iHS and XP-EHH, because a fine map
+costs loci and makes iHS extreme in stretches of almost no recombination.
+
+**The model of the coalescent,** `--model fast` or `exact`. `fast`
+approximates the coalescent with recombination and is far quicker, and
+`exact` is the full coalescent. In msprime's terms they are `SMCK(1)` (the
+SMC′ of the literature) and `hudson`.
+
+### The built-in profiles
+
+A profile is a demography and its mutation rate written into the script, so
+that you need neither a file nor `--mu`. It is only a convenience for the
+two species it covers: any species works through `--demes` or `--stdpopsim`.
+
+| profile | model | demes | sampled | mutation rate |
+|---|---|---|---|---|
+| `chicken` | Wang et al. 2021 | GGS, DOM | DOM | 1.91 × 10⁻⁹ |
+| `human` | Gutenkunst et al. 2009 | YRI, CEU, CHB | give `--deme` | 2.35 × 10⁻⁸ |
+
+The chicken profile is the red junglefowl (GGS) and the domestic chicken
+(DOM) with the gene flow between them, fitted to village and indigenous
+chickens, so the stronger bottleneck of a commercial line is not in it. The
+human profile is the out-of-Africa model that stdpopsim holds as
+`HomSap/OutOfAfrica_3G09`.
+
+Neither profile sets a recombination rate, so `--rec` or `--map` stays with
+you. For the chicken, Elferink et al. (2010) give 2.1 × 10⁻⁸ for chromosomes
+1 to 5, 3.4 × 10⁻⁸ for 6 to 10 and 1.0 × 10⁻⁷ for the microchromosomes. For
+the human, 1.0 × 10⁻⁸ or a map such as deCODE's.
+
+With the chicken profile the command of this step is shorter:
+
+```sh
+simnull.py --vcf flock.vcf.gz --profile chicken --rec 2.1e-8 \
+    --scan-output scan/ --out null-chicken/
+```
+
+It writes to a directory of its own because a directory holds one null: a
+run with another demography into `null/` stops and says so.
+
+## Step 3: what the script reads from the VCF
+
+The panel's size, its marker density, the rows it loses to missing calls and
+its genotype error rate all come from the VCF, so that the simulated regions
+look like the data. It reads the genotypes of at most 200,000 rows, taken
+from twenty stretches with an equal number of rows each. It also reads the
+position of every row, which is fast because it needs no genotypes. The run
+prints what it found and how much the rates vary between those stretches.
+
+- **The error rate** is the mean 10^(−GQ/10) over the genotypes it reads.
+  Each simulated genotype is then called as another genotype with that
+  probability.
+- **The missing calls** become lost rows, since houki skips a row that holds
+  one and nothing here imputes. The default is the share of rows that hold a
+  missing genotype, counted among the rows that pass your scan's `--maf`.
+- **The density** is the loci per 10 kb. When the statistics include iHH12
+  the simulation is thinned to it, because that statistic's window tails
+  depend on the density.
+
+The script phases nothing: phase and impute your own data beforehand, as you
+did before you scanned it. A VCF that is already phased and imputed holds no
+missing call and usually no GQ. Compute the error rate from the calls before
+phasing, as the mean 10^(−GQ/10), and pass it as `--error-rate`.
+
+## Step 4: the output
+
+`cutoffs.tsv` holds one row per statistic, level and measure.
+
+| column | meaning |
+|---|---|
+| `statistic`, `level`, `measure` | what the cutoff is for: a locus score or a window measure |
+| `rate` | the probability, 0.01 or 0.001 |
+| `cutoff` | the score a neutral locus or window reaches with that probability |
+| `se` | the jackknife error of the cutoff over the regions |
+| `n` | the number of values behind it |
+
+A locus of your own scan counts as extreme when its |z| exceeds the locus
+cutoff, and a window when its measure exceeds the window cutoff.
+`extreme_share` is a window's share of loci beyond houki's `--crit-val` and
+`max_score` its largest score.
+
+`windows.tsv`, written with `--scan-output`, places every window of your own
+scan against the null: `p` is the share of neutral windows that reach its
+value. Windows overlap and are correlated, so `p` is not corrected for
+multiple testing.
+
+With `--scan-output` the run also compares the settings records of both
+sides when it is done, statistic by statistic: the scan, the normalisation
+and the windows. They agree unless `--houki-args` changed something or a
+setting cannot be repeated on simulated regions, such as a groups file, and
+each difference is named with its two values and what to give. A file that
+was normalised by a separate `houki norm` is compared the same way, since
+its record carries the scan's settings.
+
+It also compares the scale of both sides. For every statistic the run prints
+the median of the raw measure, the quantity the score is built from, on your
+panel and on the null, and their ratio. A ratio above three means the null's
+haplotypes are far shorter than your panel's, so the demography does not
+fit. The run says so, and what that costs each statistic.
+
+`params.json` holds every setting, so `--params` repeats the run, and
+`simnull.log` holds what the run printed.
+
+A later call into the same output directory costs no simulation as long as
+the scoring options are the same. It reuses the regions already there,
+normalises them as your scan is normalised now and writes the comparison
+again, so you can change the bins or the windows of your own scan and
+repeat only this step:
+
+```sh
+simnull.py --params null/params.json --out null/ --scan-output scan/
+```
+
+## What it costs
+
+The default run is ten regions of 10 Mb. Under the chicken profile that
+takes minutes, and a chicken genome's worth of neutral sequence about an hour
+on one core or a few minutes on forty.
+[research.md](research.md#340-a-script-for-tail-cutoffs-from-a-simulated-null)
+has the measurements and the machine. `--threads` sets how many regions run
+at once, and the run prints an estimate before it starts. A region costs more
+at a high recombination rate, and `--model exact` costs far more than the
+default.
+
+## Limits
+
+These come from the evaluation in
+[research.md](research.md#340-a-script-for-tail-cutoffs-from-a-simulated-null),
+which compared the script's cutoffs with two real panels.
+
+- **A locus cutoff needs little sequence, a window cutoff much more.** Five
+  regions of 10 Mb already give a stable 1% locus cutoff. A window cutoff is
+  still moving at ten, and 0.1% levels need about ten times as much again.
+  The run says when too few values sit beyond a cutoff.
+- **iHH12 and H12 need a demography whose haplotype lengths fit the panel.**
+  They are absolute measures, so a null whose haplotypes are far shorter than
+  the panel's carries that difference straight into the cutoff. iHS, nSL,
+  XP-EHH and Rsb divide two integrals of the same kind, so a common factor
+  cancels and their cutoffs survive. With `--scan-output` the run compares
+  the raw measures of both sides and warns where the null's is far below the
+  panel's.
+- **Thinning reproduces the panel's spacing, gaps without markers
+  included.** Where the null's haplotypes are much shorter than the panel's,
+  the few loci next to such a gap then set iHH12's cutoff. `--no-thin` turns
+  it off.
+- **A genetic map with stretches of almost no recombination raises the window
+  measures.** The simulated haplotypes always carry this, and the scores
+  carry it only when the scan is on the map. `--map-floor` limits what such a
+  stretch does to the scores. It is an option of your own houki scan, valid
+  only with `--map`, and the script takes it over from the record.
+
+## References
+
+- msprime: Baumdicker et al. 2022, *Genetics* 220:iyab229.
+- demes: Gower et al. 2022, *Bioinformatics* 38:2273, and the
+  [format](https://popsim-consortium.github.io/demes-spec).
+- stdpopsim: Adrion et al. 2020, *eLife* 9:e54967; Lauterbur et al. 2023,
+  *eLife* 12:RP84874.
+- The chicken profile: Wang et al. 2021, *BMC Biology* 19:118, with the
+  recombination classes of Elferink et al. 2010, *BMC Genomics* 11:11.
+- The human profile: Gutenkunst et al. 2009, *PLoS Genetics* 5:e1000695.
+- The deCODE map: Kong et al. 2010, *Nature* 467:1099.

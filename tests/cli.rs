@@ -1,6 +1,7 @@
 //! The command line: statistic flags, output names and the invocations that
 //! must keep working. What the numbers are is the job of tests/golden.rs.
 
+use houki::settings::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -176,7 +177,8 @@ fn default_prefix_is_houki() {
             "houki.ihs.out",
             "houki.ihs.out.100bins.norm",
             "houki.ihs.out.100bins.norm.100kb.windows",
-            "houki.log"
+            "houki.log",
+            "houki.settings.json"
         ]
     );
 }
@@ -187,16 +189,20 @@ fn out_is_a_prefix_unless_it_names_a_file() {
     houki(&d, &["--ihs", "--no-norm", "--out", "panel"]);
     houki(&d, &["--ihs", "--no-norm", "--out", "named.ihs.out"]);
     houki(&d, &["--ihs", "--no-norm", "--out", "x.t4.houki.out"]);
-    // The log takes the prefix, or the file name with .log for .out.
+    // The log takes the prefix, or the file name with .log for .out, and the
+    // settings record follows the log.
     assert_eq!(
         files(&d),
         [
             "named.ihs.log",
             "named.ihs.out",
+            "named.ihs.settings.json",
             "panel.ihs.out",
             "panel.log",
+            "panel.settings.json",
             "x.t4.houki.log",
-            "x.t4.houki.out"
+            "x.t4.houki.out",
+            "x.t4.houki.settings.json"
         ]
     );
     let a = std::fs::read(d.join("panel.ihs.out")).unwrap();
@@ -658,9 +664,10 @@ fn the_log_records_the_run() {
         "command: ",
         "--maf 0.1",
         "started: ",
-        "  maf         0.1\n",
-        "  threads     2\n",
-        "  cutoff      0.05\n",
+        "parameters (as JSON in run.settings.json):\n",
+        " maf 0.1, ",
+        " threads 2, ",
+        " cutoff 0.05, ",
         "chrom\trows\tduplicate\tfield_count",
         "\ntotal\t",
         "chrom\tsites\twritten\tat_sequence_end\tzero_ihh\n",
@@ -683,6 +690,269 @@ fn the_log_records_the_run() {
         };
         assert!(log.contains(stem), "stderr {line:?} not in the log:\n{log}");
     }
+}
+
+/// A settings record, read with the library's own reader.
+fn record(path: &Path) -> Value {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    Value::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// A list of strings out of a record.
+fn strings(v: Option<&Value>) -> Vec<String> {
+    let list = v.and_then(Value::as_list).expect("a list");
+    list.iter()
+        .map(|x| x.as_str().expect("a string").to_string())
+        .collect()
+}
+
+#[test]
+fn a_scan_writes_its_settings_as_data() {
+    let d = dir("settings");
+    houki(
+        &d,
+        &[
+            "--ihs",
+            "--nsl",
+            "--ihh12",
+            "--h12",
+            "--recommended",
+            "--maf",
+            "0.01",
+            "--winsize",
+            "50000",
+            "--threads",
+            "2",
+            "--out",
+            "a",
+        ],
+    );
+    let r = record(&d.join("a.settings.json"));
+    assert_eq!(r.get("format"), Some(&Value::Num(1.0)));
+    assert_eq!(r.get("command").and_then(Value::as_str), Some("scan"));
+    assert_eq!(r.at(&["run", "threads"]), Some(&Value::Num(2.0)));
+    let at = |stat: &str, path: &[&str]| {
+        let full = [&["statistics", stat], path].concat();
+        r.at(&full)
+            .cloned()
+            .unwrap_or_else(|| panic!("no {full:?}"))
+    };
+    // Each statistic has its own values, --recommended applied.
+    assert_eq!(at("ihs", &["scan", "cutoff"]), Value::Num(0.1));
+    assert_eq!(at("ihh12", &["scan", "cutoff"]), Value::Num(0.05));
+    assert_eq!(at("nsl", &["scan", "max_extend_nsl"]), Value::Num(200.0));
+    assert_eq!(at("h12", &["scan", "h12_window"]), Value::Num(400.0));
+    for stat in ["ihs", "nsl", "ihh12", "h12"] {
+        assert_eq!(at(stat, &["scan", "maf"]), Value::Num(0.01), "{stat}");
+        // The scoring options as they were given, to repeat the scan.
+        assert_eq!(
+            strings(Some(&at(stat, &["scan_args"]))),
+            ["--maf", "0.01", "--recommended"],
+            "{stat}"
+        );
+    }
+    // Only what a statistic reads: nSL has no cutoff and no distance.
+    assert!(r.at(&["statistics", "nsl", "scan", "cutoff"]).is_none());
+    assert!(r.at(&["statistics", "nsl", "scan", "distance"]).is_none());
+    assert_eq!(at("ihs", &["scan", "distance"]).as_str(), Some("physical"));
+    // The normalisation and the windows, defaults included.
+    assert_eq!(at("ihs", &["norm", "bins"]), Value::Num(100.0));
+    assert_eq!(at("ihs", &["norm", "density_norm"]), Value::Bool(false));
+    assert_eq!(at("ihh12", &["norm", "bins"]), Value::Null);
+    assert_eq!(at("ihh12", &["norm", "density_norm"]), Value::Bool(true));
+    assert_eq!(at("ihh12", &["windows", "winsize"]), Value::Num(50000.0));
+    assert_eq!(at("ihh12", &["windows", "min_snps"]), Value::Num(10.0));
+    assert_eq!(at("h12", &["norm"]), Value::Null);
+    assert_eq!(at("h12", &["windows"]), Value::Null);
+    // Every file the record names was written.
+    for stat in ["ihs", "nsl", "ihh12", "h12"] {
+        let files = at(stat, &["files"]);
+        for (kind, v) in [
+            ("out", true),
+            ("norm", stat != "h12"),
+            ("windows", stat != "h12"),
+        ] {
+            let name = files.as_list().unwrap()[0].get(kind).unwrap();
+            match (v, name.as_str()) {
+                (true, Some(f)) => assert!(d.join(f).exists(), "{stat} {kind}: {f}"),
+                (false, None) => {}
+                other => panic!("{stat} {kind}: {other:?}"),
+            }
+        }
+    }
+    // Without normalisation there is none to record, and a run whose output
+    // goes nowhere leaves no record.
+    houki(&d, &["--ihs", "--no-norm", "--out", "raw"]);
+    let raw = record(&d.join("raw.settings.json"));
+    for part in ["norm", "windows", "norm_args"] {
+        assert_eq!(
+            raw.at(&["statistics", "ihs", part]),
+            Some(&Value::Null),
+            "{part}"
+        );
+    }
+    let before = files(&d).len();
+    houki(&d, &["--ihs", "--out", DISCARD]);
+    if cfg!(unix) {
+        assert_eq!(files(&d).len(), before);
+    }
+}
+
+#[test]
+fn norm_args_repeat_a_scans_normalisation_with_houki_norm() {
+    let d = dir("settings_repeat");
+    let options = [
+        "--bin-width",
+        "0.05",
+        "--crit-percent",
+        "0.02",
+        "--norm-center",
+        "median",
+        "--norm-scale",
+        "mad",
+        "--density-norm",
+        "--density-window",
+        "200000",
+        "--winsize",
+        "50000",
+        "--win-step",
+        "25000",
+        "--min-snps",
+        "5",
+        "--win-crit",
+        "2.5",
+        "--p-value",
+        "two-sided",
+    ];
+    let stats = ["--ihs", "--nsl", "--ihh12"];
+    houki(&d, &[&stats[..], &["--out", "own"], &options[..]].concat());
+    houki(&d, &[&stats[..], &["--out", "raw", "--no-norm"]].concat());
+    let own = record(&d.join("own.settings.json"));
+    for stat in ["ihs", "nsl", "ihh12"] {
+        let entry = own.at(&["statistics", stat]).unwrap();
+        let args = strings(entry.get("norm_args"));
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let flag = format!("--{stat}");
+        let file = format!("raw.{stat}.out");
+        let (code, err) = run(
+            &d,
+            &[
+                &["norm", flag.as_str(), "--files", file.as_str()],
+                &args[..],
+            ]
+            .concat(),
+        );
+        assert_eq!(code, Some(0), "houki norm {args:?}: {err}");
+        // houki norm then records the settings the scan recorded ...
+        let named = entry.at(&["files"]).unwrap().as_list().unwrap()[0]
+            .get("norm")
+            .and_then(Value::as_str)
+            .unwrap()
+            .replacen("own.", "raw.", 1);
+        let again = record(&d.join(format!("{named}.settings.json")));
+        for part in ["norm", "windows", "norm_args"] {
+            assert_eq!(
+                again.at(&["statistics", stat, part]),
+                entry.get(part),
+                "{stat} {part}"
+            );
+        }
+        // ... and writes the scores the scan wrote. houki norm reads the six
+        // decimals of the output where the scan has every digit, so the
+        // normalised scores agree to about those decimals, not to the last.
+        let files = &entry.at(&["files"]).unwrap().as_list().unwrap()[0];
+        let name = |kind: &str| files.get(kind).and_then(Value::as_str).unwrap().to_string();
+        let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+        let (a, b) = (
+            read(&name("norm")),
+            read(&name("norm").replacen("own.", "raw.", 1)),
+        );
+        assert_eq!(a.lines().count(), b.lines().count(), "{stat}");
+        assert_eq!(a.lines().next(), b.lines().next(), "{stat}");
+        let col = a
+            .lines()
+            .next()
+            .unwrap()
+            .split('\t')
+            .position(|c| c == format!("norm_{stat}"))
+            .unwrap();
+        for (x, y) in a.lines().zip(b.lines()).skip(1) {
+            let score = |l: &str| l.split('\t').nth(col).unwrap().parse::<f64>().unwrap();
+            assert!((score(x) - score(y)).abs() < 1e-3, "{stat}:\n{x}\n{y}");
+        }
+        let (a, b) = (
+            read(&name("windows")),
+            read(&name("windows").replacen("own.", "raw.", 1)),
+        );
+        assert_eq!(a.lines().count(), b.lines().count(), "{stat} windows");
+        assert_eq!(a.lines().next(), b.lines().next(), "{stat} windows");
+    }
+}
+
+#[test]
+fn houki_norm_carries_the_scans_settings_and_checks_them() {
+    let d = dir("settings_carry");
+    houki(&d, &["--ihs", "--no-norm", "--cutoff", "0.1", "--out", "a"]);
+    houki(&d, &["--ihs", "--no-norm", "--cutoff", "0.1", "--out", "b"]);
+    let norm = |files: &[&str]| run(&d, &[&["norm", "--ihs", "--files"], files].concat());
+    let (code, err) = norm(&["a.ihs.out", "b.ihs.out"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("not measured alike"), "{err}");
+    // The record lies beside the first normalised file and holds the scan's
+    // settings beside its own.
+    let scan = record(&d.join("a.settings.json"));
+    let both = record(&d.join("a.ihs.out.100bins.norm.settings.json"));
+    assert_eq!(both.get("command").and_then(Value::as_str), Some("norm"));
+    for part in ["scan", "scan_args"] {
+        assert_eq!(
+            both.at(&["statistics", "ihs", part]),
+            scan.at(&["statistics", "ihs", part]),
+            "{part}"
+        );
+    }
+    assert_eq!(
+        both.at(&["statistics", "ihs", "scan", "cutoff"]),
+        Some(&Value::Num(0.1))
+    );
+    assert_eq!(
+        both.at(&["statistics", "ihs", "norm", "bins"]),
+        Some(&Value::Num(100.0))
+    );
+    let listed = both
+        .at(&["statistics", "ihs", "files"])
+        .unwrap()
+        .as_list()
+        .unwrap();
+    assert_eq!(listed.len(), 2);
+    assert_eq!(
+        listed[1].get("norm").and_then(Value::as_str),
+        Some("b.ihs.out.100bins.norm")
+    );
+    // Inputs that were scanned differently are named, with the setting.
+    houki(&d, &["--ihs", "--no-norm", "--maf", "0.1", "--out", "c"]);
+    let (code, err) = norm(&["a.ihs.out", "c.ihs.out"]);
+    assert_eq!(code, Some(0), "{err}");
+    let said = squash(&err);
+    assert!(
+        said.contains("a.ihs.out was scanned with maf 0.05 and c.ihs.out with maf 0.1"),
+        "{err}"
+    );
+    // An input without a record, as another program's or an older houki's:
+    // the scan's settings are unknown, and nothing is said.
+    std::fs::remove_file(d.join("b.settings.json")).unwrap();
+    let (code, err) = norm(&["a.ihs.out", "b.ihs.out"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("scanned with"), "{err}");
+    let unknown = record(&d.join("a.ihs.out.100bins.norm.settings.json"));
+    assert_eq!(
+        unknown.at(&["statistics", "ihs", "scan"]),
+        Some(&Value::Null)
+    );
+    // A record that names another file is not this file's.
+    std::fs::copy(d.join("a.settings.json"), d.join("b.settings.json")).unwrap();
+    norm(&["b.ihs.out"]);
+    let other = record(&d.join("b.ihs.out.100bins.norm.settings.json"));
+    assert_eq!(other.at(&["statistics", "ihs", "scan"]), Some(&Value::Null));
 }
 
 #[test]
@@ -1623,10 +1893,7 @@ fn the_map_floor_raises_intervals_without_genetic_distance() {
         log.contains("chrom\texact\tinterpolated\textrapolated\tintervals\traised"),
         "{log}"
     );
-    assert!(
-        log.contains("map floor   every map interval at least 0.05 of"),
-        "{log}"
-    );
+    assert!(log.contains("distance genetic, map-floor 0.05\n"), "{log}");
     // The floor changes the scores, and nothing else does.
     let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
     let (plain, floored) = (read("plain.ihs.out"), read("floored.ihs.out"));
@@ -1751,6 +2018,7 @@ fn xpehh_normalises_genome_wide() {
             "a.txt",
             "b.txt",
             "x.log",
+            "x.settings.json",
             "x.xpehh.out",
             "x.xpehh.out.norm",
             "x.xpehh.out.norm.100kb.windows"
@@ -2012,11 +2280,14 @@ fn h12_shares_the_read_of_ihs_and_runs_alone_the_same() {
         [
             "alone.h12.out",
             "alone.log",
+            "alone.settings.json",
             "both.h12.out",
             "both.ihs.out",
             "both.log",
+            "both.settings.json",
             "ihs.ihs.out",
-            "ihs.log"
+            "ihs.log",
+            "ihs.settings.json"
         ]
     );
     let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
@@ -2298,7 +2569,10 @@ fn unphased_reads_slashes_and_writes_selscans_columns() {
     let norm = std::fs::read_to_string(d.join("u.nsl.out.100bins.norm")).unwrap();
     assert!(norm.starts_with("chr\tid\tpos\tfreq\tihh1\tihh0\tnsl\tnorm_nsl\tcrit\n"));
     let log = std::fs::read_to_string(d.join("u.log")).unwrap();
-    assert!(log.contains("unphased (--unphased)"), "{log}");
+    assert!(
+        squash(&log).contains("ihs scan maf 0.05, keep-low-freq false, unphased true,"),
+        "{log}"
+    );
     // The phase is not read: the same file with | gives the same output.
     let (code, err) = run(
         &d,
@@ -2476,8 +2750,9 @@ fn recommended_applies_the_setup_table_per_statistic() {
     let applied = "recommended iHS --cutoff 0.1, nSL --max-extend-nsl 200, iHH12 --density-norm";
     assert!(squash(&err).contains(applied), "{err}");
     let log = squash(&std::fs::read_to_string(d.join("rec.log")).unwrap());
-    assert!(log.contains("cutoff 0.1 (iHS), 0.05 (iHH12)"), "{log}");
-    assert!(log.contains("max-extend-nsl 200 sites"), "{log}");
+    assert!(log.contains("unphased false, cutoff 0.1, "), "{log}");
+    assert!(log.contains("unphased false, cutoff 0.05, "), "{log}");
+    assert!(log.contains("max-extend-nsl 200, "), "{log}");
     assert!(
         !err.contains("--max-extend-nsl 200, or"),
         "no hint under the preset: {err}"

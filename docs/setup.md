@@ -10,6 +10,8 @@ Start every new dataset the same way.
    check what each change does to your candidate list (see "Trying
    settings on your own data" at the end).
 
+[workflow.md](workflow.md) puts this step in the order of a whole scan.
+
 houki is fast, so trying several settings costs little. A whole genome
 typically takes seconds to minutes ([benchmarks.md](benchmarks.md)).
 Several runs with different values tell you more about your data than any
@@ -83,7 +85,8 @@ The other rows depend on the data and are left to you.
 
 iHH12 and H12 also score regions of low recombination as sweeps, and
 houki does not correct for this yet (see ["The local recombination
-rate"](#the-local-recombination-rate)). Report the settings you used.
+rate"](#the-local-recombination-rate)). Report the settings you used. Each
+run writes them to `<PREFIX>.settings.json`.
 
 ## Read the first run's report
 
@@ -457,7 +460,8 @@ critical value 2 (Table 44).*
 
 *What to do.* Keep the defaults to compare with other scans. If your
 sweeps are expected to be old or strong, also look at 250 kb windows and
-report both.
+report both. The top 1% is a rank, not a rate: for the score a neutral
+window reaches with a given probability, see [null.md](null.md).
 
 ### Other options (`--alt`, `--keep-low-freq`, `--wagh`, `--trunc-ok`)
 

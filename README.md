@@ -196,6 +196,8 @@ Each statistic writes its scores to `<PREFIX>.<statistic>.out`. By default
 the same run also normalises them over all chromosomes together. The
 result goes into a `.norm` file beside the `.out`, along with a summary in
 100 kb windows. With `--no-norm`, houki writes only the `.out` files.
+Every run also writes its report to `<PREFIX>.log` and its settings to
+`<PREFIX>.settings.json`, as JSON for programs to read.
 `houki norm` normalises the outputs of separate runs together, for example
 when a genome was split by chromosome over several machines. The scores
 are standardised by mean and SD by default. The median, the MAD,
@@ -216,9 +218,13 @@ output column.
 
 ## Documentation
 
+- [workflow.md](docs/workflow.md) is the order to work in, from a VCF to a
+  list of candidates, and links the page for each step.
 - [usage.md](docs/usage.md) describes every option, output and report.
 - [setup.md](docs/setup.md) covers the settings that depend on the data,
   what to choose and how to check the choice on your own data.
+- [null.md](docs/null.md) builds tail cutoffs from simulated neutral data,
+  for scores that the genome-wide normalisation can only rank.
 - [compatibility.md](docs/compatibility.md) gives the houki command for
   each selscan run and lists every difference between the two.
 - [algorithm.md](docs/algorithm.md) explains how the PBWT finds every

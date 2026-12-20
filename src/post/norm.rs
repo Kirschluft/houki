@@ -1192,11 +1192,12 @@ impl crate::runlog::Report for NormReport<'_> {
         if 100 * left > total {
             let mut line = format!(
                 "{}: {} of {} loci not normalised, because their frequency bins hold \
-                 fewer than {MIN_PER_BIN} loci.",
+                 fewer than {MIN_PER_BIN} loci",
                 self.source,
                 crate::runlog::thousands(left as u64),
                 crate::runlog::thousands(total as u64),
             );
+            let mut remedy = "";
             if self.bins.grouping != Grouping::Genome {
                 let small: Vec<&str> = self
                     .bins
@@ -1207,14 +1208,14 @@ impl crate::runlog::Report for NormReport<'_> {
                     .collect();
                 if let Some(first) = small.first() {
                     line += &format!(
-                        " in {} of {} groups (first: {first}).\nPool small \
-                         chromosomes with --norm-groups.",
+                        ", in {} of {} groups (first: {first})",
                         small.len(),
                         self.bins.groups.len()
                     );
+                    remedy = "\nPool small chromosomes with --norm-groups.";
                 }
             }
-            h.push(line);
+            h.push(format!("{line}.{remedy}"));
         }
         if self.unbinned > 0 {
             h.push(format!(

@@ -417,6 +417,8 @@ The modules, in the order data flows through them:
 - `textio.rs` opens input in batches for the parsing threads, and writes
   plain or BGZF output.
 - `runlog.rs` writes the run report on stderr and in `<PREFIX>.log`.
+- `settings.rs` holds the settings record, `<PREFIX>.settings.json`: its
+  one writer and reader, and the log's parameter lines printed from it.
 - `counters.rs` and `trace.rs` hold the work counters and the work trace,
   compiled in only with `--features counters` and `--features trace`.
 

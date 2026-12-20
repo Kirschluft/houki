@@ -35,8 +35,9 @@ build:
 	$(CARGO) build --release
 
 ## check          fmt check, strict lint, the fast test suite and the generated docs (pre-commit gate)
-# The evaluation scripts' self-tests run only when prototype/ changed
-# since they last passed (EVAL_STAMP); `make test` always runs them.
+# The evaluation scripts' self-tests run only when prototype/ or
+# scripts/simnull.py changed since they last passed (EVAL_STAMP); `make test`
+# always runs them.
 # EVAL_STAMP is defined here: make expands a rule's prerequisites as it reads
 # the rule, so a later definition left check without it.
 EVAL_STAMP := target/test-eval.stamp
@@ -65,7 +66,8 @@ test-oracle:
 test-bench:
 	$(PY) -I bench/quick_test.py
 
-$(EVAL_STAMP): $(wildcard prototype/*.py prototype/evaluation/*.py prototype/evaluation/*.slim)
+$(EVAL_STAMP): $(wildcard prototype/*.py prototype/evaluation/*.py prototype/evaluation/*.slim) \
+              scripts/simnull.py
 	$(MAKE) test-eval
 	@mkdir -p $(dir $@) && touch $@
 
@@ -81,6 +83,8 @@ test-eval:
 	$(PY) -I prototype/evaluation/chicken/test_chicken_map.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_shape.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_merge.py $(CURDIR)/target/release/houki
+	$(PY) -I prototype/evaluation/test_simnull.py $(CURDIR)/target/release/houki
+	$(PY) -I prototype/evaluation/test_simnull_eval.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_mapfloor.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_mapscore.py $(CURDIR)/target/release/houki
 

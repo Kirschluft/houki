@@ -24,6 +24,38 @@ follow [Semantic Versioning](https://semver.org/).
   to a gap over `--max-gap`, which a sweep can leave behind.
 - Each warning and hint states what happened and then what to do about it,
   on a line of its own.
+- Every run writes `<PREFIX>.settings.json`: the run's settings as JSON,
+  per statistic, after defaults and `--recommended` are applied.
+  `houki norm` writes one beside its normalised file and carries the scan's
+  settings over from its inputs' records, so a normalised file has one
+  complete record. It warns when its inputs were scanned with different
+  settings.
+- The log's parameters are printed from that record, one line per
+  statistic for the scan, the normalisation and the windows.
+- A hint about small frequency bins under `--norm-by chrom` no longer
+  breaks its sentence in two.
+- In the help, `--no-norm` is listed with the normalisation, and
+  `houki norm` lists `--layout`, `--log` and `--threads` with its own
+  options. `--crit-val` and `--win-crit` no longer name iHS alone, and
+  `houki norm --log` states its default for every statistic.
+
+### Tools
+
+- `scripts/simnull.py` builds tail cutoffs from simulated neutral data: it
+  simulates neutral regions with msprime under a demography you give it,
+  scans them with houki as you scanned your own data, and reports the score
+  a neutral locus or window reaches with probability 1% or 0.1%. With the
+  directory of your own scan it takes the statistics and every option from
+  the scan's settings record, places each of your windows against the null
+  and checks that both sides were scanned alike. Any species works
+  through a demes model or stdpopsim, and chicken and human are built in.
+  [docs/null.md](docs/null.md) describes it.
+
+### Documentation
+
+- [docs/workflow.md](docs/workflow.md) is the order to work in, from
+  preparing the VCF to reading the candidates, with the page for each step
+  linked from it.
 
 ### Install
 

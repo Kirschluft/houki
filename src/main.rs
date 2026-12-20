@@ -13,6 +13,7 @@ use houki::run::{
     self, Advice, NormFilesSpec, NormSpec, OutputSpec, ReadSpec, ScanSpec, Stat, StatSpec,
 };
 use houki::runlog::{Block, RunLog, command_line, log_path, utc_now};
+use houki::settings::{self, Normalisation, Value};
 use houki::textio::Encoding;
 use houki::{
     DEFAULT_GAP_SCALE_BP, DEFAULT_MAX_EXTEND_BP, DEFAULT_MAX_EXTEND_NSL, DEFAULT_MAX_GAP_BP, Gaps,
@@ -24,7 +25,8 @@ use houki::{
 /// PBWT-accelerated haplotype statistics: iHS, nSL, XP-EHH, XP-nSL, Rsb, iHH12, H12
 ///
 /// Statistics are chosen by flag; at least one is required. Each statistic
-/// writes <PREFIX>.<statistic>.out, and every run writes <PREFIX>.log.
+/// writes <PREFIX>.<statistic>.out, and every run writes its report to
+/// <PREFIX>.log and its settings to <PREFIX>.settings.json, as JSON.
 /// houki norm normalises the outputs of separate runs jointly.
 #[derive(Parser)]
 #[command(
@@ -188,10 +190,11 @@ struct Input {
 struct Output {
     /// Output prefix
     ///
-    /// Writes <PREFIX>.<statistic>.out and <PREFIX>.log. A name ending in
-    /// .out is used as the output file while one statistic runs, and its log
-    /// is the same name with .log for .out; a special file such as /dev/null
-    /// takes every output and gets no log.
+    /// Writes <PREFIX>.<statistic>.out, <PREFIX>.log and
+    /// <PREFIX>.settings.json. A name ending in .out is used as the output
+    /// file while one statistic runs, and its log and settings are the same
+    /// name with .log and .settings.json for .out; a special file such as
+    /// /dev/null takes every output and gets neither.
     #[arg(long, value_name = "PREFIX", default_value = "houki")]
     out: String,
     /// Compress the output: <PREFIX>.<statistic>.out.gz
@@ -230,9 +233,9 @@ struct RunOptions {
     /// Write when and on which worker each chunk was scanned (development)
     #[arg(long, value_name = "FILE", hide = true)]
     trace_chunks: Option<String>,
-    /// Threads per scan on panels of 100,000 haplotypes and more (default:
-    /// chosen per panel); 1 turns the split off, e.g. when other jobs keep
-    /// every CPU busy
+    /// Threads per scan on panels of 100,000 haplotypes and more; 1 turns the
+    /// split off, e.g. when other jobs keep every CPU busy [default: chosen
+    /// per panel]
     #[arg(long, value_name = "K", value_parser = clap::value_parser!(u32).range(1..))]
     team: Option<u32>,
 }
@@ -421,7 +424,84 @@ const RECOMMENDED: &[(Key, Setting)] = &[
 struct Given {
     recommended: bool,
     ids: Vec<String>,
+    /// The scoring options as they were given, to repeat the scan on other
+    /// data (`REPEATED`).
+    scan_args: Vec<String>,
 }
+
+/// The options that decide a scan's scores and can be given again on other
+/// data, in the order of the help, and whether a value follows each. A
+/// record's `scan_args` are those of them the command line gave.
+const REPEATED: &[(&str, bool)] = &[
+    ("maf", true),
+    ("keep_low_freq", false),
+    ("map_floor", true),
+    ("unphased", false),
+    ("h12_window", true),
+    ("h12_step", true),
+    ("recommended", false),
+    ("cutoff", true),
+    ("max_extend", true),
+    ("gap_scale", true),
+    ("max_extend_nsl", true),
+    ("max_gap", true),
+    ("trunc_ok", false),
+    ("alt", false),
+    ("wagh", false),
+];
+
+/// Every other option of a scan: the files and what is read from them, the
+/// statistics, what is written and how the run is run, and the
+/// normalisation and windows, which a record spells out for each statistic
+/// (`norm_args`). A new option goes into one of the two lists.
+#[cfg(test)]
+const NOT_REPEATED: &[&str] = &[
+    "vcf",
+    "pop",
+    "ref_pop",
+    "map",
+    "ancestral",
+    "strict",
+    "chrom",
+    "region",
+    "no_index",
+    "out",
+    "gzip",
+    "layout",
+    "threads",
+    "timing",
+    "trace_chunks",
+    "team",
+    "ihs",
+    "nsl",
+    "xpehh",
+    "xpnsl",
+    "rsb",
+    "ihh12",
+    "h12",
+    "separate_passes",
+    "no_norm",
+    "bins",
+    "bin_width",
+    "bin_mode",
+    "crit_val",
+    "crit_percent",
+    "density_norm",
+    "density_window",
+    "norm_center",
+    "norm_scale",
+    "p_value",
+    "p_adjust",
+    "norm_by",
+    "norm_groups",
+    "no_windows",
+    "winsize",
+    "win_step",
+    "win_offset",
+    "min_snps",
+    "qbins",
+    "win_crit",
+];
 
 impl Given {
     fn new(m: &ArgMatches) -> Given {
@@ -430,9 +510,21 @@ impl Given {
             .map(|id| id.as_str().to_string())
             .filter(|id| m.value_source(id) == Some(ValueSource::CommandLine))
             .collect();
+        let scan_args = REPEATED
+            .iter()
+            .filter(|(id, _)| ids.iter().any(|g| g == id))
+            .flat_map(|&(id, takes)| {
+                let value = takes
+                    .then(|| m.get_raw(id).and_then(|mut v| v.next_back()))
+                    .flatten()
+                    .map(|v| v.to_string_lossy().into_owned());
+                std::iter::once(format!("--{}", id.replace('_', "-"))).chain(value)
+            })
+            .collect();
         Given {
             recommended: ids.iter().any(|id| id == "recommended"),
             ids,
+            scan_args,
         }
     }
 
@@ -702,7 +794,7 @@ struct NormChoice {
     /// crit 1 above the top cutoff, -1 below the bottom one; iHH12 the same,
     /// crit 1 above the top cutoff only. To normalise separate runs jointly (one per chromosome,
     /// say), run them with --no-norm and then houki norm on their outputs.
-    #[arg(long)]
+    #[arg(long, help_heading = "Normalisation")]
     no_norm: bool,
     #[command(flatten)]
     options: NormOptions,
@@ -730,7 +822,7 @@ struct NormOptions {
     /// in one bin, so there can be fewer bins. iHS and nSL only.
     #[arg(long, value_enum, value_name = "MODE", default_value_t = BinModeArg::Width, conflicts_with = "bin_width")]
     bin_mode: BinModeArg,
-    /// Mark |norm_ihs| (|norm_nsl|) >= this in the crit column
+    /// Mark normalised scores at least this far from 0 in the crit column
     #[arg(long, value_name = "X", default_value_t = 2.0)]
     crit_val: f64,
     /// Mark the most extreme fraction P instead (two tails; 0 < P < 1)
@@ -917,9 +1009,9 @@ struct WindowOptions {
     /// Rank windows within this many bins of locus count
     #[arg(long, value_name = "N", default_value_t = 10)]
     qbins: usize,
-    /// In windows, a locus is extreme at |norm_ihs| >= X [default: the crit cutoffs]
+    /// In windows, a locus is extreme at a normalised score X from 0 [default: the crit cutoffs]
     ///
-    /// Positive at norm_ihs >= X, negative at <= -X. Without it, the cutoffs
+    /// Positive at a score >= X, negative at <= -X. Without it, the cutoffs
     /// of --crit-val or --crit-percent.
     #[arg(long, value_name = "X")]
     win_crit: Option<f64>,
@@ -972,7 +1064,9 @@ enum Command {
 /// (BGZF for a .gz input). For
 /// runs split over machines: houki --ihs --no-norm --chrom 1 ..., one per
 /// chromosome, then houki norm --ihs --files on all of them. Reads houki's
-/// and selscan's outputs, plain or detail layout, plain or gzip.
+/// and selscan's outputs, plain or detail layout, plain or gzip. Writes
+/// <first normalised file>.settings.json, with the scan's settings carried
+/// over from the records beside the inputs.
 #[derive(clap::Args)]
 #[command(group(ArgGroup::new("statistic").required(true).args(["ihs", "nsl", "xpehh", "xpnsl", "rsb", "ihh12"])))]
 struct NormCommand {
@@ -998,19 +1092,19 @@ struct NormCommand {
     /// Outputs of the one statistic to normalise together
     #[arg(long, value_name = "FILE", num_args = 1.., required = true)]
     files: Vec<String>,
-    #[command(flatten)]
-    norm: NormOptions,
-    #[command(flatten)]
-    windows: WindowOptions,
     /// Window columns: detail (more statistics added) or plain
     #[arg(long, value_enum, default_value_t = Layout::Detail)]
     layout: Layout,
-    /// Log file [default: <first file>.<BINS>bins.norm.log]
+    /// Log file [default: <first normalised file>.log]
     #[arg(long, value_name = "FILE")]
     log: Option<String>,
     /// Files written at once [default: the physical cores]
     #[arg(long, value_name = "N")]
     threads: Option<usize>,
+    #[command(flatten)]
+    norm: NormOptions,
+    #[command(flatten)]
+    windows: WindowOptions,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -1239,28 +1333,6 @@ impl Args {
         }
     }
 
-    /// One parameter over the statistics in `keys` that this run has:
-    /// one value when they agree, else each with its statistic. None when
-    /// the run has none of them.
-    fn per_key(&self, keys: &[Key], f: impl Fn(&EhhOptions) -> String) -> Option<String> {
-        let vals: Vec<(Key, String)> = self
-            .keys()
-            .into_iter()
-            .filter(|k| keys.contains(k))
-            .map(|k| (k, f(&self.ehh(k))))
-            .collect();
-        let first = vals.first()?.1.clone();
-        if vals.iter().all(|(_, v)| *v == first) {
-            Some(first)
-        } else {
-            let each: Vec<String> = vals
-                .iter()
-                .map(|(k, v)| format!("{v} ({})", k.label()))
-                .collect();
-            Some(each.join(", "))
-        }
-    }
-
     /// The run's spec: its reads, statistics and outputs; an error is a
     /// usage error.
     fn scan_spec(&self, threads: usize) -> Result<ScanSpec, StartError> {
@@ -1462,171 +1534,152 @@ impl Args {
         })
     }
 
-    /// The parameters as used, defaults included, for the log.
-    fn parameters(&self, spec: &ScanSpec, threads_note: &str) -> String {
-        let (input, ehh, stats) = (&self.input, &self.ehh, &self.statistics);
-        let mut lines: Vec<(&str, String)> = Vec::new();
-        let vcf = if spec.vcf == "-" {
-            "- (standard input)".to_string()
-        } else {
-            spec.vcf.clone()
-        };
-        lines.push(("vcf", vcf));
+    /// The run's settings record (src/settings.rs): every setting as used,
+    /// defaults and --recommended applied, each statistic's own.
+    fn record(&self, spec: &ScanSpec) -> Value {
+        let (input, stats) = (&self.input, &self.statistics);
+        let regions: Vec<String> = spec.regions().iter().map(|r| r.to_string()).collect();
+        let mut statistics = Vec::new();
         for st in spec.stats() {
             let out = &st.output;
-            let gz = if out.encoding == Encoding::Bgzf {
-                ", BGZF"
-            } else {
-                ""
+            let normalisation = out.norm.as_ref().map(|n| {
+                (
+                    Normalisation {
+                        bins: n.bins,
+                        crit: n.crit,
+                        method: n.method,
+                        grouping: &n.grouping,
+                        density: n.density,
+                        windows: n.windows.as_ref(),
+                    },
+                    n.file.as_str(),
+                )
+            });
+            let files = match &normalisation {
+                Some((n, file)) => n.files(&out.file, Some(file)),
+                None => settings::raw_files(&out.file),
             };
-            lines.push((
-                st.stat.name(),
-                format!("{} ({:?} layout{gz})", out.file, out.layout),
+            statistics.push((
+                st.stat.name().to_string(),
+                settings::map([
+                    ("scan", self.scan_settings(&st.stat)),
+                    ("scan_args", self.given.scan_args.clone().into()),
+                    ("norm", normalisation.as_ref().map(|(n, _)| n.norm()).into()),
+                    (
+                        "windows",
+                        normalisation
+                            .as_ref()
+                            .map_or(Value::Null, |(n, _)| n.windows()),
+                    ),
+                    (
+                        "norm_args",
+                        normalisation.as_ref().map(|(n, _)| n.args()).into(),
+                    ),
+                    ("files", Value::List(vec![files])),
+                ]),
             ));
         }
-        let regions = if spec.regions().is_empty() {
-            "all".to_string()
+        let mut record = settings::head("scan");
+        record.extend([
+            (
+                "input".to_string(),
+                settings::map([
+                    ("vcf", spec.vcf.as_str().into()),
+                    ("pop", input.pop.clone().into()),
+                    ("ref_pop", input.ref_pop.clone().into()),
+                    ("map", input.map.clone().into()),
+                    ("regions", regions.into()),
+                    ("ancestral", input.ancestral.into()),
+                    ("strict", input.strict.into()),
+                    ("no_index", input.no_index.into()),
+                ]),
+            ),
+            (
+                "output".to_string(),
+                settings::map([
+                    ("out", self.output.out.as_str().into()),
+                    ("gzip", self.output.gzip.into()),
+                    (
+                        "layout",
+                        match self.output.layout {
+                            Layout::Detail => "detail",
+                            Layout::Plain => "plain",
+                        }
+                        .into(),
+                    ),
+                ]),
+            ),
+            (
+                "run".to_string(),
+                settings::map([
+                    ("threads", spec.threads.into()),
+                    ("team", spec.team.into()),
+                    ("separate_passes", stats.separate_passes.into()),
+                ]),
+            ),
+            ("statistics".to_string(), Value::Map(statistics)),
+        ]);
+        Value::Map(record)
+    }
+
+    /// The settings that decide one statistic's scores, each under the name
+    /// of its option and only where the statistic reads it.
+    fn scan_settings(&self, stat: &Stat) -> Value {
+        let (input, stats) = (&self.input, &self.statistics);
+        let key = match stat {
+            Stat::Ihs(_) => Some(Key::Ihs),
+            Stat::Nsl(_) => Some(Key::Nsl),
+            Stat::Unphased(u) if u.nsl => Some(Key::UnphasedNsl),
+            Stat::Unphased(_) => Some(Key::UnphasedIhs),
+            Stat::Ihh12(_) => Some(Key::Ihh12),
+            Stat::XpEhh(_) => Some(Key::XpEhh),
+            Stat::XpNsl(_) => Some(Key::XpNsl),
+            Stat::Rsb(_) => Some(Key::Rsb),
+            Stat::H12(_) => None,
+        };
+        let two = matches!(key, Some(Key::XpEhh | Key::XpNsl | Key::Rsb));
+        let mut m: Vec<(&str, Value)> = Vec::new();
+        if !two {
+            m.push(("maf", input.maf.unwrap_or(DEFAULT_MAF).into()));
+            m.push(("keep_low_freq", input.keep_low_freq.into()));
+        }
+        let Some(key) = key else {
+            m.push(("h12_window", (stats.h12_window as u64).into()));
+            m.push(("h12_step", (stats.h12_step as u64).into()));
+            return Value::Map(m.into_iter().map(|(k, v)| (k.to_string(), v)).collect());
+        };
+        let e = self.ehh(key);
+        m.push(("unphased", input.unphased.into()));
+        // nSL has no cutoff: its curves end at the site limit.
+        if !matches!(key, Key::Nsl | Key::UnphasedNsl) {
+            m.push(("cutoff", e.cutoff.into()));
+        }
+        if key.counts_sites() {
+            m.push(("max_extend_nsl", e.max_extend_nsl.into()));
         } else {
-            let r: Vec<String> = spec.regions().iter().map(|r| r.to_string()).collect();
-            r.join(" ")
-        };
-        lines.push(("regions", regions));
-        lines.push((
-            "samples",
-            match (&input.pop, &input.ref_pop) {
-                (None, _) => "all".to_string(),
-                (Some(p), None) => format!("--pop {p}"),
-                (Some(p), Some(r)) => format!("--pop {p}, --ref-pop {r}"),
-            },
-        ));
-        lines.push((
-            "distance",
-            match &input.map {
-                Some(m) => format!(
-                    "genetic, from {m} (iHH in its units); max-extend and gap scale physical"
-                ),
-                None => "physical, Mb".to_string(),
-            },
-        ));
-        if let Some(f) = input.map_floor {
-            lines.push((
-                "map floor",
-                format!(
-                    "every map interval at least {f} of its chromosome's mean rate, \
-                     the rest scaled to keep its cM"
-                ),
-            ));
+            m.push(("max_extend", e.max_extend.into()));
         }
-        if stats.ihs || stats.nsl || stats.ihh12 || stats.h12 {
-            lines.push(("maf", format!("{}", input.maf.unwrap_or(DEFAULT_MAF))));
-            if input.keep_low_freq {
-                lines.push(("keep-low-freq", "true".to_string()));
-            }
+        m.push(("gap_scale", e.gap_scale.into()));
+        m.push(("max_gap", e.max_gap.into()));
+        m.push(("trunc_ok", e.trunc_ok.into()));
+        if key != Key::Rsb {
+            m.push(("alt", e.alt.into()));
         }
-        if stats.h12 {
-            lines.push((
-                "h12 windows",
-                format!("{} sites, every {}", stats.h12_window, stats.h12_step),
-            ));
+        if matches!(key, Key::XpEhh | Key::XpNsl) {
+            m.push(("wagh", e.wagh.into()));
         }
-        if stats.xpehh || stats.xpnsl || stats.rsb {
-            lines.push((
-                "xp sites",
-                "polymorphic in both populations (no MAF)".into(),
-            ));
-        }
-        let derived = if input.ancestral {
-            "the allele that is not INFO/AA (--ancestral)"
-        } else {
-            "ALT (1)"
-        };
-        lines.push(("derived", derived.into()));
-        lines.push(("strict", input.strict.to_string()));
-        lines.push(("threads", format!("{}{threads_note}", spec.threads)));
-        if self.given.recommended {
-            lines.push(("recommended", self.recommended()));
-        }
-        let off = |zero: bool, what: &str| {
-            if zero {
-                format!(" ({what})")
+        // A statistic that counts sites is the same on a map and in base
+        // pairs, so it has no distance to name.
+        if !key.counts_sites() {
+            let distance = if input.map.is_some() {
+                "genetic"
             } else {
-                String::new()
-            }
-        };
-        use Key::*;
-        let all = [Ihs, Nsl, UnphasedIhs, UnphasedNsl, Ihh12, XpEhh, XpNsl, Rsb];
-        let cutoff = [Ihs, UnphasedIhs, Ihh12, XpEhh, Rsb];
-        lines.push((
-            "cutoff",
-            self.per_key(&cutoff, |e| e.cutoff.to_string())
-                .unwrap_or_else(|| ehh.cutoff.to_string()),
-        ));
-        if let Some(v) = self.per_key(&cutoff, |e| {
-            format!("{} bp{}", e.max_extend, off(e.max_extend == 0, "unlimited"))
-        }) {
-            lines.push(("max-extend", v));
-        }
-        lines.push((
-            "gap-scale",
-            self.per_key(&all, |e| {
-                format!("{} bp{}", e.gap_scale, off(e.gap_scale <= 0.0, "off"))
-            })
-            .unwrap_or_else(|| format!("{} bp{}", ehh.gap_scale, off(ehh.gap_scale <= 0.0, "off"))),
-        ));
-        if let Some(v) = self.per_key(&[Nsl, UnphasedNsl, XpNsl], |e| {
-            format!(
-                "{} sites{}",
-                e.max_extend_nsl,
-                off(e.max_extend_nsl == 0, "unlimited")
-            )
-        }) {
-            lines.push(("max-extend-nsl", v));
-        }
-        if input.unphased {
-            lines.push(("genotypes", "unphased (--unphased)".into()));
-        }
-        // Every statistic but H12 (which has no key) drops a locus past a long gap.
-        if let Some(v) = self.per_key(&all, |e| {
-            format!("{} bp{}", e.max_gap, off(e.max_gap == 0, "off"))
-        }) {
-            lines.push(("max-gap", v));
-        }
-        if ehh.trunc_ok {
-            lines.push((
-                "trunc-ok",
-                "curves that reach a chromosome's end reported".into(),
-            ));
-        }
-        if ehh.alt {
-            lines.push((
-                "homozygosity",
-                "squared haplotype frequencies (--alt)".into(),
-            ));
-        }
-        if ehh.wagh {
-            lines.push((
-                "xp pairs",
-                "within each population's core alleles (--wagh)".into(),
-            ));
-        }
-        let xp = [stats.xpehh, stats.xpnsl, stats.rsb]
-            .into_iter()
-            .filter(|&b| b)
-            .count();
-        if (stats.ihs && stats.nsl) || xp > 1 {
-            let passes = if stats.separate_passes {
-                "one per statistic (--separate-passes)"
-            } else {
-                "iHS with nSL, XP-EHH and XP-nSL with Rsb"
+                "physical"
             };
-            lines.push(("passes", passes.into()));
+            m.push(("distance", distance.into()));
+            m.push(("map_floor", input.map_floor.into()));
         }
-        let width = lines.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
-        let mut s = String::from("parameters:\n");
-        for (k, v) in lines {
-            s += &format!("  {k:<width$}  {v}\n");
-        }
-        s
+        Value::Map(m.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
     }
 }
 
@@ -1688,7 +1741,7 @@ pub(crate) fn dry_start(argv: &[String], found: &Cores) -> &'static str {
     };
     match start(&matches, found) {
         Ok(Start::Scan(s)) => {
-            s.args.parameters(&s.spec, "");
+            settings::text(&s.args.record(&s.spec), None);
             if s.args.given.recommended {
                 s.args.recommended();
             }
@@ -1771,10 +1824,24 @@ fn main() {
     if args.statistics.nsl && args.input.map.is_some() {
         log.hint("nSL counts sites, so --map does not change it.");
     }
-    log.detail(args.parameters(&spec, &note));
+    let record = args.record(&spec);
+    let record_file = settings::settings_path(&args.output.out);
+    log.detail(settings::text(&record, record_file.as_deref()));
     if let Err(e) = run::scan(&spec, &mut log) {
         log.error(e);
         std::process::exit(1);
+    }
+    write_record(record_file.as_deref(), &record);
+}
+
+/// Write a run's settings record once the run has succeeded. A record that
+/// cannot be written costs the run nothing but the record, so it is said
+/// and the run still ends well.
+fn write_record(path: Option<&str>, record: &Value) {
+    if let Some(path) = path
+        && let Err(e) = std::fs::write(path, record.write())
+    {
+        eprintln!("warning: cannot write the settings to {path}: {e}");
     }
 }
 
@@ -1803,13 +1870,7 @@ fn norm_spec(cmd: NormCommand, threads: usize) -> Result<NormFilesSpec, String> 
         return Err("--density-norm standardises iHH12: it needs --ihh12".to_string());
     }
     let windows = cmd.windows.parse()?;
-    let norm_file = if density.is_some() {
-        density_norm_path(&cmd.files[0])
-    } else if bins == BinSpec::Single {
-        xp_norm_path(&cmd.files[0])
-    } else {
-        norm_path(&cmd.files[0], bins.step_and_count().1)
-    };
+    let norm_file = norm_file(&cmd.files[0], bins, density);
     let log_file = cmd
         .log
         .clone()
@@ -1829,11 +1890,76 @@ fn norm_spec(cmd: NormCommand, threads: usize) -> Result<NormFilesSpec, String> 
     })
 }
 
+/// The normalised file `houki norm` writes for one of its inputs
+/// (`post::files`): named by the bins, or by the one bin or the density.
+fn norm_file(file: &str, bins: BinSpec, density: Option<DensitySpec>) -> String {
+    if density.is_some() {
+        density_norm_path(file)
+    } else if bins == BinSpec::Single {
+        xp_norm_path(file)
+    } else {
+        norm_path(file, bins.step_and_count().1)
+    }
+}
+
+/// houki norm's settings record: its own normalisation, and the scan
+/// settings of its inputs carried over from their records.
+fn norm_record(spec: &NormFilesSpec, carried: &settings::Carried) -> Value {
+    let n = Normalisation {
+        bins: spec.bins,
+        crit: spec.crit,
+        method: spec.method,
+        grouping: &spec.grouping,
+        density: spec.density,
+        windows: spec.windows.as_ref(),
+    };
+    let files: Vec<Value> = spec
+        .files
+        .iter()
+        .map(|f| n.files(f, Some(&norm_file(f, spec.bins, spec.density))))
+        .collect();
+    let mut record = settings::head("norm");
+    record.extend([
+        (
+            "input".to_string(),
+            settings::map([("files", spec.files.clone().into())]),
+        ),
+        (
+            "output".to_string(),
+            settings::map([
+                (
+                    "layout",
+                    if spec.detail { "detail" } else { "plain" }.into(),
+                ),
+                ("log", spec.log_file.as_str().into()),
+            ]),
+        ),
+        (
+            "run".to_string(),
+            settings::map([("threads", spec.threads.into())]),
+        ),
+        (
+            "statistics".to_string(),
+            settings::map([(
+                spec.stat,
+                settings::map([
+                    ("scan", carried.scan.clone()),
+                    ("scan_args", carried.scan_args.clone()),
+                    ("norm", n.norm()),
+                    ("windows", n.windows()),
+                    ("norm_args", n.args().into()),
+                    ("files", Value::List(files)),
+                ]),
+            )]),
+        ),
+    ]);
+    Value::Map(record)
+}
+
 /// houki norm: normalise outputs jointly. Returns the exit status.
 fn norm_files(spec: NormFilesSpec) -> i32 {
-    let (bins, crit, threads) = (spec.bins, spec.crit, spec.threads);
+    let threads = spec.threads;
     let log_file = spec.log_file.clone();
-    let nbins = bins.step_and_count().1;
     let mut log = match RunLog::open(Some(log_file.clone())) {
         Ok(log) => log,
         Err(e) => {
@@ -1855,25 +1981,56 @@ fn norm_files(spec: NormFilesSpec) -> i32 {
     head.row("log", "", log_file.clone());
     head.row("threads", "", threads.to_string());
     log.block(&head);
+    let carried = settings::carried(&spec.files, spec.stat);
+    let record = norm_record(&spec, &carried);
+    let record_file =
+        settings::norm_settings_path(&norm_file(&spec.files[0], spec.bins, spec.density));
     log.detail(format!(
-        "\ncommand: {}\nstarted: {}\nparameters:\n  files       {}\n  \
-         bins        {nbins}{}\n  crit        {}\n  threads     {threads}\n",
+        "\ncommand: {}\nstarted: {}\n{}",
         command_line(),
         utc_now(),
-        spec.files.join(" "),
-        match bins {
-            BinSpec::Width(w) => format!(" (width {w})"),
-            BinSpec::Count(_) => String::new(),
-            BinSpec::Quantile(_) => " (equal-count)".to_string(),
-            BinSpec::Single => " (XP-EHH: one genome-wide bin)".to_string(),
-        },
-        crit,
+        settings::text(&record, Some(&record_file)),
     ));
+    if let Some((first, other, setting, a, b)) = &carried.differ {
+        let setting = setting.replace('_', "-");
+        log.warn(format!(
+            "{first} was scanned with {setting} {a} and {other} with {setting} {b}, so \
+             their scores are not measured alike.\n\
+             Scan them with the same settings before normalising them together."
+        ));
+    }
     match run::norm_files(&spec, &mut log) {
-        Ok(()) => 0,
+        Ok(()) => {
+            write_record(Some(&record_file), &record);
+            0
+        }
         Err(e) => {
             log.error(e);
             1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_scan_option_is_repeated_or_not() {
+        let repeated: Vec<&str> = REPEATED.iter().map(|(id, _)| *id).collect();
+        let cmd = Args::command();
+        for arg in cmd.get_arguments() {
+            let id = arg.get_id().as_str();
+            if matches!(id, "help" | "version") {
+                continue;
+            }
+            assert!(
+                repeated.contains(&id) != NOT_REPEATED.contains(&id),
+                "--{id} must be in exactly one of REPEATED and NOT_REPEATED"
+            );
+            if let Some((_, takes)) = REPEATED.iter().find(|(r, _)| *r == id) {
+                assert_eq!(*takes, arg.get_action().takes_values(), "--{id}");
+            }
         }
     }
 }

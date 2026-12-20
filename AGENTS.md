@@ -2,11 +2,11 @@
 
 **What this is.** A command-line program, in Rust, that reads a VCF of
 genotypes and writes tables of haplotype-based selection statistics: iHS,
-nSL, XP-EHH, XP-nSL, iHH12, H12 and unphased iHS/nSL/XP, normalised as
+nSL, XP-EHH, XP-nSL, Rsb, iHH12, H12 and unphased iHS/nSL/XP, normalised as
 `selscan norm` does. It is a faster, PBWT-based reimplementation, checked
-line by line against selscan v3.1.0 (`--pmap`) and scikit-allel. The work
-is algorithmic (data structures, cache behaviour, threading, numerical
-agreement), not biological.
+line by line against selscan v3.1.0 (`--pmap`), rehh for Rsb, and
+scikit-allel. The work is algorithmic (data structures, cache behaviour,
+threading, numerical agreement), not biological.
 
 **The data.** Everything is simulated (msprime and SLiM,
 `docs/simulation.md`, `prototype/evaluation/`) or public: chicken whole
@@ -25,15 +25,21 @@ Read them before proposing work.
 - Library in `src/` (`lib.rs` lists the modules). Input in `input/`, the
   scan in `pbwt.rs`, `incremental/`, `integrate/` (one file per
   statistic), `scan/` and `schedule.rs`; then `output.rs`, `post/`
-  (normalisation, `houki norm`, windows) and `runlog.rs` (the report).
+  (normalisation, `houki norm`, windows), `runlog.rs` (the report) and
+  `settings.rs` (the settings record, which programs read in place of the
+  log).
   `docs/algorithm.md` explains the layers.
 - CLI in `src/main.rs`. Its `RECOMMENDED` table must match the table in
   `docs/setup.md`.
 - Test support: `src/testutil.rs` (brute forces of every statistic) and
   `tests/common/`.
-- Docs: `README.md` and `docs/` (usage, setup, compatibility, benchmarks,
-  research, testing, simulation, algorithm), `THIRD_PARTY.md`,
-  `CHANGELOG.md`. Measured numbers sit in generated blocks
+- `scripts/simnull.py` builds cutoffs from a simulated null
+  (`docs/null.md`). It takes a scan's settings from the settings record.
+  Its evaluation is `prototype/evaluation/simnull_eval.py`, and
+  `make test-eval` runs the self-tests of both.
+- Docs: `README.md` and `docs/` (workflow, usage, setup, null,
+  compatibility, benchmarks, research, testing, simulation, algorithm),
+  `THIRD_PARTY.md`, `CHANGELOG.md`. Measured numbers sit in generated blocks
   (`bench/docgen.py`, `docs/data/results.json`; `make docs` writes them,
   `make check` checks them). Never edit inside a generated block.
 
@@ -49,6 +55,11 @@ Read them before proposing work.
   no history, no "as in selscan" outside `docs/compatibility.md`. Link
   `docs/benchmarks.md` instead of repeating numbers. Cite versions, not
   dates or commit hashes. Keep tables narrow enough not to wrap on GitHub.
+- `docs/research.md` is the evidence the other pages link to, and mostly
+  agents read it. Keep it exact and complete. Readability passes are for
+  the pages people read.
+- A program reads a run's settings from `<PREFIX>.settings.json`, never
+  from a log.
 - Defaults stay selscan's. Recommendations go through `--recommended` and
   the report's hints.
 - Python dependencies go into `flake.nix`. No heavy crates.
@@ -58,6 +69,9 @@ Read them before proposing work.
 
 ## Workflow
 
+- A feature is built on its own `dev/<name>` branch in a git worktree
+  beside the repository, with `data` and `bench/results` linked in, and
+  reaches main as one squash commit when the user says so.
 - `nix develop` provides the toolchain, selscan's build dependencies, GNU
   time, heaptrack and bcftools.
 - Run `make check` before every commit. It rebuilds `target/release`, so

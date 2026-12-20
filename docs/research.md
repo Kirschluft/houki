@@ -482,6 +482,14 @@ they use.*
   than base pairs do: the map, a rate floor, a constant in the integrals,
   and standardising within rate classes. Data: the simulated regions of
   Sections 3.14 and 3.15.
+- **3.40.** The script that builds a simulated null for any panel
+  (`scripts/simnull.py`): whether it reproduces the cutoffs of Section 3.34,
+  what the panel it reads and the density it thins to do to those cutoffs,
+  what its map and window options change, whether phasing the simulated
+  genotypes is worth its time, whether the null fits the panel statistic by
+  statistic, how much sequence a cutoff needs, and what a genome costs. Data: YRI and CEU on chromosome 22 with the deCODE map, as in
+  Section 3.34; the chicken panel of Section 2.4 at three recombination
+  rates.
 
 ## 3. Results
 
@@ -3545,6 +3553,432 @@ threshold is then exceeded by neutral regions as well.*
   and the runs in base pairs and on the exact map reproduce its iHS
   numbers exactly.
 
+### 3.40 A script for tail cutoffs from a simulated null
+
+Section 3.34 built the simulated null by hand, for one human panel and one
+chicken history. `scripts/simnull.py` does the same for any panel: it reads
+the panel size, the marker density, the missing calls and the genotype
+qualities from a VCF, simulates neutral regions with msprime under a
+demography the user gives, scans them with houki as the user scanned their
+own data, and reports the cutoffs. This experiment asked whether the script
+reproduces Section 3.34's cutoffs on the same panels, what its options cost,
+and how long a genome's worth of neutral sequence takes. It used houki
+1.1.0, msprime 1.4.4, demes 0.2.3, stdpopsim 0.3.0 and Beagle 5.5.
+
+The panels are those of Sections 3.34 and 3.36: the 120 unrelated YRI and
+122 unrelated CEU individuals of the 1000 Genomes high-coverage panel on
+chromosome 22, over the span of the deCODE map (21.7–45.6 Mb), and the 49
+chickens of Section 2.4. The human runs used the script's `human` profile,
+which holds the model of Gutenkunst et al. (2009) as demes text, and its
+mutation rate of 2.35 × 10⁻⁸; the chicken runs its `chicken` profile, the
+model of Wang et al. (2021) with the mutation rate 1.91 × 10⁻⁹ and one of
+the three recombination rates of Elferink et al. (2010). Unless a table
+says otherwise, each run simulated 10 regions of 10 Mb, the script's
+defaults, and normalised them together as `houki norm` normalises a genome.
+Each cutoff carries the jackknife error over its regions. A number is taken
+to reproduce a stored one when the two differ by no more than twice that
+error.
+
+The script reads the panel's error process from the VCF: the mean
+10^(−GQ/10) over the genotypes it reads, and the share of rows at MAF ≥ 0.05
+that hold a missing genotype, which houki skips. It reads at most 200,000
+rows, and where the file is indexed it takes them from twenty stretches that
+hold an equal number of rows each, since coverage varies along a chromosome.
+It also reads every row's position, a fast pass that needs no genotypes, so
+the loci per 10 kb are exact over the whole chromosome.
+
+Whenever iHH12 is among the statistics the script thins the simulation to
+that density, because Section 3.34 found iHH12's window tails depend on it.
+Thinning changes every statistic of the run, so the numbers to reproduce
+from Section 3.34 are those of its thinned condition.
+
+A cutoff is comparable only with scores measured the same way, so the human
+runs appear twice. Every one of them simulates a random stretch of the
+deCODE map; what differs is how the simulated regions are then scored, in
+base pairs, which is the script's default, or on that stretch's map, which
+`--scans-use-map` asks for. Each run is compared with the panel scanned the
+same way. Section 3.34 scanned the panel in base pairs, so the base-pair
+runs are the ones to read against it.
+
+*Table 90. What the script reads from the chicken panel's unfiltered
+genotypes, by chromosome, against every row of that chromosome read with
+bcftools. The rates carry the error of their mean over the stretches.
+Chromosome 21 holds fewer rows than the budget, so it is read whole.*
+
+| chromosome | rows read | of | missing genotypes | rows with one | GQ error |
+|---|---|---|---|---|---|
+| 1 | 200,000 | 2,418,889 | 0.90% ± 0.24% | 7.87% | 0.201% ± 0.040% |
+| 5 | 200,000 | 712,787 | 0.61% ± 0.17% | 6.36% | 0.159% ± 0.035% |
+| 5, every row | 712,787 | 712,787 | 0.45% | 5.53% | 0.130% |
+| 6 | 200,000 | 472,124 | 0.78% ± 0.35% | 7.23% | 0.180% ± 0.050% |
+| 21 | 90,164 | 90,164 | 0.77% | 7.07% | 0.206% |
+| 21, every row | 90,164 | 90,164 | 0.77% | 7.07% | 0.206% |
+
+*Table 91. The human panels against Section 3.34, which simulated the whole
+of chromosome 22 thirty times under the same model and map, thinned it to
+the same density and scored it in base pairs. The two right-hand columns are
+the same simulated regions scored in base pairs and on their stretch of the
+map, each against the panel scanned the same way; the base-pair column is
+the one measured as 3.34 was. Cutoffs of the normalised scores with their
+jackknife error; "share" is a window's share of extreme loci and "largest"
+its largest score.*
+
+| panel | statistic | measure | 3.34 | base pairs | on the map |
+|---|---|---|---|---|---|
+| YRI | iHS | locus, 1% | 2.64 | 2.60 ± 0.03 | 2.73 ± 0.10 |
+| | | locus, 0.1% | 3.48 | 3.50 ± 0.05 | 4.13 ± 0.20 |
+| | | share, 1% | 0.29 | 0.28 ± 0.04 | 0.57 ± 0.07 |
+| | | largest, 1% | 4.38 | 4.52 ± 0.04 | 5.63 ± 0.42 |
+| | nSL | locus, 1% | 2.60 | 2.64 ± 0.03 | 2.64 ± 0.03 |
+| | | share, 1% | 0.26 | 0.26 ± 0.02 | 0.26 ± 0.02 |
+| | | largest, 1% | 4.75 | 5.28 ± 0.27 | 5.28 ± 0.27 |
+| | iHH12 | locus, 1% | 3.92 | 3.28 ± 0.33 | 3.87 ± 0.16 |
+| | | largest, 1% | 5.37 | 3.83 ± 0.32 | 11.52 ± 2.99 |
+| CEU | iHS | locus, 1% | 2.61 | 2.68 ± 0.05 | 2.59 ± 0.04 |
+| | | locus, 0.1% | 3.42 | 3.47 ± 0.05 | 3.39 ± 0.15 |
+| | | share, 1% | 0.41 | 0.38 ± 0.02 | 0.37 ± 0.04 |
+| | | largest, 1% | 4.02 | 4.16 ± 0.26 | 4.32 ± 0.57 |
+| | nSL | locus, 1% | 2.52 | 2.52 ± 0.03 | 2.52 ± 0.03 |
+| | | share, 1% | 0.41 | 0.33 ± 0.07 | 0.33 ± 0.07 |
+| | | largest, 1% | 3.97 | 4.00 ± 0.07 | 4.00 ± 0.07 |
+| | iHH12 | locus, 1% | 3.47 | 3.21 ± 0.34 | 3.44 ± 0.11 |
+| | | largest, 1% | 4.25 | 3.40 ± 0.44 | 7.85 ± 0.92 |
+
+*Table 92. The same YRI null read every way, with the panel read the same
+way as the null. Every column is iHS: the locus cutoff, a window's share of
+extreme loci, its largest score, and the share of the panel's own windows
+that reach that largest score. All but the uniform-rate rows simulate along
+the deCODE map, which holds no crossover over 40% of its span; "100 loci"
+(`--min-snps 100` against the default of 10) and the rate floor
+(`--map-floor 0.05`) are then applied to both sides of that same null. houki
+takes the floor only with a map, so it has no base-pair row. The last two
+rows are Section 3.34's, which scored in base pairs; its uniform-rate run is
+the only one here that is not thinned.*
+
+| the null | scored in | locus, 1% | share, 1% | largest, 1% | panel windows above |
+|---|---|---|---|---|---|
+| the map | base pairs | 2.60 ± 0.03 | 0.28 ± 0.04 | 4.52 ± 0.04 | 2.1% |
+| | the map | 2.73 ± 0.10 | 0.57 ± 0.07 | 5.63 ± 0.42 | 8.4% |
+| the map, 100 loci | base pairs | 2.60 ± 0.03 | 0.27 ± 0.04 | 4.52 ± 0.04 | 2.1% |
+| | the map | 2.73 ± 0.10 | 0.58 ± 0.05 | 5.57 ± 0.36 | 8.9% |
+| the map, floor 0.05 | the map | 2.47 ± 0.03 | 0.29 ± 0.07 | 3.69 ± 0.05 | 12.9% |
+| a uniform rate | base pairs | 2.58 ± 0.04 | 0.22 ± 0.05 | 3.99 ± 0.09 | 4.6% |
+| 3.34, the map | base pairs | 2.64 | 0.29 | 4.38 | 2.9% |
+| 3.34, a uniform rate | base pairs | 2.57 | 0.24 | 3.87 | 5.9% |
+
+*Table 93. What thinning does to iHH12, and what three changes to the way
+the panel is read did about it. The chicken run is the class at 2.1 × 10⁻⁸
+per bp and the human run is YRI at a uniform rate. "Stretches" spreads the
+rows read over the chromosome, "density" takes the loci per 10 kb from every
+row's position, and "region" draws a simulated region where the panel holds
+loci. The last column drops the largest 0.01% of the raw values before
+standardising, which shows how few loci set the cutoff.*
+
+| run | iHH12 locus, 1% | share, 1% | largest, 1% | without the top 0.01% |
+|---|---|---|---|---|
+| chicken, as first built | 1.78 ± 0.09 | 1.000 | 39.97 ± 2.53 | 2.00 |
+| chicken, stretches | 1.96 ± 0.09 | 1.000 | 45.13 ± 4.02 | 2.39 |
+| chicken, density | 3.21 ± 0.37 | 0.770 | 25.41 ± 7.00 | 3.34 |
+| chicken, all three | 1.54 ± 0.38 | 1.000 | 36.94 ± 20.98 | 2.44 |
+| chicken, no thinning | 2.94 ± 0.04 | 0.158 | 6.41 ± 0.29 | 2.95 |
+| human, as first built | 4.33 ± 0.09 | 1.000 | 9.98 ± 0.43 | 4.36 |
+| human, all three | 2.82 ± 0.10 | 0.631 | 11.69 ± 6.72 | 2.85 |
+
+*Table 94. The chicken panel against its profile, one run per recombination
+class, each read on the chromosome of Table 90 for that class. The last
+column is the share of the panel's own 100 kb windows that reach the null's
+1% cutoff of the largest score (iHS, nSL) or of the window value (iHH12,
+H12). These runs thin to the panel's density, which Table 93 shows iHH12
+cannot take here.*
+
+| class, per bp | statistic | locus, 1% | largest, 1% | panel windows above |
+|---|---|---|---|---|
+| 2.1 × 10⁻⁸ | iHS | 2.578 ± 0.014 | 4.21 ± 0.03 | 5.2% |
+| | nSL | 2.587 ± 0.012 | 4.59 ± 0.07 | 2.8% |
+| | iHH12 | 1.54 ± 0.38 | 36.94 ± 20.98 | 0% |
+| | H12 | – | 0.014 ± 0.000 | 98.1% |
+| 3.4 × 10⁻⁸ | iHS | 2.563 ± 0.029 | 4.38 ± 0.09 | 7.5% |
+| | nSL | 2.592 ± 0.021 | 4.39 ± 0.05 | 5.6% |
+| | iHH12 | 0.96 ± 0.12 | 47.62 ± 2.94 | 0% |
+| | H12 | – | 0.013 ± 0.000 | 98.0% |
+| 1.0 × 10⁻⁷ | iHS | 2.602 ± 0.005 | 4.91 ± 0.01 | 7.2% |
+| | nSL | 2.568 ± 0.004 | 4.43 ± 0.08 | 7.4% |
+| | iHH12 | 1.93 ± 0.12 | 34.26 ± 0.57 | 0% |
+| | H12 | – | 0.012 ± 0.000 | 99.3% |
+
+*Table 95. Phase, on the same regions and seeds: the true phase without
+errors, the panel's genotype errors and missing calls, and the same with
+Beagle 5.5 phasing and imputing them. Twenty regions of 10 Mb each, at 20 at
+a time, without thinning. The chicken run is the class at 2.1 × 10⁻⁸ per bp,
+with the panel's 0.20% wrong genotypes and 7.87% of rows lost.*
+
+| panel | statistic | measure | true phase | errors | errors, Beagle |
+|---|---|---|---|---|---|
+| chicken | iHS | locus, 1% | 2.628 ± 0.023 | 2.578 ± 0.005 | 2.576 ± 0.008 |
+| | nSL | locus, 1% | 2.569 ± 0.008 | 2.580 ± 0.006 | 2.569 ± 0.007 |
+| | iHH12 | locus, 1% | 2.943 ± 0.028 | 2.935 ± 0.021 | 2.936 ± 0.024 |
+| | iHH12 | share, 1% | 0.166 ± 0.004 | 0.161 ± 0.002 | 0.160 ± 0.009 |
+| | H12 | window, 1% | 0.0171 ± 0.0003 | 0.0137 ± 0.0000 | 0.0137 ± 0.0004 |
+| | | wall time | 132 s | 118 s | 1,238 s |
+| YRI | iHS | locus, 1% | 2.518 ± 0.055 | 2.518 ± 0.055 | 2.521 ± 0.057 |
+| | iHH12 | locus, 1% | 3.972 ± 0.059 | 3.972 ± 0.059 | 3.972 ± 0.057 |
+| | H12 | window, 1% | 0.0915 ± 0.0016 | 0.0915 ± 0.0016 | 0.0915 ± 0.0017 |
+| | | wall time | 15 s | 15 s | 289 s |
+
+*Table 96. How much simulation a cutoff needs: nested runs of the chicken
+profile at 2.1 × 10⁻⁸ per bp without thinning, each normalised on its own
+regions, the first k of the same 50 regions of 10 Mb. Against Table 60's
+chicken null with gene flow, which used 200 regions of 0.59 and 1.08 Mb.*
+
+| regions | Mb | iHS locus, 1% | iHS share, 1% | iHH12 locus, 1% | iHH12 share, 1% |
+|---|---|---|---|---|---|
+| 5 | 50 | 2.589 ± 0.004 | 0.097 ± 0.001 | 2.918 ± 0.055 | 0.154 ± 0.006 |
+| 10 | 100 | 2.586 ± 0.004 | 0.099 ± 0.001 | 2.940 ± 0.042 | 0.158 ± 0.013 |
+| 20 | 200 | 2.571 ± 0.004 | 0.098 ± 0.003 | 2.936 ± 0.029 | 0.166 ± 0.008 |
+| 50 | 500 | 2.577 ± 0.003 | 0.101 ± 0.001 | 2.936 ± 0.016 | 0.158 ± 0.001 |
+| Table 60 | 118–216 | 2.58 | 0.11 | 2.91 | 0.17 |
+
+*Table 97. Time and peak memory of the chicken profile, iHS only, without
+thinning, measured with GNU time on a quiet machine. The estimate is the one
+the run prints before it starts, from a region of the same length. The last
+row grows the measured 200 Mb at one thread to a genome and is not measured.*
+
+| sequence | threads | estimate | measured | peak memory |
+|---|---|---|---|---|
+| 100 Mb | 1 | 5.5 min | 6.0 min | 1.17 GB |
+| 100 Mb | 40 | 33 s | 1.7 min | 0.35 GB |
+| 1 Gb | 40 | 1.6 min | 4.2 min | 0.45 GB |
+| 200 Mb | 1 | 11.0 min | 11.1 min | 1.16 GB |
+| 1 Gb | 1 | – | 56 min, grown | – |
+
+*Table 98. Whether the null fits the panel, statistic by statistic. The raw
+measure is the quantity a score is built from, and the ratio is the panel's
+median over the null's. "Windows" is the share of the panel's own windows
+that reach the null's 1% cutoff of the largest score, or of the window value
+for H12. The locus cutoff is the null's at 1%, against 2.58 for a normal
+tail. Every run here thins to the panel's density. The two human readings are
+those of Table 91, and the uniform-rate run is the one of Table 93.*
+
+| panel | statistic | raw measure | ratio | windows | locus 1% |
+|---|---|---|---|---|---|
+| chicken, 2.1 × 10⁻⁸ | iHS | iHH of both alleles | 34.2 | 5.2% | 2.58 |
+| | nSL | length in sites | 4.9 | 2.8% | 2.59 |
+| | iHH12 | integrated EHH12 | 45.2 | 0% | 1.54 |
+| | H12 | H12 of the window | 21.8 | 98.1% | – |
+| chicken, 3.4 × 10⁻⁸ | iHS | iHH of both alleles | 53.6 | 7.5% | 2.56 |
+| | nSL | length in sites | 6.9 | 5.6% | 2.59 |
+| | iHH12 | integrated EHH12 | 66.8 | 0% | 0.96 |
+| | H12 | H12 of the window | 28.2 | 98.0% | – |
+| chicken, 1.0 × 10⁻⁷ | iHS | iHH of both alleles | 64.9 | 7.2% | 2.60 |
+| | nSL | length in sites | 8.8 | 7.4% | 2.57 |
+| | iHH12 | integrated EHH12 | 54.8 | 0% | 1.93 |
+| | H12 | H12 of the window | 16.2 | 99.3% | – |
+| YRI, in base pairs | iHS | iHH of both alleles | 0.4 | 2.1% | 2.60 |
+| | nSL | length in sites | 0.9 | 1.7% | 2.64 |
+| | iHH12 | integrated EHH12 | 0.7 | 2.5% | 3.28 |
+| YRI, on the map | iHS | iHH of both alleles | 0.6 | 8.4% | 2.73 |
+| | nSL | length in sites | 0.9 | 1.7% | 2.64 |
+| | iHH12 | integrated EHH12 | 1.3 | 0% | 3.87 |
+| CEU, in base pairs | iHS | iHH of both alleles | 0.5 | 0.8% | 2.68 |
+| | nSL | length in sites | 0.9 | 1.7% | 2.52 |
+| | iHH12 | integrated EHH12 | 0.6 | 2.5% | 3.21 |
+| CEU, on the map | iHS | iHH of both alleles | 0.7 | 6.2% | 2.59 |
+| | nSL | length in sites | 0.9 | 1.7% | 2.52 |
+| | iHH12 | integrated EHH12 | 0.9 | 0.4% | 3.44 |
+| YRI, uniform rate | iHS | iHH of both alleles | 0.8 | 4.6% | 2.58 |
+| | nSL | length in sites | 1.0 | 7.9% | 2.56 |
+| | iHH12 | integrated EHH12 | 1.2 | 0% | 2.82 |
+
+*Table 99. What the standardisation removes before a panel is held against
+its null, for iHS and nSL. "SD" is the standard deviation of the
+unstandardised score in the panel over the null's, and "shift" the distance
+between their means in the null's standard deviations, each the median over
+100 frequency bins that hold 20 loci on both sides. "Beyond" is the share of
+the panel's loci beyond the null's locus cutoff, the panel normalised on
+itself as houki normalises it. "Null's scale" is that share at 1% with the
+panel standardised on the null's mean and standard deviation of each bin.
+The pairs are those of Table 98.*
+
+| panel | statistic | SD | shift | beyond 1% | beyond 0.1% | null's scale |
+|---|---|---|---|---|---|---|
+| chicken, 2.1 × 10⁻⁸ | iHS | 1.72 | 0.75 | 1.11% | 0.18% | 15.7% |
+| | nSL | 1.47 | 0.84 | 0.90% | 0.12% | 11.5% |
+| chicken, 3.4 × 10⁻⁸ | iHS | 1.45 | 0.41 | 0.90% | 0.31% | 9.2% |
+| | nSL | 1.25 | 0.46 | 0.91% | 0.25% | 5.1% |
+| chicken, 1.0 × 10⁻⁷ | iHS | 1.88 | 0.99 | 1.20% | 0.13% | 23.6% |
+| | nSL | 1.68 | 0.52 | 1.06% | 0.24% | 13.8% |
+| YRI, in base pairs | iHS | 1.51 | 0.63 | 1.25% | 0.11% | 15.0% |
+| | nSL | 1.58 | 0.39 | 0.69% | 0.10% | 13.0% |
+| YRI, on the map | iHS | 1.71 | 0.49 | 2.02% | 0.82% | 7.7% |
+| | nSL | 1.58 | 0.39 | 0.69% | 0.10% | 13.0% |
+| CEU, in base pairs | iHS | 1.22 | 0.55 | 0.72% | 0.07% | 6.8% |
+| | nSL | 1.16 | 0.52 | 1.08% | 0.09% | 6.5% |
+| CEU, on the map | iHS | 1.37 | 0.56 | 1.81% | 0.60% | 8.0% |
+| | nSL | 1.16 | 0.52 | 1.08% | 0.09% | 6.5% |
+| YRI, uniform rate | iHS | 1.65 | 0.43 | 1.31% | 0.21% | 17.3% |
+| | nSL | 1.50 | 0.34 | 0.89% | 0.17% | 11.0% |
+
+- **Scored in base pairs the script reproduces Section 3.34.** All twelve CEU
+  cutoffs are within two jackknife errors of the stored ones, and nine of
+  YRI's twelve are, the three locus cutoffs at 1% among them (iHS
+  2.60 ± 0.03 against 2.64, nSL 2.64 ± 0.03 against 2.60, iHH12 3.28 ± 0.33
+  against 3.92), as are both window shares (iHS 0.28 ± 0.04 against 0.29, nSL
+  0.26 ± 0.02 against 0.26). What is left out is iHS's largest window score
+  on YRI, 4.52 ± 0.04 against 4.38, iHH12's, 3.83 ± 0.32 against 5.37, and
+  nSL's locus cutoff at 0.1%, 3.80 ± 0.13 against 3.52 (Table 91).
+- **Reading the scores on the map, not simulating on it, is what raises
+  YRI's window measures.** Both readings are the same regions under the same
+  model, map and seed, so only the scan differs. The script reads the deCODE
+  map of chromosome 22 as 2,391 positions over 23.9 Mb with no crossover over
+  40% of that span, and those steps are where iHS becomes extreme (Section
+  3.37); Section 3.34 dropped their loci from both the real and the simulated
+  data. Scored on the map YRI's iHS window share doubles to 0.57 ± 0.07 and
+  its largest score rises to 5.63 ± 0.42, and five of the twelve cutoffs are
+  then within two errors of the stored ones against nine in base pairs. CEU
+  reads the same map and keeps ten of its twelve, and what moves there is
+  iHH12's window measures (Table 91). nSL is the same in both readings to
+  every digit, because it counts sites and no map can change that. For a
+  user whose own scan had `--map`, a rate floor of 0.05 on both
+  sides brings the share to 0.29 ± 0.07 and the largest score to 3.69 ± 0.05,
+  and a uniform rate of 1.56 × 10⁻⁸ gives 0.22 ± 0.05 against the stored 0.24
+  (Table 92). The script warns when a map holds such steps, and names the
+  floor.
+- **Thinning makes iHH12's cutoffs rest on a handful of loci, and on the
+  chicken panel they are not usable.** Thinning reproduces the panel's
+  spacing, holes included, and the chicken null's EHH12 decays within about
+  60 bp, so a locus whose neighbours are a kilobase or more away integrates
+  over tens of times the usual distance. iHH12 is standardised in one bin, so
+  those loci set its standard deviation: in the chicken run 95 loci of
+  958,634 carry the 1% cutoff, and dropping them moves it from 1.54 to 2.44,
+  while in the same run without thinning dropping ten times as many moves it
+  by 0.05 (Table 93). The cutoff then swings between 1.54 and 3.21 over runs
+  that differ only in which stretches they draw, against 2.94 ± 0.04 without
+  thinning, and its window maximum stays between 25 and 48 against 6.4
+  (Tables 93 and 94). The panel absorbs the same spacing because its own haplotypes are
+  longer: its raw iHH12 has a median of 0.057 against the null's 0.0013.
+  On the human panel the three changes to the way the panel is read bring the
+  cutoff to 2.82 ± 0.10 and make it insensitive to the extreme loci (2.85
+  without them), so there the measure is usable again.
+- **The whole null is off on the chicken panel, not only iHH12, and the
+  statistics differ in what that costs them.** The median of the raw measure
+  is 4.9 to 66.8 times larger in the panel than in the null for every
+  statistic there, and 0.4 to 1.3 times on the human panels (Table 98).
+  Nothing in the fitting panels lies above 1.3 and nothing in the misfitting
+  one below 4.9, so on these two panels a factor of about two separates them,
+  and no other quantity in the table does: the share of windows the null
+  calls extreme for iHS is 5.2 to 7.5% on the chicken panel against 0.8 to
+  8.4% on the human ones, and the locus cutoff sits at 2.52 to 2.73 on both
+  sides for iHS and nSL.
+- **A cutoff compares the shape of a tail, not the size of a score.** The
+  panel and the null are each standardised on their own loci, so what differs
+  between them in mean and spread is gone before a locus is held against a
+  cutoff. Unstandardised, the panel's iHS and nSL spread 1.16 to 1.88 times
+  wider than the null's within a frequency bin, and the bin means lie 0.34 to
+  0.99 of the null's standard deviations apart (Table 99). Standardised on
+  the null's mean and standard deviation, 5.1 to 23.6% of the panel's loci
+  would lie beyond the 1% cutoff, on the human panels (6.5 to 17.3%) as on
+  the chicken one. The ratio of the raw medians does not show this: it calls
+  the human nulls fitting at 0.4 to 1.3 (Table 98).
+- **For single loci the null says little more than a normal tail.** Scored
+  in base pairs and normalised on itself, 0.69 to 1.31% of a panel's loci lie
+  beyond the null's 1% cutoff and 0.07 to 0.31% beyond its 0.1% cutoff, over
+  both statistics and all six pairs, and those cutoffs sit at 2.52 to 2.68
+  against 2.58 for a normal tail (Tables 98 and 99). Scored on the map, iHS
+  leaves 1.8 and 2.0% of the human panels' loci beyond the 1% cutoff and 0.60
+  and 0.82% beyond the 0.1% one, six to eight times its rate. What the null
+  adds is in the windows, where 0.8 to 8.4% of a panel's windows reach its 1%
+  cutoff of the largest score for iHS and nSL (Table 98).
+- **A statistic survives a misfitting null when it is a ratio.** iHS, nSL,
+  XP-EHH and Rsb divide two integrals of the same kind, so a common factor
+  cancels and their 1% locus cutoffs stay near the normal tail even where the
+  raw measure is 65 times out (Table 98). iHH12 and H12 are absolute, so the
+  misfit passes into the cutoff: iHH12's falls to 0.96 to 1.93, below the
+  normal 2.33, and 98 to 99% of the panel's windows exceed the H12 cutoff.
+  What the misfit costs a statistic is therefore not a property of the panel
+  alone.
+- **What the script reads from the VCF has to be representative, and in two
+  ways.** The error rate and the missing calls are per genotype, so their
+  sample must be weighted by rows: twenty stretches holding an equal number
+  of rows each put chromosome 5 at 0.61% ± 0.17% of genotypes missing against
+  0.45% over every row of it, and chromosome 1 at 0.90% ± 0.24% against the
+  1.78% its first 15.6 Mb alone gave (Table 90). The density is per 10 kb of
+  sequence, so it must be weighted by base pairs: taken from every row's
+  position it gives 9,900 loci per Mb on chicken chromosome 1, against the
+  9,829 the panel's own scan keeps, where the row-weighted stretches had left
+  27% of the human chromosome's bins empty.
+- **A higher limit on the loci a window needs changes little.** Requiring a
+  hundred on both sides, against the default of ten, leaves YRI's 1% cutoff
+  of the iHS share at 0.27 ± 0.04 against 0.28 ± 0.04 in base pairs and at
+  0.58 ± 0.05 against 0.57 ± 0.07 on the map, with its locus cutoffs
+  untouched in both readings (Table 92). Once the density is read from every
+  row's position, sparse windows are no longer what raises that cutoff.
+- **Without thinning the chicken cutoffs reproduce Table 60.** With 50
+  regions the 1% cutoffs are iHS 2.577 ± 0.003 against 2.58 and iHH12 2.936 ±
+  0.016 against 2.91 (Table 96). The window shares come out a tenth lower
+  (iHS 0.101 against 0.11, iHH12 0.158 against 0.17): those regions are 10 Mb
+  against 0.59 and 1.08 Mb, so fewer of their windows lie at a region's edge.
+- **Five regions already give a locus cutoff.** The 1% locus cutoff of iHS
+  lies between 2.571 and 2.589 over the four counts, a spread of 0.7% of the
+  cutoff. Its jackknife error is 0.003 to 0.004 at every count, and the
+  cutoffs at 5 and 10 regions lie 3.2 and 2.3 of their errors from the one at
+  50, which is more than those errors allow. iHH12's error falls from 0.055
+  to 0.016 and its window share's from 0.006 to 0.001 (Table 96). The
+  script's default of ten regions of 10 Mb is enough for a locus cutoff and
+  marginal for a window cutoff, which is what Table 61 found.
+- **The panel's own history is not in the profile, and H12 says so.** 98%
+  of the panel's windows lie above the null's 1% H12 cutoff in every
+  recombination class (Table 94). The profile is the village population of
+  Wang et al. (2021); the panel is a closed flock of 49 birds, whose
+  haplotype sharing Section 3.36 modelled with a breed, four strains and a
+  cross, and Section 3.36's Table 79 found that the village null gives H12
+  and iHH12 a false-positive rate of 1 in that flock. For iHS and nSL, where
+  Table 81 put 10% and 4% of the panel's windows above the flock's own null
+  with errors, the village profile puts 5.2% and 2.8% at 2.1 × 10⁻⁸ per bp
+  and 7.2% and 7.4% at 1.0 × 10⁻⁷ (Table 94). The windows are not
+  the same: Table 81 tiles half a reach and scores the largest signal, these
+  are `houki norm`'s 100 kb windows.
+- **The data's errors move the cutoffs, phasing them again does not.** On
+  the chicken panel, going from the true phase to the panel's
+  0.20% wrong genotypes and 7.87% of rows lost lowers H12's window cutoff by
+  a fifth (0.0171 to 0.0137) and iHS's locus cutoff by 0.050, both many times
+  their errors. Adding Beagle moves nSL's locus cutoff by 0.011 and leaves
+  iHS, iHH12 and H12 inside their errors (Table 95), for ten times the wall
+  time. Phasing the simulated genotypes is a step of this evaluation, not of
+  the script, which writes them phased and reads the VCF as it was scanned;
+  repeating the step from the evaluation reproduces every 1% cutoff of the
+  stored run within two jackknife errors and the 0.1% ones within 13%, which
+  is as close as a phaser seeded from the clock allows. On YRI, whose VCF
+  holds neither GQ nor a missing call, the error
+  model has nothing to apply and Beagle changes no cutoff at all, as Section
+  3.36 found for its null.
+- **The rates still vary by a third between chromosomes.** Chromosome 1 of
+  the chicken panel gives 0.201% wrong genotypes and 0.90% of genotypes
+  missing, chromosome 5 gives 0.159% and 0.61%, and Section 3.36 measured
+  0.11% and 0.33% at 20–30 Mb of chromosome 5 (Table 90). The error of the
+  mean over the stretches read, which the run prints, covers that spread, and
+  a chromosome read whole agrees with the sample exactly.
+- **A chicken genome's worth of neutral sequence takes an hour on one core
+  and four minutes on forty.** 1 Gb took 4.2 minutes at 40 threads and,
+  grown from a measured 200 Mb, 56 minutes at one (Table 97). Peak memory is
+  1.2 GB at one thread and lower when the regions run in parallel, since each
+  is its own short-lived process. The chicken class at 1.0 × 10⁻⁷ per bp
+  costs five times the class at 2.1 × 10⁻⁸ (5.5 minutes against 1 minute for
+  100 Mb at 10 threads).
+- **The time the run predicts is a lower bound, by up to 3 times.** The
+  estimate is nine tenths or more of the measured time at one thread, and a
+  third to four tenths of it at forty (Table 97). It measures one region of
+  the length the run uses and counts the rounds of regions the run needs.
+  Regions that run at the same time share the machine, which it does not
+  model, and the region it measures is itself part of the run: 33 s of the
+  1.7 minutes that 100 Mb took at forty threads. On a quiet machine the
+  estimate is steady, the measured region taking 32.2 to 33.0 s in the four
+  timed runs.
+- **The two ways into the same published model agree exactly.** XP-EHH and
+  Rsb on YRI against CEU give byte-identical cutoffs from the built-in
+  profile and from `--stdpopsim HomSap/OutOfAfrica_3G09` at the same seed
+  (locus 1% 2.746 for XP-EHH, 4.139 for Rsb), and msprime draws the same
+  trees from either.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.**
@@ -3596,7 +4030,7 @@ Every replicate's random seeds derive from its scenario name and number,
 so replicates are regenerated instead of stored. Each experiment runs from
 the repository after `nix develop` and `make venv`.
 
-*Table 90. Commands for each experiment, by the section that reports it,
+*Table 100. Commands for each experiment, by the section that reports it,
 and its run time at 64 parallel jobs unless stated.*
 
 - **3.1–3.4.** `make eval` (half an hour)
@@ -3752,6 +4186,17 @@ and its run time at 64 parallel jobs unless stated.*
   then `mapscore eval <root>` (22 minutes at 40 jobs, `eval` 3 minutes).
   For the runs without the gap rule, the same with `--max-gap 0` and a root
   of its own. Needs the pedigree map, as Section 3.14 does.
+- **3.40.** `python -m prototype.evaluation.simnull_eval cases` lists the
+  cases; then `scan <root> <houki> <name> 8` for each panel scan, `run
+  <root> <houki> <name> 20` for each null, `time <root> <houki> <name> 40`
+  for the four that are timed, and `facts <root>`, `predict <root> <houki>`
+  `fit <root>`, `spread <root>`, `outliers <root>` and `eval <root>` for the tables (about
+  1.5 h at 20 jobs, half of it Beagle; the timed runs want a quiet machine). The cases whose names begin
+  with `v2_` are the ones the tables report, after the fixes to what the
+  script reads from the VCF, the `v4_time_` cases are the timed runs of
+  Table 97, and the `spread_`, `dens_` and `fixed_` cases are the steps of
+  Table 93. Needs the deCODE map of Section 3.26 and, for
+  the chicken panel, the unfiltered genotypes of Section 2.4.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
