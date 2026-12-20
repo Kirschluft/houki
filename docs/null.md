@@ -199,13 +199,24 @@ scan against the null: `p` is the share of neutral windows that reach its
 value. Windows overlap and are correlated, so `p` is not corrected for
 multiple testing.
 
+A scan that was split into parts, by chromosome or by region, is read
+whole. Every part in the directory that was scanned and normalised with the
+same settings counts, whether one `houki norm` normalised the parts together
+or each run normalised its own. The run's first lines say how many parts it
+found. The same data scanned twice under two names counts once, by its
+newer scan. A part with other settings is left out, and the run names it
+before it simulates anything.
+
 With `--scan-output` the run also compares the settings records of both
 sides when it is done, statistic by statistic: the scan, the normalisation
 and the windows. They agree unless `--houki-args` changed something or a
 setting cannot be repeated on simulated regions, such as a groups file, and
 each difference is named with its two values and what to give. A file that
 was normalised by a separate `houki norm` is compared the same way, since
-its record carries the scan's settings.
+its record carries the scan's settings. The parts of a split scan count as
+a difference when each run normalised its own, because the simulated
+regions are normalised together. The run then prints the `houki norm`
+command that normalises the parts together.
 
 It also compares the scale of both sides. For every statistic the run prints
 the median of the raw measure, the quantity the score is built from, on your

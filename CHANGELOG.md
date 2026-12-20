@@ -4,6 +4,19 @@ All notable changes to houki are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Tools
+
+- `scripts/simnull.py` reads a scan that was split into parts, by chromosome
+  or by region, as one scan. Every part's windows get a `p` in
+  `windows.tsv`, and the check of the null's scale uses the loci of all
+  parts. Before, only one part was read, and nothing said so. A part scanned
+  or normalised with other settings is left out and named when the run
+  starts, and the same data scanned twice counts once. Parts that were each
+  normalised by their own run are reported as a difference from the null,
+  with the `houki norm` command that normalises them together.
+
 ## [1.2.0] - 2026-12-20
 
 ### Statistics

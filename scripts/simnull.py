@@ -21,6 +21,7 @@ import json
 import math
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -339,7 +340,8 @@ def parser(long: bool = False) -> argparse.ArgumentParser:
              "settings records (*.settings.json). The statistics and every scoring, filter "
              "and normalisation option are taken from the records, so the simulated regions "
              "are read as your own data was. With it the script also writes windows.tsv: for "
-             "each of your windows, the share of neutral windows that score as high. It "
+             "each of your windows, the share of neutral windows that score as high. A scan "
+             "split into parts, by chromosome or region, is read whole. It "
              "compares the settings of both sides afterwards and warns where they differ, and "
              "the median raw measure of both sides, warning where the null's haplotypes are "
              "far shorter than your panel's")
@@ -1378,34 +1380,113 @@ def write_cutoffs(path: pathlib.Path, rows: list[tuple]) -> None:
             fh.write(f"{st}\t{level}\t{measure}\t{rate:g}\t{q:.6f}\t{se:.6f}\t{n}\n")
 
 
-def scan_files(root: str, stat: str) -> tuple:
-    """(.norm, .windows) of your own scan, found in `root`: the files the
-    newest settings record names for the statistic, so that a directory which
-    holds an earlier normalisation too is read by its latest. Without a
-    record, the first file of the kind."""
+def record_parts(d: pathlib.Path, rec: dict, stat: str) -> list:
+    """The files one settings record names for a statistic, as far as they
+    are in `d`: per part its output's name, the .norm file and the .windows
+    file, or for a statistic that is not normalised the output alone, which
+    holds its windows."""
+    parts = []
+    for f in (rec["statistics"].get(stat) or {}).get("files", []):
+        norm, wins, out = (d / pathlib.Path(f[k]).name if f.get(k) else None
+                           for k in ("norm", "windows", "out"))
+        if STATS[stat]["norm"]:
+            if norm and norm.exists():
+                parts.append((out.name if out else norm.name, norm,
+                              wins if wins and wins.exists() else None))
+        elif out and out.exists():
+            parts.append((out.name, None, out))
+    return parts
+
+
+# What a scan record's `input` holds besides the data that was read: settings
+# that change no score.
+NOT_DATA = {"strict", "no_index"}
+
+
+def scan_inputs(records: list, stat: str) -> dict:
+    """The data behind each output of a statistic, by the output's name: the
+    `input` of the scan's record that names it, which holds the VCF, the
+    population files, the map and the regions. Two outputs with the same
+    data and the same settings are the same scan."""
+    data: dict = {}
+    for _, rec in records:
+        if rec.get("command") != "scan":
+            continue
+        key = json.dumps({k: v for k, v in (rec.get("input") or {}).items()
+                          if k not in NOT_DATA}, sort_keys=True)
+        for f in (rec["statistics"].get(stat) or {}).get("files", []):
+            if f.get("out"):
+                data.setdefault(pathlib.Path(f["out"]).name, key)
+    return data
+
+
+def scan_parts(root: str, stat: str) -> dict:
+    """Your own scan of one statistic, found in `root`: `parts` as (.norm,
+    .windows) each, `outs`, the name of the output behind each part,
+    `left_out`, the outputs that were not read, and `runs`, the number of
+    normalisations the parts come from.
+
+    The newest settings record that names a file of the statistic leads, so
+    that a directory which holds an earlier normalisation too is read by its
+    latest. A scan split into parts, by chromosome or region, is read whole:
+    every part that record names, and every part an older record names with
+    the same settings. The same data scanned twice with the same settings,
+    under two names, counts once, by its newest. An output scored with other
+    settings is left out and returned by name, unless a part already read
+    covers it: its own output after a second normalisation, or its data
+    after a second scan. Without a record, the first file of the kind."""
     d = pathlib.Path(root)
     if not d.is_dir():
         raise Fail(f"--scan-output {root} is not a directory; give the directory your own "
                    "houki scan wrote")
-    for _, rec in scan_records(d):
-        for f in (rec["statistics"].get(stat) or {}).get("files", [])[:1]:
-            norm, wins, out = (d / pathlib.Path(f[k]).name if f.get(k) else None
-                               for k in ("norm", "windows", "out"))
-            if STATS[stat]["norm"] and norm and norm.exists():
-                return norm, (wins if wins and wins.exists() else None)
-            if not STATS[stat]["norm"] and out and out.exists():
-                return None, out
+    records = scan_records(d)
+    data = scan_inputs(records, stat)
+    lead, parts, other, runs = None, [], [], 0
+    seen, read = set(), set()  # the outputs read, and the data behind them
+    for _, rec in records:
+        mine = record_parts(d, rec, stat)
+        if not mine:
+            continue
+        scored = [rec["statistics"][stat].get(k) for k in SCORED]
+        if lead is None:
+            lead = scored
+        if scored != lead:
+            other += [name for name, _, _ in mine]
+            continue
+        before = len(parts)
+        for name, norm, wins in mine:
+            if name in seen or data.get(name, name) in read:
+                continue
+            seen.add(name)
+            read.add(data.get(name, name))
+            parts.append((name, norm, wins))
+        # A record is one normalisation: of every part it names, or of the
+        # one scan that wrote it.
+        runs += len(parts) > before
+    if parts:
+        parts.sort(key=lambda part: str(part[1] or part[2]))
+        left = sorted({name for name in other
+                       if name not in seen and data.get(name, name) not in read})
+        return {"parts": [part[1:] for part in parts], "outs": [part[0] for part in parts],
+                "left_out": left, "runs": runs}
     if STATS[stat]["norm"]:
         norms = sorted(p for p in d.glob(f"*{stat}*norm") if p.suffix == ".norm")
         if not norms:
             raise Fail(f"no {stat} .norm file in {root}. Run your scan without --no-norm, or "
                        f"normalise its output with `houki norm {STATS[stat]['norm']} --files ...`")
         wins = sorted(d.glob(norms[0].name + "*windows"))
-        return norms[0], (wins[0] if wins else None)
+        return {"parts": [(norms[0], wins[0] if wins else None)], "outs": [], "left_out": [],
+                "runs": 1}
     outs = sorted(d.glob(f"*{stat}.out*"))
     if not outs:
         raise Fail(f"no {stat} output in {root}")
-    return None, outs[0]
+    return {"parts": [(None, outs[0])], "outs": [], "left_out": [], "runs": 1}
+
+
+def scan_files(root: str, stat: str) -> list:
+    """(.norm, .windows) of every part of your own scan of a statistic. A
+    statistic that is not normalised has (None, its output)."""
+    return scan_parts(root, stat)["parts"]
 
 
 # --- houki's settings records --------------------------------------------------
@@ -1445,8 +1526,10 @@ def scan_records(root) -> list:
 def record_entry(root, stat: str):
     """The settings of one statistic of your own scan: its entry in the record
     that names the file this script reads for it, the normalised file or, for a
-    statistic without one, the output. None where no record names that file."""
-    norm, other = scan_files(root, stat)
+    statistic without one, the output. None where no record names that file.
+    A scan in parts is spoken for by its first, since the parts read have the
+    same settings."""
+    norm, other = scan_files(root, stat)[0]
     kind, name = ("norm", norm.name) if norm else ("out", other.name)
     for _, rec in scan_records(root):
         entry = rec["statistics"].get(stat)
@@ -1521,6 +1604,29 @@ def remedy(key: str, mine) -> str:
     return f'--houki-args "{option} {shown(mine)}"'
 
 
+def normalised_apart(cfg: dict, st: str):
+    """What to say where the parts of your own scan were normalised by more
+    than one run, or None. The simulated regions are normalised together, so
+    such a scan is not read as they are, although every setting agrees."""
+    found = scan_parts(cfg["scan_output"], st)
+    if not STATS[st]["norm"] or found["runs"] < 2:
+        return None
+    root = pathlib.Path(cfg["scan_output"])
+    outs = [root / name for name in found["outs"]]
+    entry = record_entry(cfg["scan_output"], st) or {}
+    if all(f.exists() for f in outs):
+        how = ("normalise the parts together, then run this script again, which keeps "
+               "its regions.\n      "
+               + shlex.join([cfg.get("houki") or "houki", "norm", STATS[st]["norm"], "--files",
+                             *map(str, outs), *(entry.get("norm_args") or [])]))
+    else:
+        how = (f"normalise the outputs of every part in one `houki norm {STATS[st]['norm']} "
+               "--files ...`, then run this script again, which keeps its regions")
+    return (f"  ! {st}: your scan's {len(outs)} parts were normalised in {found['runs']} runs, "
+            "each on its own loci, and the simulated regions in one. The cutoffs are then not "
+            f"comparable with your scores.\n      Read both sides alike: {how}")
+
+
 def compare_settings(cfg: dict, prefixes: list, log) -> None:
     """The settings of your own scan against those of the simulated regions,
     statistic by statistic, from the records of both. A difference is a
@@ -1528,6 +1634,10 @@ def compare_settings(cfg: dict, prefixes: list, log) -> None:
     agree = 0
     quiet = True
     for st in cfg["stats"]:
+        apart = normalised_apart(cfg, st)
+        if apart:
+            log(apart)
+            quiet = False
         mine = record_entry(cfg["scan_output"], st)
         theirs = sim_entry(prefixes, st)
         if mine is None or theirs is None:
@@ -1610,7 +1720,7 @@ def compare_fit(cfg: dict, prefixes: list, log) -> None:
         return
     for st in cfg["stats"]:
         _, measure, cancels = RAW[st]
-        norm, wins = scan_files(cfg["scan_output"], st)
+        mine = [norm or wins for norm, wins in scan_files(cfg["scan_output"], st)]
         files = []
         for p in prefixes:
             out = pathlib.Path(f"{p}.{st}.out")
@@ -1618,7 +1728,7 @@ def compare_fit(cfg: dict, prefixes: list, log) -> None:
                 files += sorted(out.parent.glob(out.name + "*norm"))
             elif out.exists():
                 files.append(out)
-        panel = raw_median([norm or wins], st)
+        panel = raw_median(mine, st)
         null = raw_median(files, st)
         if panel is None or null is None or null <= 0:
             log(f"  {st}: the {measure} of both sides could not be compared")
@@ -1651,26 +1761,32 @@ def write_windows(path: pathlib.Path, cfg: dict, scores: dict, log) -> None:
                  "# correlated, so p is not corrected for multiple testing.\n")
         fh.write("statistic\tchr\tstart\tend\tn_snps\tmeasure\tvalue\tp\n")
         for st in cfg["stats"]:
-            _, wins = scan_files(cfg["scan_output"], st)
-            if wins is None:
+            wins = [w for _, w in scan_files(cfg["scan_output"], st) if w is not None]
+            if not wins:
                 log(f"  {st}: no window file in --scan-output, skipped")
                 continue
-            real = window_values(wins, st)
-            idx = real["index"]
+            pools = {}
             for measure in MEASURES:
                 null = [w[measure] for w in scores[st]["window"] if measure in w]
-                if not null or measure not in real:
-                    continue
-                pool = np.sort(np.concatenate(null))
-                for row, value in zip(real["rows"], real[measure]):
-                    above = len(pool) - int(np.searchsorted(pool, value, side="left"))
-                    p = (1 + above) / (1 + len(pool))
-                    chrom = row[idx["chr"]] if "chr" in idx else "."
-                    start = row[idx["start"]] if "start" in idx else "."
-                    end = row[idx["end"]] if "end" in idx else "."
-                    n = row[idx["n_snps"]] if "n_snps" in idx else "."
-                    fh.write(f"{st}\t{chrom}\t{start}\t{end}\t{n}\t{measure}\t"
-                             f"{value:.6f}\t{p:.6g}\n")
+                if null:
+                    pools[measure] = np.sort(np.concatenate(null))
+            # A scan in parts has one window file per part, and each window
+            # is placed against the same null.
+            for part in wins:
+                real = window_values(part, st)
+                idx = real["index"]
+                for measure, pool in pools.items():
+                    if measure not in real:
+                        continue
+                    for row, value in zip(real["rows"], real[measure]):
+                        above = len(pool) - int(np.searchsorted(pool, value, side="left"))
+                        p = (1 + above) / (1 + len(pool))
+                        chrom = row[idx["chr"]] if "chr" in idx else "."
+                        start = row[idx["start"]] if "start" in idx else "."
+                        end = row[idx["end"]] if "end" in idx else "."
+                        n = row[idx["n_snps"]] if "n_snps" in idx else "."
+                        fh.write(f"{st}\t{chrom}\t{start}\t{end}\t{n}\t{measure}\t"
+                                 f"{value:.6f}\t{p:.6g}\n")
 
 
 # --- putting the settings together --------------------------------------------
@@ -1834,9 +1950,13 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
                          f"{(bp[-1] - bp[0]) / 1e6:.1f} Mb, {flat:.1%} of it without a crossover")
         cfg["map_flat"] = flat
     if cfg.get("scan_output"):
-        found = [str(f) for st in stats for f in scan_files(cfg["scan_output"], st) if f]
-        chosen["scan_output"] = (f"--scan-output {cfg['scan_output']}: {len(found)} files of "
-                                 "your own scan")
+        read = {st: scan_parts(cfg["scan_output"], st) for st in stats}
+        found = sum(1 for r in read.values() for part in r["parts"] for f in part if f)
+        split = [f"{st} in {len(r['parts'])} parts" for st, r in read.items()
+                 if len(r["parts"]) > 1]
+        chosen["scan_output"] = (f"--scan-output {cfg['scan_output']}: {found} files of "
+                                 "your own scan" + "".join(", " + s for s in split))
+        cfg["scan_left_out"] = {st: r["left_out"] for st, r in read.items() if r["left_out"]}
     cfg["houki_args_list"], cfg["norm_args_list"] = split_args(args.houki, cfg["houki_args"])
     cfg["norm_args"], cfg["norm_takes"] = norm_by_stat, norm_takes
     where = ("" if not records else
@@ -1888,6 +2008,17 @@ def describe(cfg: dict, chosen: dict) -> list[str]:
             "instead.")
     if chosen.get("scan_output"):
         lines.append(f"  your own scan  {chosen['scan_output']}")
+    for st, left in (cfg.get("scan_left_out") or {}).items():
+        names = ", ".join(left[:3]) + (f" and {len(left) - 3} more" if len(left) > 3 else "")
+        lines.append(
+            f"  ! {st}: {names} in --scan-output "
+            + ("was" if len(left) == 1 else "were")
+            + " scored with other settings than the newest part, so "
+            + ("it is" if len(left) == 1 else "they are")
+            + " not read and "
+            + ("its" if len(left) == 1 else "their")
+            + " windows get no p. Scan and normalise every part alike, or give each "
+              "set of settings a directory of its own.")
     empty = cfg["facts"].get("empty_bins") or 0.0
     if cfg["thin"] and empty > 0.05:
         lines.append(

@@ -10,6 +10,7 @@ the parameter round trip, and one small run from end to end. Runs in
 import importlib.util
 import json
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -68,22 +69,26 @@ demes:
 
 
 def panel_vcf(path: pathlib.Path, n: int = 12, rows: int = 2000, missing: float = 0.01,
-              gq: tuple = (99, 99, 99, 50, 30, 20)) -> None:
-    """A small phased VCF with GQ and some missing genotypes."""
+              gq: tuple = (99, 99, 99, 50, 30, 20), chroms: tuple = ("1",)) -> None:
+    """A small phased VCF with GQ and some missing genotypes, `rows` on each
+    chromosome."""
     rng = np.random.default_rng(5)
-    head = ("##fileformat=VCFv4.2\n##contig=<ID=1,length=2000000>\n"
-            "##FORMAT=<ID=GT,Number=1,Type=String,Description=\"gt\">\n"
+    head = ("##fileformat=VCFv4.2\n"
+            + "".join(f"##contig=<ID={c},length=2000000>\n" for c in chroms)
+            + "##FORMAT=<ID=GT,Number=1,Type=String,Description=\"gt\">\n"
             "##FORMAT=<ID=GQ,Number=1,Type=Integer,Description=\"q\">\n"
             "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t"
             + "\t".join(f"s{i}" for i in range(n)))
     lines = []
-    for k in range(rows):
-        cells = []
-        for _ in range(n):
-            a, b = rng.integers(0, 2, 2)
-            q = int(rng.choice(gq))
-            cells.append(f".|.:{q}" if rng.random() < missing else f"{a}|{b}:{q}")
-        lines.append(f"1\t{1 + k * 500}\t.\tA\tT\t.\tPASS\t.\tGT:GQ\t" + "\t".join(cells))
+    for chrom in chroms:
+        for k in range(rows):
+            cells = []
+            for _ in range(n):
+                a, b = rng.integers(0, 2, 2)
+                q = int(rng.choice(gq))
+                cells.append(f".|.:{q}" if rng.random() < missing else f"{a}|{b}:{q}")
+            lines.append(f"{chrom}\t{1 + k * 500}\t.\tA\tT\t.\tPASS\t.\tGT:GQ\t"
+                         + "\t".join(cells))
     path.write_text(head + "\n" + "\n".join(lines) + "\n")
 
 
@@ -1126,6 +1131,162 @@ def your_own_windows_get_an_empirical_p(binary):
         assert r.returncode == 2 and "is not a directory" in r.stderr, r.stderr
 
 
+def a_scan_in_parts_is_read_whole(binary):
+    """A scan split by chromosome and normalised together is one scan: every
+    part's windows get a p and the fit is judged on all of them. Before, the
+    first part stood for the scan and nothing said so."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=20, rows=1500, missing=0.0, gq=(99,), chroms=("1", "2"))
+        (d / "const.yaml").write_text(CONST)
+        scan = d / "scan"
+        scan.mkdir()
+
+        def part(chrom, *args, stats=("--ihs", "--h12")):
+            houki_run(binary, str(vcf), *stats, "--chrom", chrom, "--out",
+                      str(scan / f"chr{chrom}"), *args)
+
+        def read(stat):
+            found = S.scan_parts(str(scan), stat)
+            return [(n and n.name, w and w.name) for n, w in found["parts"]], found["left_out"]
+
+        # The simulated side of the settings comparison, as the script makes
+        # it: a scan without normalisation, then `houki norm`.
+        regions = d / "regions"
+        regions.mkdir()
+        houki_run(binary, str(vcf), "--ihs", "--h12", "--no-norm", "--out",
+                  str(regions / "r0000"))
+        houki_run(binary, "norm", "--ihs", "--files", str(regions / "r0000.ihs.out"))
+
+        def compare():
+            said: list = []
+            S.compare_settings({"scan_output": str(scan), "stats": ["ihs", "h12"],
+                                "houki": binary}, [str(regions / "r0000")], said.append)
+            return said
+
+        # As docs/usage.md splits a run: the parts without normalisation, then
+        # `houki norm` over all of them. Its one record names both parts, and
+        # H12, which is not normalised, has a record per part.
+        part("1", "--no-norm")
+        part("2", "--no-norm")
+        houki_run(binary, "norm", "--ihs", "--files", str(scan / "chr1.ihs.out"),
+                  str(scan / "chr2.ihs.out"))
+        both = [(f"chr{c}.ihs.out.100bins.norm", f"chr{c}.ihs.out.100bins.norm.100kb.windows")
+                for c in "12"]
+        assert read("ihs") == (both, []), read("ihs")
+        assert read("h12") == ([(None, "chr1.h12.out"), (None, "chr2.h12.out")], []), read("h12")
+        assert S.record_entry(str(scan), "ihs")["norm"]["bins"] == 100
+        # One normalisation over both parts is how the regions are normalised.
+        said = compare()
+        assert len(said) == 1 and "agree on" in said[0], said
+
+        out = d / "null"
+        r = run(["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                 "--rec", "1e-8", "--out", str(out), "--houki", binary,
+                 "--length", "1000000", "--replicates", "2", "--seed", "3", "--threads", "2",
+                 "--scan-output", str(scan)])
+        assert r.returncode == 0, r.stderr
+        assert "6 files of your own scan, ihs in 2 parts, h12 in 2 parts" in r.stderr, r.stderr
+        assert "!" not in r.stderr.split("timing")[0], r.stderr
+        head, rows = S.table(out / "windows.tsv")
+        for st, files in (("ihs", [scan / w for _, w in both]),
+                          ("h12", [scan / "chr1.h12.out", scan / "chr2.h12.out"])):
+            mine = [r for r in rows if r[0] == st]
+            assert {r[1] for r in mine} == {"1", "2"}, (st, {r[1] for r in mine})
+            # Every ranked window of every part, once per measure.
+            want = sum(S.window_values(f, st)["n"] for f in files)
+            assert len(mine) == want * len({r[5] for r in mine}), (st, len(mine), want)
+
+        # The fit is judged on the loci of every part: the median of both
+        # files, not the first one's.
+        ihs_norm(scan / both[0][0], 0.001, n=100)
+        ihs_norm(scan / both[1][0], 0.05, n=300)
+        sim = d / "sim"
+        sim.mkdir()
+        ihs_norm(sim / "r0000.ihs.out.norm", 0.001)
+        said: list = []
+        S.compare_fit({"scan_output": str(scan), "stats": ["ihs"]}, [str(sim / "r0000")],
+                      said.append)
+        assert len(said) == 1 and "0.1 in your panel" in said[0] and "factor of 50" in said[0], said
+
+        # Normalised again with other bins: the latest normalisation is the
+        # scan, in both parts, and the earlier one is not a part left out.
+        houki_run(binary, "norm", "--ihs", "--files", str(scan / "chr1.ihs.out"),
+                  str(scan / "chr2.ihs.out"), "--bins", "50")
+        names, left = read("ihs")
+        assert [n for n, _ in names] == [f"chr{c}.ihs.out.50bins.norm" for c in "12"], names
+        assert left == [], left
+
+        # Each chromosome scanned and normalised by a run of its own, with
+        # the same settings: parts of one scan as well.
+        shutil.rmtree(scan)
+        scan.mkdir()
+        part("1")
+        part("2")
+        assert read("ihs") == (both, []), read("ihs")
+        assert len(read("h12")[0]) == 2
+        # Then each part is standardised on its own loci, which no setting
+        # shows. It is named for the normalised statistic, with the command
+        # that normalises the parts together, and that command settles it.
+        said = compare()
+        assert len(said) == 1 and said[0].startswith(
+            "  ! ihs: your scan's 2 parts were normalised in 2 runs"), said
+        command = said[0].splitlines()[-1].strip()
+        assert command.startswith(f"{binary} norm --ihs --files {scan / 'chr1.ihs.out'} "
+                                  f"{scan / 'chr2.ihs.out'} --bins 100"), command
+        r = subprocess.run(shlex.split(command), capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        assert read("ihs") == (both, []), read("ihs")
+        said = compare()
+        assert len(said) == 1 and "agree on" in said[0], said
+        # Without the outputs the command cannot be written out, and the
+        # message says what to do instead.
+        part("1")
+        part("2")
+        (scan / "chr1.ihs.out").unlink()
+        said = compare()
+        assert len(said) == 1 and "in one `houki norm --ihs --files ...`" in said[0], said
+        part("1")
+
+        # A part scored with other settings is not mixed in. It is named
+        # before anything is simulated, with what follows from it.
+        part("2", "--maf", "0.1")
+        names, left = read("ihs")
+        assert [n for n, _ in names] == ["chr2.ihs.out.100bins.norm"], names
+        assert left == ["chr1.ihs.out"], left
+        r = run(["--params", str(out / "params.json"), "--out", str(d / "n2"), "--houki", binary,
+                 "--scan-output", str(scan), "--dry-run"])
+        assert r.returncode == 0, r.stderr
+        for st in ("ihs", "h12"):
+            assert (f"! {st}: chr1.{st}.out in --scan-output was scored with other settings"
+                    in r.stderr), r.stderr
+        assert "in 2 parts" not in r.stderr, r.stderr
+
+        # The same data scanned again under another name is not a part. With
+        # the same settings it counts once, by its newest, so no window is
+        # written twice.
+        shutil.rmtree(scan)
+        scan.mkdir()
+        part("1")
+        part("2")
+        houki_run(binary, str(vcf), "--ihs", "--h12", "--chrom", "1", "--out",
+                  str(scan / "again"))
+        names, left = read("ihs")
+        assert [n for n, _ in names] == ["again.ihs.out.100bins.norm",
+                                         "chr2.ihs.out.100bins.norm"], names
+        assert left == [], left
+        assert [w for _, w in read("h12")[0]] == ["again.h12.out", "chr2.h12.out"]
+        # With other settings it replaces the earlier scan of that data, which
+        # is then not a part left out: the newest scan speaks for chromosome 1,
+        # and chromosome 2, scored with the old settings, is what is left out.
+        houki_run(binary, str(vcf), "--ihs", "--h12", "--chrom", "1", "--maf", "0.1", "--out",
+                  str(scan / "again"))
+        names, left = read("ihs")
+        assert [n for n, _ in names] == ["again.ihs.out.100bins.norm"], names
+        assert left == ["chr2.ihs.out"], left
+
+
 def ihs_norm(path: pathlib.Path, ihh: float, n: int = 200) -> None:
     """An iHS .norm file whose every locus carries the same iHH."""
     rows = ["\t".join(["1", str(i), str(1000 * i), "0.3", f"{ihh:.6f}", f"{ihh:.6f}",
@@ -1229,6 +1390,7 @@ def main():
         lambda: the_human_profile_is_stdpopsims_out_of_africa(binary),
         lambda: two_populations_are_sampled_for_the_xp_statistics(binary),
         lambda: your_own_windows_get_an_empirical_p(binary),
+        lambda: a_scan_in_parts_is_read_whole(binary),
         lambda: a_null_whose_haplotypes_do_not_fit_the_panel_is_named(binary),
     ]
     for t in tests:
