@@ -416,7 +416,7 @@ impl Schedule {
             self.why = if self.why.is_empty() {
                 only
             } else {
-                format!("{}; {only}", self.why)
+                format!("{}, only {only}", self.why)
             };
         }
         self

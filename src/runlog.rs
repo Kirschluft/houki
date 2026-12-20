@@ -81,6 +81,21 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
+/// Names in a sentence: "iHS, nSL and iHH12".
+pub fn and(names: &[impl AsRef<str>]) -> String {
+    let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+    match names.split_last() {
+        Some((last, [])) => last.to_string(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
+/// "were not written", or "was not written" of one, after "n of m loci".
+pub fn was_not(n: usize, done: &str) -> String {
+    format!("{} not {done}", if n == 1 { "was" } else { "were" })
+}
+
 /// Rows of a block: a label, a value aligned on the right, and a note. A
 /// label's leading spaces indent it under the one before.
 #[derive(Default)]
@@ -359,7 +374,7 @@ impl RunLog {
             && let Err(e) = f.write_all(text.as_bytes())
         {
             // Losing the log should not lose the run.
-            eprintln!("  ! cannot write the log: {e}; continuing without it");
+            eprintln!("  ! cannot write the log: {e}. The run continues without it");
             self.file = None;
         }
     }

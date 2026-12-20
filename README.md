@@ -154,7 +154,7 @@ Results
 
   not written: EHH had not decayed at a chromosome end or the curve crossed a
     gap over --max-gap, or iHH was 0 (per chromosome in the log)
-  normalised: 100 frequency bins; loci in bins of fewer than 20 left out
+  normalised: 100 frequency bins. Loci in bins of fewer than 20 are left out
   extreme: |z| ≥ 2 (--crit-val 2)
   top 1% windows: 100 kb windows, ranked with at least 10 loci
 
@@ -168,7 +168,7 @@ Time and memory
   total         0.01 s
   peak memory  6.7 MiB
 
-Sign: iHS above 0 means the derived allele (1) has the longer haplotypes; rehh
+Sign: iHS above 0 means the derived allele (1) has the longer haplotypes. rehh
   and Voight et al. (2006) use the opposite sign
 ```
 

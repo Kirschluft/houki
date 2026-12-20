@@ -122,7 +122,7 @@ Results
 
   not written: EHH had not decayed at a chromosome end or the curve crossed a
     gap over --max-gap, or iHH was 0 (per chromosome in the log)
-  normalised: 100 frequency bins; loci in bins of fewer than 20 left out
+  normalised: 100 frequency bins. Loci in bins of fewer than 20 are left out
   extreme: |z| ≥ 2 (--crit-val 2)
   top 1% windows: 100 kb windows, ranked with at least 10 loci
 
@@ -134,26 +134,26 @@ Check
   · nSL curves stop at 100 sites, about 4.1 kb at this spacing.
     docs/setup.md recommends 200 for data spaced like these (--max-extend-nsl
       200, or --recommended).
-  · iHS: the SD of normalised scores differs between chromosomes (0.84 to 1.51
+  · The SD of normalised iHS scores differs between chromosomes (0.84 to 1.51
       over 33 chromosomes, 0.060 from 1 on average), so some are extreme more
       often.
     --norm-by chrom or --norm-groups standardise them apart (usage.md,
       Normalisation).
-  · nSL: the SD of normalised scores differs between chromosomes (0.86 to 1.44
+  · The SD of normalised nSL scores differs between chromosomes (0.86 to 1.44
       over 33 chromosomes, 0.051 from 1 on average), so some are extreme more
       often.
     --norm-by chrom or --norm-groups standardise them apart (usage.md,
       Normalisation).
 
 Time and memory
-  load           0.50 s
-  scan           1.34 s  iHS + nSL in one pass, 599 chunks
-  normalise      1.16 s  bins, normalised files, windows
-  total          3.03 s
-  peak memory  1.17 GiB
+  load           0.23 s
+  scan           1.44 s  iHS + nSL in one pass, 599 chunks
+  normalise      1.38 s  bins, normalised files, windows
+  total          3.10 s
+  peak memory  1.07 GiB
 
 Sign: iHS and nSL above 0 mean the derived allele (1) has the longer
-  haplotypes; rehh and Voight et al. (2006) use the opposite sign
+  haplotypes. rehh and Voight et al. (2006) use the opposite sign
 ```
 
 Look at four parts of it.

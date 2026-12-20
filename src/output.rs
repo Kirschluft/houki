@@ -89,7 +89,7 @@ pub const PIECE: usize = 1 << 12;
 pub fn output_paths(out: &str, stats: &[&str], gzip: bool) -> Result<Vec<String>, String> {
     if gzip && out.ends_with(".out") {
         return Err(format!(
-            "--out {out} names a plain file, but --gzip was given; name it {out}.gz"
+            "--out {out} names a plain file, but --gzip was given. Name it {out}.gz"
         ));
     }
     if is_special(out) {
@@ -99,8 +99,8 @@ pub fn output_paths(out: &str, stats: &[&str], gzip: bool) -> Result<Vec<String>
         return match stats {
             [_] => Ok(vec![out.to_string()]),
             _ => Err(format!(
-                "--out {out} names one file, but {} statistics were requested; \
-                 give a prefix, e.g. --out {}",
+                "--out {out} names one file, but {} statistics were requested. \
+                 Give a prefix, e.g. --out {}",
                 stats.len(),
                 out.trim_end_matches(".gz").trim_end_matches(".out")
             )),

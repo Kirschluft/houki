@@ -2,6 +2,7 @@
 //! `norm.cpp`: `freqBin`, `getMeanVarBins`, `critCutoffs`).
 
 use super::pvalue::{Adjust, Adjusted, Tail};
+use crate::runlog::{and, was_not};
 use crate::textio::Table;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -168,11 +169,6 @@ pub fn sign_note(stats: &[&str]) -> String {
     };
     // Rsb's sign is rehh's: ln(INES of --pop / INES of --ref-pop).
     let two = is_two_populations;
-    let and = |v: Vec<&str>| match v.split_last() {
-        Some((last, [])) => last.to_string(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-        None => String::new(),
-    };
     let mut seen: Vec<&str> = Vec::new();
     for s in stats {
         if !seen.contains(s) {
@@ -188,16 +184,16 @@ pub fn sign_note(stats: &[&str]) -> String {
     let mut note = Vec::new();
     if !one.is_empty() {
         note.push(format!(
-            "sign: {} above 0 {} the derived allele (1) has the longer haplotypes; \
+            "sign: {} above 0 {} the derived allele (1) has the longer haplotypes. \
              rehh and Voight et al. (2006) use the opposite sign",
-            and(one.clone()),
+            and(&one),
             if one.len() == 1 { "means" } else { "mean" }
         ));
     }
     if !xp.is_empty() {
         note.push(format!(
             "sign: {} above 0 {} longer haplotypes in --pop than in --ref-pop",
-            and(xp.clone()),
+            and(&xp),
             if xp.len() == 1 { "means" } else { "mean" }
         ));
     }
@@ -646,8 +642,9 @@ impl Grouping {
             let at = |msg: String| format!("{file}, line {}: {msg}", i + 1);
             let f: Vec<&str> = line.split_whitespace().collect();
             let [chrom, group] = f[..] else {
+                let s = if f.len() == 1 { "" } else { "s" };
                 return Err(at(format!(
-                    "{} columns; want two, chromosome and group",
+                    "{} column{s} instead of two (chromosome and group)",
                     f.len()
                 )));
             };
@@ -1133,8 +1130,16 @@ impl NormReport<'_> {
         }
     }
 
-    /// How the loci were binned: "100 frequency bins" or "one bin", and
-    /// by what when not selscan's mean and SD.
+    /// By what the scores were standardised when not selscan's mean and SD:
+    /// ", by median and MAD", to follow `binning`.
+    pub fn method(&self) -> String {
+        if self.bins.method == NormMethod::default() {
+            return String::new();
+        }
+        format!(", by {}", self.bins.method.describe())
+    }
+
+    /// How the loci were binned: "100 frequency bins" or "one bin".
     pub fn binning(&self) -> String {
         let one = self
             .bins
@@ -1159,9 +1164,6 @@ impl NormReport<'_> {
             let w = if groups == 1 { "group" } else { "groups" };
             s += &format!(" ({groups} {w})");
         }
-        if self.bins.method != NormMethod::default() {
-            s += &format!(", by {}", self.bins.method.describe());
-        }
         s
     }
 }
@@ -1175,11 +1177,15 @@ impl crate::runlog::Report for NormReport<'_> {
             return Vec::new();
         };
         let n = self.bins.unlisted.len();
+        let (are, their, together) = if n == 1 {
+            (" is", "its", "")
+        } else {
+            ("s are", "their", " together")
+        };
         vec![format!(
-            "{}: {n} chromosome{} not in {file}, normalised together as group \
-             {UNLISTED} (first: {first})",
+            "{n} chromosome{are} not in {file} (first: {first}), so {their} {} scores were \
+             normalised{together} as group {UNLISTED}.",
             self.source,
-            if n == 1 { " is" } else { "s are" },
         )]
     }
 
@@ -1191,11 +1197,16 @@ impl crate::runlog::Report for NormReport<'_> {
         let left = total - self.written;
         if 100 * left > total {
             let mut line = format!(
-                "{}: {} of {} loci not normalised, because their frequency bins hold \
-                 fewer than {MIN_PER_BIN} loci",
-                self.source,
+                "{} of {} {} loci {}, because {} fewer than {MIN_PER_BIN} loci",
                 crate::runlog::thousands(left as u64),
                 crate::runlog::thousands(total as u64),
+                self.source,
+                was_not(left, "normalised"),
+                if left == 1 {
+                    "its frequency bin holds"
+                } else {
+                    "their frequency bins hold"
+                },
             );
             let mut remedy = "";
             if self.bins.grouping != Grouping::Genome {
@@ -1219,9 +1230,10 @@ impl crate::runlog::Report for NormReport<'_> {
         }
         if self.unbinned > 0 {
             h.push(format!(
-                "{}: {} rows had a missing score (-9999) or a freq outside every bin.",
+                "{} {} row{} had a missing score (-9999) or a freq outside every bin.",
+                crate::runlog::thousands(self.unbinned as u64),
                 self.source,
-                crate::runlog::thousands(self.unbinned as u64)
+                if self.unbinned == 1 { "" } else { "s" }
             ));
         }
         // One genome-wide scale that fits some chromosomes much worse than
@@ -1231,7 +1243,7 @@ impl crate::runlog::Report for NormReport<'_> {
             && sp.deviation >= SPREAD_HINT
         {
             h.push(format!(
-                "{}: the SD of normalised scores differs between chromosomes \
+                "The SD of normalised {} scores differs between chromosomes \
                  ({:.2} to {:.2} over {} chromosomes, {:.3} from 1 on average), so some \
                  are extreme more often.\n\
                  --norm-by chrom or --norm-groups standardise them apart (usage.md, \
@@ -1242,7 +1254,7 @@ impl crate::runlog::Report for NormReport<'_> {
         // One-sided means iHH12: a skewed score, extreme only at the top.
         if self.bins.method.p_value.is_some() && self.cutoffs.0 == f64::NEG_INFINITY {
             h.push(format!(
-                "{}: its scores are skewed and only the top tail is extreme, so \
+                "{} scores are skewed and only the top tail is extreme, so \
                  normal p-values are approximate.",
                 self.source
             ));

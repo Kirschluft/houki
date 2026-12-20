@@ -24,10 +24,10 @@ use houki::{
 
 /// PBWT-accelerated haplotype statistics: iHS, nSL, XP-EHH, XP-nSL, Rsb, iHH12, H12
 ///
-/// Statistics are chosen by flag; at least one is required. Each statistic
+/// Statistics are chosen by flag, and at least one is required. Each statistic
 /// writes <PREFIX>.<statistic>.out, and every run writes its report to
-/// <PREFIX>.log and its settings to <PREFIX>.settings.json, as JSON.
-/// houki norm normalises the outputs of separate runs jointly.
+/// <PREFIX>.log and its settings to <PREFIX>.settings.json, as JSON. houki
+/// norm normalises the outputs of separate runs jointly.
 #[derive(Parser)]
 #[command(
     version,
@@ -58,20 +58,21 @@ pub(crate) struct Args {
 /// What is read: the VCF, its samples and sites.
 #[derive(clap::Args)]
 struct Input {
-    /// VCF, plain or bgzip; phased unless --unphased
+    /// VCF, plain or bgzip, and phased unless --unphased
     ///
-    /// One or more chromosomes; the rows of each must be contiguous and
-    /// sorted by position. Genotypes must be 0|1-style (0/1 too with
-    /// --unphased); see --strict.
+    /// One or more chromosomes. The rows of each must be contiguous and sorted
+    /// by position. Genotypes must be 0|1-style (0/1 too with --unphased). See
+    /// --strict.
     #[arg(value_name = "VCF", required = true)]
     vcf: Option<String>,
-    /// The population studied: a file with one sample name per line
+    /// The population studied, as a file with one sample name per line
     ///
     /// Blank lines and lines starting with # are skipped, and only the first
     /// word of a line is read. iHS and nSL are computed on these samples
     /// alone, as on a VCF cut down to them with bcftools view -S (a bad
-    /// genotype of another sample does not matter, and the MAF is theirs);
-    /// without it, on every sample. XP-EHH compares it with --ref-pop.
+    /// genotype of another sample does not matter, and the MAF is theirs).
+    /// Without it, they are computed on every sample. XP-EHH compares it with
+    /// --ref-pop.
     #[arg(long, value_name = "FILE")]
     pop: Option<String>,
     /// The reference population of XP-EHH, XP-nSL and Rsb, as --pop
@@ -83,9 +84,9 @@ struct Input {
     /// Minimum minor allele frequency, for iHS, nSL, iHH12 and H12 [default: 0.05]
     ///
     /// Sites below it are removed from the panel, after rows at duplicate
-    /// positions are dropped; the four read one site set. XP-EHH, XP-nSL and
-    /// Rsb have no MAF filter: they drop only the sites monomorphic in both
-    /// populations together.
+    /// positions are dropped. The four statistics read one site set. XP-EHH,
+    /// XP-nSL and Rsb have no MAF filter and drop only the sites monomorphic
+    /// in both populations together.
     #[arg(long, value_name = "MAF", value_parser = maf_value, requires = "one_population")]
     maf: Option<f64>,
     /// Keep sites below --maf for the curves, without scoring them
@@ -101,47 +102,46 @@ struct Input {
     /// iHH is then integrated over genetic distance (the map's units, cM),
     /// while --max-extend, --gap-scale, --max-gap, chunk overlaps and
     /// --region flanks stay physical (bp). A site the map
-    /// lists takes its CM; others are placed linearly between map
-    /// positions, or beyond the ends at the rate of the nearest map
-    /// interval. Without it, distance is physical, in Mb.
-    /// nSL counts sites and does not use it.
+    /// lists takes its CM. Others are placed linearly between map positions,
+    /// or beyond the ends at the rate of the nearest map interval. Without it,
+    /// distance is physical, in Mb. nSL counts sites and does not use it.
     #[arg(long, value_name = "FILE")]
     map: Option<String>,
     /// Raise every map interval to at least F times its chromosome's mean rate
     ///
     /// Off by default. A map can hold intervals with almost no genetic
-    /// distance, where EHH is integrated over nothing: iHS becomes extreme
-    /// there and an XP-EHH integral can come out zero. With this, every
-    /// interval of the map below F times its chromosome's mean rate (the cM
-    /// between its first and last position over the base pairs between them)
-    /// is raised to that rate, and the other intervals are scaled so that the
-    /// chromosome keeps its length in cM. F is above 0 and below 1. A
+    /// distance, where EHH is integrated over nothing. iHS then becomes
+    /// extreme there, and an XP-EHH integral can come out zero. With this,
+    /// every interval of the map below F times its chromosome's mean rate (the
+    /// cM between its first and last position over the base pairs between
+    /// them) is raised to that rate, and the other intervals are scaled so
+    /// that the chromosome keeps its length in cM. F is above 0 and below 1. A
     /// chromosome with fewer than two map positions or no span in cM is left
     /// as it is. The report says how many intervals were raised.
     #[arg(long, value_name = "F", value_parser = floor_value, requires = "map")]
     map_floor: Option<f64>,
-    /// Polarise by INFO/AA: make the ancestral allele 0
+    /// Polarise by INFO/AA, so that the ancestral allele is 0
     ///
-    /// iHS takes allele 1 as derived; without this flag that is ALT, which is
-    /// right only where REF is ancestral. With it, a
-    /// site whose AA is ALT has its alleles swapped (freq becomes 1 - freq,
-    /// iHS changes sign), and a site whose AA is missing, unknown (., -, N)
-    /// or neither REF nor ALT is skipped and counted. Case is ignored, and
-    /// only the part before a | is read (1000 Genomes: AA=a|||).
+    /// iHS takes allele 1 as derived. Without this flag that is ALT, which is
+    /// right only where REF is ancestral. With it, a site whose AA is ALT has
+    /// its alleles swapped (freq becomes 1 - freq, iHS changes sign), and a
+    /// site whose AA is missing, unknown (., -, N) or neither REF nor ALT is
+    /// skipped and counted. Case is ignored, and only the part before a | is
+    /// read (1000 Genomes: AA=a|||).
     #[arg(long)]
     ancestral: bool,
-    /// Unphased genotypes: unphased iHS, nSL, XP-EHH, XP-nSL (Szpiech 2024) and Rsb
+    /// Read unphased genotypes, for unphased iHS, nSL, XP-EHH, XP-nSL (Szpiech 2024) and Rsb
     ///
     /// Genotypes may be 0/1 as well as 0|1, and their phase is not read.
     /// iHS and nSL are then Szpiech (2024)'s, computed on individuals
-    /// grouped by their genotypes (0, 1, 2) from the core on: for each
-    /// homozygous class the EHH within it against the EHH of everyone else,
+    /// grouped by their genotypes (0, 1, 2) from the core on. For each
+    /// homozygous class, the EHH within it against the EHH of everyone else,
     /// integrated as iHS's, gives log10(iHH / ciHH), written in the ihh1
-    /// (derived homozygotes) and ihh0 (ancestral) columns; the score is the
+    /// (derived homozygotes) and ihh0 (ancestral) columns. The score is the
     /// first when it is the larger, otherwise minus the second. Normalised as
-    /// iHS is. A core more than 1 - MAF heterozygous is not scored. XP-EHH
-    /// and XP-nSL compare the EHH of each population's individuals, grouped
-    /// the same way, over all its pairs; Rsb over the pairs within the core's
+    /// iHS is. A core more than 1 - MAF heterozygous is not scored. XP-EHH and
+    /// XP-nSL compare the EHH of each population's individuals, grouped the
+    /// same way, over all its pairs, and Rsb over the pairs within the core's
     /// genotypes. Not with iHH12 or H12.
     #[arg(long, conflicts_with_all = ["ihh12", "h12"])]
     unphased: bool,
@@ -160,7 +160,7 @@ struct Input {
     chrom: Vec<String>,
     /// Score only this region: CHR:START-END
     ///
-    /// 1-based and inclusive, as samtools and bcftools; CHR:START- runs to the
+    /// 1-based and inclusive, as samtools and bcftools. CHR:START- runs to the
     /// end, and a name with a colon goes in braces, {NAME}:START-END.
     /// Repeatable, one region per chromosome. Sites as far around the region
     /// as a decay curve can reach (--max-extend) are read too, so each locus
@@ -173,7 +173,7 @@ struct Input {
     /// from `bcftools index -t` or `tabix -p vcf`), reading also starts at
     /// the region instead of at the file's first row. The id column then
     /// counts from the first locus read, not over the whole chromosome (it
-    /// does when the whole chromosome is read); every other column is the
+    /// does when the whole chromosome is read). Every other column is the
     /// same. See --no-index.
     #[arg(long, value_name = "REGION")]
     region: Vec<Region>,
@@ -193,22 +193,22 @@ struct Output {
     /// Writes <PREFIX>.<statistic>.out, <PREFIX>.log and
     /// <PREFIX>.settings.json. A name ending in .out is used as the output
     /// file while one statistic runs, and its log and settings are the same
-    /// name with .log and .settings.json for .out; a special file such as
+    /// name with .log and .settings.json for .out. A special file such as
     /// /dev/null takes every output and gets neither.
     #[arg(long, value_name = "PREFIX", default_value = "houki")]
     out: String,
     /// Compress the output: <PREFIX>.<statistic>.out.gz
     ///
-    /// BGZF, as bgzip writes it: zcat reads it, and tabix can index it
-    /// (tabix -s1 -b3 -e3 -S1). A --out name ending in .out.gz is compressed
-    /// without --gzip.
+    /// BGZF, as bgzip writes it. zcat reads it, and tabix can index it (tabix
+    /// -s1 -b3 -e3 -S1). A --out name ending in .out.gz is compressed without
+    /// --gzip.
     #[arg(long)]
     gzip: bool,
     /// Output columns: detail (the standard ones, then the iHH of each side) or plain
     ///
-    /// iHS and nSL plain: chr, id, pos, freq, ihh1, ihh0, ihs (nsl); detail
+    /// iHS and nSL plain: chr, id, pos, freq, ihh1, ihh0, ihs (nsl). Detail
     /// adds ihh1_left, ihh1_right, ihh0_left, ihh0_right. XP-EHH plain: chr,
-    /// id, pos, gpos, p1, ihh1, p2, ihh2, xpehh; detail adds ihh1_left,
+    /// id, pos, gpos, p1, ihh1, p2, ihh2, xpehh. Detail adds ihh1_left,
     /// ihh1_right, ihh2_left, ihh2_right.
     #[arg(long, value_enum, default_value_t = Layout::Detail)]
     layout: Layout,
@@ -221,8 +221,8 @@ struct RunOptions {
     ///
     /// The output is the same at any count. Physical cores, because
     /// hyperthreads add little to the scan. Counted among the CPUs this
-    /// process may use (affinity, cgroup limits); half the logical CPUs where
-    /// the topology cannot be read.
+    /// process may use (affinity, cgroup limits), or half the logical CPUs
+    /// where the topology cannot be read.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
     threads: Option<u32>,
     /// Print phase timings
@@ -233,7 +233,7 @@ struct RunOptions {
     /// Write when and on which worker each chunk was scanned (development)
     #[arg(long, value_name = "FILE", hide = true)]
     trace_chunks: Option<String>,
-    /// Threads per scan on panels of 100,000 haplotypes and more; 1 turns the
+    /// Threads per scan on panels of 100,000 haplotypes and more. 1 turns the
     /// split off, e.g. when other jobs keep every CPU busy [default: chosen
     /// per panel]
     #[arg(long, value_name = "K", value_parser = clap::value_parser!(u32).range(1..))]
@@ -254,16 +254,16 @@ struct Statistics {
     /// nSL, written to <PREFIX>.nsl.out
     ///
     /// iHS with each step counted as one site instead of its distance, so it
-    /// needs no map; ihh1 and ihh0 are then mean shared lengths in sites.
+    /// needs no map. ihh1 and ihh0 are then mean shared lengths in sites.
     /// Normalised as iHS is (see --no-norm).
     #[arg(long)]
     nsl: bool,
     /// XP-EHH of --pop against --ref-pop, written to <PREFIX>.xpehh.out
     ///
-    /// On one VCF holding both populations: the EHH of
-    /// each population at a site, integrated as iHS's, until the EHH of
-    /// both together decays. Sites monomorphic in both are dropped; there
-    /// is no MAF filter. Normalised genome-wide (see --no-norm).
+    /// From one VCF holding both populations. The EHH of each population at a
+    /// site is integrated as iHS's, until the EHH of both together decays.
+    /// Sites monomorphic in both are dropped, and there is no MAF filter.
+    /// Normalised genome-wide (see --no-norm).
     #[arg(long, requires_all = ["pop", "ref_pop"])]
     xpehh: bool,
     /// XP-nSL of --pop against --ref-pop, written to <PREFIX>.xpnsl.out
@@ -271,7 +271,7 @@ struct Statistics {
     /// XP-EHH with each step counted as one site instead
     /// of its distance (sL1 and sL2 are then mean shared lengths in sites),
     /// and curves ending --max-extend-nsl sites out. The same sites as
-    /// XP-EHH; with it, both share one pass. Normalised genome-wide.
+    /// XP-EHH. With it, both share one pass. Normalised genome-wide.
     #[arg(long, requires_all = ["pop", "ref_pop"])]
     xpnsl: bool,
     /// Rsb of --pop against --ref-pop, written to <PREFIX>.rsb.out
@@ -281,7 +281,7 @@ struct Statistics {
     /// from the core to that site. Its curve ends once nEHHS is at or below
     /// --cutoff, and INES is the area above --cutoff. Columns chr, id, pos,
     /// p1, p2, ines1, ines2 and rsb = ln(ines1 / ines2), written where both
-    /// INES are positive. The sites of XP-EHH, and its --max-extend; with
+    /// INES are positive. The sites of XP-EHH, and its --max-extend. With
     /// XP-EHH or XP-nSL, one pass. With --unphased, individuals by genotype,
     /// as unphased XP-EHH. Normalised genome-wide, as XP-EHH.
     #[arg(long, requires_all = ["pop", "ref_pop"], conflicts_with = "alt")]
@@ -290,24 +290,24 @@ struct Statistics {
     ///
     /// Torres et al. (2018): iHS's integral of a haplotype homozygosity in
     /// which the two most common haplotypes count as one (EHH12), over every
-    /// haplotype, whatever its allele at the core; a curve ends once their
-    /// EHH12 decays (--cutoff), at --max-extend, and a locus whose curve
-    /// crosses a gap over --max-gap is not written. On the
-    /// sites iHS reads (--pop, --maf). Columns chr, id, pos, freq, ihh12;
-    /// the detail layout adds its left and right parts. A pass of its own.
+    /// haplotype, whatever its allele at the core. A curve ends once their
+    /// EHH12 decays (--cutoff) or at --max-extend, and a locus whose curve
+    /// crosses a gap over --max-gap is not written. On the sites iHS reads
+    /// (--pop, --maf). Columns chr, id, pos, freq, ihh12. The detail layout
+    /// adds its left and right parts. A pass of its own.
     #[arg(long)]
     ihh12: bool,
     /// H1, H12, H123 and H2/H1 in windows of sites, written to <PREFIX>.h12.out
     ///
-    /// Garud et al. (2015), as scikit-allel's moving_garud_h: haplotypes
-    /// grouped by their alleles over a window's sites, f the groups'
-    /// frequencies, largest first; H1 = sum f^2, H12 = (f1 + f2)^2 + the
-    /// rest's, H123 likewise with the top three, H2/H1 = (H1 - f1^2) / H1.
-    /// On the sites iHS and nSL read (--pop, --maf: pass --maf 0 for every
-    /// polymorphic site). Each row: chr, the window's first and last
-    /// position, its distinct haplotypes, then the four statistics. Windows
-    /// start at each chromosome's (or region's) first site; a window cut
-    /// short by the chromosome's end is not written. Not normalised.
+    /// Garud et al. (2015), as scikit-allel's moving_garud_h. Haplotypes are
+    /// grouped by their alleles over a window's sites, and f are the groups'
+    /// frequencies, largest first. H1 = sum f^2, H12 = (f1 + f2)^2 + the
+    /// rest's, H123 likewise with the top three, H2/H1 = (H1 - f1^2) / H1. On
+    /// the sites iHS and nSL read (--pop, --maf). Pass --maf 0 for every
+    /// polymorphic site. Each row: chr, the window's first and last position,
+    /// its distinct haplotypes, then the four statistics. Windows start at
+    /// each chromosome's (or region's) first site. A window cut short by the
+    /// chromosome's end is not written. Not normalised.
     #[arg(long)]
     h12: bool,
     /// Sites per H12 window
@@ -318,14 +318,14 @@ struct Statistics {
     #[arg(long, value_name = "SITES", default_value_t = garud::DEFAULT_STEP as u32,
           value_parser = clap::value_parser!(u32).range(1..), requires = "h12")]
     h12_step: u32,
-    /// Scan each statistic on its own: slower, less memory
+    /// Scan each statistic on its own, which is slower but takes less memory
     ///
     /// iHS and nSL normally share one pass over the panel, which takes less
-    /// time than two but holds both statistics at once: their totals for
+    /// time than two but holds both statistics at once, with their totals for
     /// normalisation (16 bytes a site each) and their scan state (a few MB a
-    /// thread); on 11 million sites at 44 threads about 380 MB more. The
-    /// output is the same either way. XP-EHH, XP-nSL and Rsb share one pass
-    /// the same way, apart from iHS and nSL (other samples and sites).
+    /// thread). On 11 million sites at 44 threads that is about 380 MB more.
+    /// The output is the same either way. XP-EHH, XP-nSL and Rsb share one
+    /// pass the same way, apart from iHS and nSL (other samples and sites).
     #[arg(long)]
     separate_passes: bool,
     /// Use the settings docs/setup.md recommends where they differ from the defaults
@@ -591,21 +591,19 @@ struct EhhOptions {
     /// nSL has no cutoff (its curves end by --max-extend-nsl).
     #[arg(long, default_value_t = 0.05, value_parser = cutoff_value)]
     cutoff: f64,
-    /// Max extension of iHS, XP-EHH, Rsb and iHH12 curves; 0 = unlimited
+    /// Max extension of iHS, XP-EHH, Rsb and iHH12 curves (0 = unlimited)
     ///
-    /// Each curve is cut this far from its core; the locus
-    /// is still reported. 0 removes the limit, and then houki runs on one
-    /// thread.
+    /// Each curve is cut this far from its core. The locus is still reported.
+    /// 0 removes the limit, and then houki runs on one thread.
     #[arg(long, value_name = "BP", default_value_t = DEFAULT_MAX_EXTEND_BP)]
     max_extend: u64,
-    /// Count longer steps as this long; 0 = off
+    /// Count longer steps as this long (0 = off)
     ///
     /// A gap of g bp between neighbouring sites counts as this many bp when
-    /// g is larger; for nSL, a step over it counts
-    /// gap_scale / g of a site.
+    /// g is larger. For nSL, a step over it counts gap_scale / g of a site.
     #[arg(long, value_name = "BP", default_value_t = DEFAULT_GAP_SCALE_BP)]
     gap_scale: f64,
-    /// Max nSL and XP-nSL extension, in sites; 0 = unlimited
+    /// Max nSL and XP-nSL extension, in sites (0 = unlimited)
     ///
     /// Each nSL curve stops this many sites from
     /// its core, or earlier once every haplotype is unique (XP-nSL: once the
@@ -618,7 +616,7 @@ struct EhhOptions {
         requires = "sites_reach"
     )]
     max_extend_nsl: u64,
-    /// Skip a locus whose curve crosses a larger gap; 0 = off
+    /// Skip a locus whose curve crosses a larger gap (0 = off)
     ///
     /// For every statistic but H12. The gap is tested
     /// after the cutoff, so a curve that has already ended is not affected.
@@ -782,7 +780,7 @@ impl EhhOptions {
 /// Normalisation and window summaries, after the scan.
 #[derive(clap::Args)]
 struct NormChoice {
-    /// Do not normalise; write only the unstandardised <PREFIX>.<statistic>.out
+    /// Do not normalise, and write only the unstandardised <PREFIX>.<statistic>.out
     ///
     /// By default the run also writes <output>.<BINS>bins.norm for iHS and
     /// nSL: the plain columns,
@@ -791,9 +789,10 @@ struct NormChoice {
     /// extreme, see --crit-val). Loci in bins of fewer than 20
     /// are left out. XP-EHH, XP-nSL and Rsb: <output>.norm, the
     /// score standardised over every locus at once (no frequency bins), and
-    /// crit 1 above the top cutoff, -1 below the bottom one; iHH12 the same,
-    /// crit 1 above the top cutoff only. To normalise separate runs jointly (one per chromosome,
-    /// say), run them with --no-norm and then houki norm on their outputs.
+    /// crit 1 above the top cutoff, -1 below the bottom one. iHH12 is the
+    /// same, with crit 1 above the top cutoff only. To normalise separate runs
+    /// jointly (one per chromosome, say), run them with --no-norm and then
+    /// houki norm on their outputs.
     #[arg(long, help_heading = "Normalisation")]
     no_norm: bool,
     #[command(flatten)]
@@ -811,8 +810,8 @@ struct NormOptions {
     bins: usize,
     /// Bins this wide instead of --bins (rehh: 0.025)
     ///
-    /// The last bin reaches 1 or past it; the bin count, which names the
-    /// .norm file, is 1/W rounded up.
+    /// The last bin reaches 1 or past it. The bin count, which names the .norm
+    /// file, is 1/W rounded up.
     #[arg(long, value_name = "W", conflicts_with = "bins")]
     bin_width: Option<f64>,
     /// Bins of equal width or holding equal numbers of loci
@@ -825,7 +824,7 @@ struct NormOptions {
     /// Mark normalised scores at least this far from 0 in the crit column
     #[arg(long, value_name = "X", default_value_t = 2.0)]
     crit_val: f64,
-    /// Mark the most extreme fraction P instead (two tails; 0 < P < 1)
+    /// Mark the most extreme fraction P instead (two tails, 0 < P < 1)
     ///
     /// The cutoffs are linear quantiles of all normalised scores.
     #[arg(long, value_name = "P")]
@@ -865,9 +864,9 @@ struct NormOptions {
     p_value: Option<TailArg>,
     /// Add logp_adj, logp adjusted for the number of loci written
     ///
-    /// bonferroni: min(1, m p); bh: Benjamini and Hochberg (1995), as R's
-    /// p.adjust; m the loci in the .norm (in houki norm, in all files). A
-    /// column after logp.
+    /// bonferroni is min(1, m p). bh is Benjamini and Hochberg (1995), as R's
+    /// p.adjust. m is the number of loci in the .norm (in houki norm, in all
+    /// files). A column after logp.
     #[arg(long, value_enum, value_name = "METHOD", requires = "p_value")]
     p_adjust: Option<AdjustArg>,
     /// Normalise the whole genome together or each chromosome alone
@@ -1062,11 +1061,11 @@ enum Command {
 /// Rsb, iHH12: one bin of every row), then each file written as
 /// <file>.<BINS>bins.norm (XP-EHH, XP-nSL, Rsb, iHH12: <file>.norm) beside it
 /// (BGZF for a .gz input). For
-/// runs split over machines: houki --ihs --no-norm --chrom 1 ..., one per
-/// chromosome, then houki norm --ihs --files on all of them. Reads houki's
-/// and selscan's outputs, plain or detail layout, plain or gzip. Writes
-/// <first normalised file>.settings.json, with the scan's settings carried
-/// over from the records beside the inputs.
+/// runs split over machines, use houki --ihs --no-norm --chrom 1 ..., one per
+/// chromosome, then houki norm --ihs --files on all of them. Reads houki's and
+/// selscan's outputs, plain or detail layout, plain or gzip. Writes <first
+/// normalised file>.settings.json, with the scan's settings carried over from
+/// the records beside the inputs.
 #[derive(clap::Args)]
 #[command(group(ArgGroup::new("statistic").required(true).args(["ihs", "nsl", "xpehh", "xpnsl", "rsb", "ihh12"])))]
 struct NormCommand {
@@ -1076,17 +1075,17 @@ struct NormCommand {
     /// The files are nSL outputs
     #[arg(long)]
     nsl: bool,
-    /// The files are XP-EHH outputs: one bin of every locus
+    /// The files are XP-EHH outputs, normalised in one bin of every locus
     #[arg(long, conflicts_with_all = ["bins", "bin_width"])]
     xpehh: bool,
-    /// The files are XP-nSL outputs: one bin of every locus
+    /// The files are XP-nSL outputs, normalised in one bin of every locus
     #[arg(long, conflicts_with_all = ["bins", "bin_width"])]
     xpnsl: bool,
-    /// The files are Rsb outputs: one bin of every locus
+    /// The files are Rsb outputs, normalised in one bin of every locus
     #[arg(long, conflicts_with_all = ["bins", "bin_width"])]
     rsb: bool,
-    /// The files are iHH12 outputs: one bin of every locus, crit for the top
-    /// tail only
+    /// The files are iHH12 outputs, normalised in one bin of every locus, with
+    /// crit for the top tail only
     #[arg(long, conflicts_with_all = ["bins", "bin_width"])]
     ihh12: bool,
     /// Outputs of the one statistic to normalise together
@@ -1202,8 +1201,8 @@ impl Input {
         for (i, r) in regions.iter().enumerate() {
             if regions[..i].iter().any(|q| q.chrom == r.chrom) {
                 return Err(format!(
-                    "{} is selected more than once (--chrom, --region); \
-                     give at most one region per chromosome",
+                    "{} is selected more than once (--chrom, --region). \
+                     Give at most one region per chromosome",
                     r.chrom
                 ));
             }
@@ -1346,7 +1345,7 @@ impl Args {
         // iHS and nSL by frequency bin; XP-EHH, XP-nSL, Rsb and iHH12 in one
         // genome-wide bin, as selscan norm --xpehh, named <file>.norm.
         if self.norm.options.density().is_some() && !stats.ihh12 {
-            return Err("--density-norm standardises iHH12: it needs --ihh12".into());
+            return Err("--density-norm standardises iHH12, so it needs --ihh12".into());
         }
         let output = |file: String, single: bool, density: Option<DensitySpec>| {
             let encoding = if is_gzip_name(&file, self.output.gzip) {
@@ -1867,7 +1866,7 @@ fn norm_spec(cmd: NormCommand, threads: usize) -> Result<NormFilesSpec, String> 
     };
     let density = cmd.norm.density();
     if density.is_some() && !cmd.ihh12 {
-        return Err("--density-norm standardises iHH12: it needs --ihh12".to_string());
+        return Err("--density-norm standardises iHH12, so it needs --ihh12".to_string());
     }
     let windows = cmd.windows.parse()?;
     let norm_file = norm_file(&cmd.files[0], bins, density);

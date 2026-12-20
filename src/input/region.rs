@@ -45,10 +45,10 @@ impl FromStr for Region {
         }
         if let Some(rest) = s.strip_prefix('{') {
             let Some((chrom, range)) = rest.split_once('}') else {
-                return Err(format!("region {s:?}: no closing brace"));
+                return Err(format!("region {s:?} has no closing brace"));
             };
             if chrom.is_empty() {
-                return Err(format!("region {s:?}: no name between the braces"));
+                return Err(format!("region {s:?} has no name between the braces"));
             }
             return match range.strip_prefix(':') {
                 None if range.is_empty() => Ok(Region::chrom(chrom)),
@@ -56,7 +56,7 @@ impl FromStr for Region {
                     chrom: chrom.to_string(),
                     ..r
                 }),
-                None => Err(format!("region {s:?}: want {{NAME}}:START-END")),
+                None => Err(format!("region {s:?} is not {{NAME}}:START-END")),
             };
         }
         let Some((chrom, range)) = s.rsplit_once(':') else {
@@ -73,7 +73,7 @@ impl FromStr for Region {
         };
         if chrom.is_empty() || start == 0 || end < start {
             return Err(format!(
-                "region {s:?}: want CHR:START-END, 1-based, START <= END"
+                "region {s:?} is not CHR:START-END, 1-based with START <= END"
             ));
         }
         Ok(Region {

@@ -231,7 +231,7 @@ found is fixed and kept as a unit test.
 
 - Whether a bad row after the last region failed the run depended on where
   blocks were cut
-  ([`an_unreadable_row_counts_only_if_reading_reaches_it`](../src/input/vcf.rs#L1492)).
+  ([`an_unreadable_row_counts_only_if_reading_reaches_it`](../src/input/vcf.rs#L1495)).
 - A corrupt BGZF block asked for gigabytes of memory
   ([`parallel_bgzf_rejects_damage`](../src/textio.rs#L844)).
 - An index's sequence count sized an allocation
@@ -239,7 +239,7 @@ found is fixed and kept as a unit test.
 - `{}` parsed as a region with an empty name
   ([`parses_regions`](../src/input/region.rs#L107)).
 - A position near the top of `u64` overflowed the density window
-  ([`density_scores_equal_the_brute_force`](../src/post/norm.rs#L1398)).
+  ([`density_scores_equal_the_brute_force`](../src/post/norm.rs#L1410)).
 
 ## Golden outputs
 

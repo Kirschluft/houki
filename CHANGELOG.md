@@ -6,6 +6,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Reports
+
+- The report, the error messages and the help are reworded into plain
+  sentences. The outputs and the settings record are unchanged.
+
 ### Tools
 
 - `scripts/simnull.py` reads a scan that was split into parts, by chromosome
@@ -15,7 +20,12 @@ follow [Semantic Versioning](https://semver.org/).
   or normalised with other settings is left out and named when the run
   starts, and the same data scanned twice counts once. Parts that were each
   normalised by their own run are reported as a difference from the null,
-  with the `houki norm` command that normalises them together.
+  with the `houki norm` command that normalises them together. The command
+  names only the options that differ from houki's defaults.
+- In `--houki-args` of `scripts/simnull.py`, an option right after
+  `--density-norm` keeps its value when the simulated regions are
+  normalised. Before, the value was lost there and the script stopped with
+  an error from `houki norm`.
 
 ## [1.2.0] - 2026-12-20
 

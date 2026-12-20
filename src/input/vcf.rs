@@ -239,7 +239,10 @@ fn read_indexed(
 
 /// The input is not a VCF: the error says why.
 fn not_a_vcf(why: &str) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidData, format!("not a VCF: {why}"))
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        format!("not a VCF, because {why}"),
+    )
 }
 
 /// Bytes of VCF text per parsing task. 256 KB loads as fast as 4 MB and keeps
@@ -428,7 +431,7 @@ impl Selection {
                 let c = index[name.as_str()];
                 if of_col[c].is_some() {
                     return Err(bad(format!(
-                        "sample {name} is listed twice (--pop, --ref-pop); give each sample once"
+                        "sample {name} is listed twice (--pop, --ref-pop). Give each sample once"
                     )));
                 }
                 of_col[c] = Some(cols.len() as u32);

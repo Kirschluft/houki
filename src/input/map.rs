@@ -76,9 +76,10 @@ impl GeneticMap {
                 continue;
             }
             if f.len() != 4 {
+                let s = if f.len() == 1 { "" } else { "s" };
                 return Err(bad(
                     i + 1,
-                    format!("{} columns; want CHR ID CM BP", f.len()),
+                    format!("{} column{s} instead of four (CHR ID CM BP)", f.len()),
                 ));
             }
             let (cm, bp) = (f[2].parse::<f64>(), f[3].parse::<u64>());
@@ -100,7 +101,7 @@ impl GeneticMap {
                     return Err(bad(
                         i + 1,
                         format!(
-                            "{}:{bp} follows {bp_prev}; sort the map",
+                            "{}:{bp} follows {bp_prev}. Sort the map",
                             f[0],
                             bp_prev = last_bp
                         ),
@@ -222,7 +223,7 @@ impl GeneticMap {
             } else {
                 if points.len() < 2 {
                     return Err(format!(
-                        "the map has one position on chromosome {}; at least two are needed \
+                        "the map has one position on chromosome {}. At least two are needed \
                          to place sites between or beyond them",
                         panel.chrom
                     ));
@@ -354,7 +355,7 @@ impl MapReport {
             "genetic map",
             n(t.exact as u64),
             format!(
-                "at a map position; {} between, {} beyond its ends",
+                "at a map position, {} between positions and {} beyond the map's ends",
                 n(t.interpolated as u64),
                 n(t.extrapolated as u64)
             ),
@@ -669,10 +670,11 @@ mod tests {
     #[test]
     fn bad_maps_are_rejected() {
         for (text, why) in [
-            ("1 a 1 2000\n1 b 2 1000\n", "sort the map"),
+            ("1 a 1 2000\n1 b 2 1000\n", "Sort the map"),
             ("1 a 2 1000\n1 b 1 2000\n", "CM falls"),
             ("1 a 1 1000\n1 b 2 1000\n", "another CM"),
-            ("1 a 1 1000 x\n", "5 columns"),
+            ("1 a 1 1000 x\n", "line 1: 5 columns"),
+            ("1\n", "line 1: 1 column instead"),
             ("1 a 1 1000\n1 b x 2000\n", "not a number"),
         ] {
             let e = map(text).err().unwrap();

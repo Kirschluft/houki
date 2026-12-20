@@ -21,6 +21,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import shlex
 import shutil
 import subprocess
@@ -1133,24 +1134,38 @@ def run_replicate(cfg: dict, rep: int) -> str:
 # --- the scores of the null ---------------------------------------------------
 
 
-def houki_options(houki: str, sub: list[str]) -> dict:
-    """The long options a houki command takes, each with whether it takes a
-    value, read from its own --help."""
+def houki_help(houki: str, sub: list[str]) -> dict:
+    """The long options a houki command takes, read from its own --help: each
+    with whether it takes a value, and its default: the value the help names
+    on a line of its own, the name of another option whose value it is, or
+    None where the help does neither."""
     r = subprocess.run([houki, *sub, "--help"], capture_output=True, text=True)
     if r.returncode != 0:
         raise Fail(f"cannot run {houki}: {(r.stderr or r.stdout).strip().splitlines()[:1]}. "
                    "Give --houki PATH.")
-    opts = {}
+    opts: dict = {}
+    name = None
     for line in (r.stdout + r.stderr).splitlines():
         s = line.strip()
-        if not s.startswith("-"):
+        # A description is indented further than the options, and can start
+        # with an option's name itself.
+        if not s.startswith("-") or len(line) - len(line.lstrip()) >= 10:
+            default = re.fullmatch(r"\[default: (.*)\]|.*\[default: (--[\w-]+).*\]", s)
+            if name and default:
+                opts[name] = (opts[name][0], default[1] or default[2])
             continue
         for part in s.split("  ")[0].split(", "):
             part = part.strip()
             if part.startswith("--"):
                 name = part.split()[0].split("=")[0]
-                opts[name] = len(part.split()) > 1 or "=" in part
+                opts[name] = (len(part.split()) > 1 or "=" in part, None)
     return opts
+
+
+def houki_options(houki: str, sub: list[str]) -> dict:
+    """The long options a houki command takes, each with whether it takes a
+    value."""
+    return {name: takes for name, (takes, _) in houki_help(houki, sub).items()}
 
 
 def arg_words(raw) -> list[str]:
@@ -1569,6 +1584,29 @@ def drop_args(args: list, names: set, takes: dict) -> list:
     return out
 
 
+def without_defaults(args: list, houki: str) -> list:
+    """`args` of `houki norm` without the options set to houki's own default,
+    which means the same to it. An option given twice stays, and so does one
+    whose default the help does not print."""
+    options = houki_help(houki, ["norm"])
+    given = []
+    i = 0
+    while i < len(args):
+        name, eq, value = args[i].partition("=")
+        n = 2 if options.get(name, (False, None))[0] and not eq else 1
+        given.append((name, value if eq else " ".join(args[i + 1:i + n]), args[i:i + n]))
+        i += n
+    names = [name for name, _, _ in given]
+    values = {name: value for name, value, _ in given}
+
+    def default(name: str):
+        d = options.get(name, (False, None))[1]
+        return values.get(d, default(d)) if d and d.startswith("--") else d
+
+    return [word for name, value, words in given
+            if names.count(name) > 1 or value != default(name) for word in words]
+
+
 def merge_args(base: list, extra: list, takes: dict) -> list:
     """The options of your scan's record with the ones given here after them.
     An option given here replaces the record's, and its rival too."""
@@ -1615,10 +1653,11 @@ def normalised_apart(cfg: dict, st: str):
     outs = [root / name for name in found["outs"]]
     entry = record_entry(cfg["scan_output"], st) or {}
     if all(f.exists() for f in outs):
+        houki = cfg.get("houki") or "houki"
         how = ("normalise the parts together, then run this script again, which keeps "
                "its regions.\n      "
-               + shlex.join([cfg.get("houki") or "houki", "norm", STATS[st]["norm"], "--files",
-                             *map(str, outs), *(entry.get("norm_args") or [])]))
+               + shlex.join([houki, "norm", STATS[st]["norm"], "--files", *map(str, outs),
+                             *without_defaults(entry.get("norm_args") or [], houki)]))
     else:
         how = (f"normalise the outputs of every part in one `houki norm {STATS[st]['norm']} "
                "--files ...`, then run this script again, which keeps its regions")

@@ -26,7 +26,7 @@ use crate::post::windows::{
     write_windows,
 };
 use crate::runlog::{
-    Block, Grid, Progress, RunLog, human_bytes, peak_rss, seconds, thousands, utc_now,
+    Block, Grid, Progress, RunLog, and, human_bytes, peak_rss, seconds, thousands, utc_now, was_not,
 };
 use crate::scan::{Direction, Ihh, Loci, Outputs, Part, Statistic};
 use crate::schedule::{ChunkTime, Machine, Schedule, scan_chunks};
@@ -403,6 +403,7 @@ struct NormOutcome {
     extreme: usize,
     rule: String,
     binning: String,
+    method: String,
     density: Option<u64>,
 }
 
@@ -579,7 +580,7 @@ fn garud_pass(
         .collect();
     if let Some(first) = short.first() {
         log.hint(format!(
-            "H12: {} chromosome{} fewer than {} sites, so no window (first: {first})",
+            "{} chromosome{} fewer than {} sites and so no H12 window (first: {first})",
             short.len(),
             if short.len() == 1 { " has" } else { "s have" },
             prm.size
@@ -707,13 +708,13 @@ fn zero_integral_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<S
             let (scored, zero) = (o.scored?, o.unwritten.1);
             (100 * zero > scored).then(|| {
                 format!(
-                    "{}: {} of {} loci were not written because an iHH came out 0 on \
-                     the map.\n\
+                    "{} of {} {} loci {} because an iHH came out 0 on the map.\n\
                      --map-floor gives every interval of the map some genetic distance, \
-                     so those loci are scored (for example --map-floor 0.05).",
-                    o.name,
+                     so such loci are scored (for example --map-floor 0.05).",
                     thousands(zero as u64),
-                    thousands(scored as u64)
+                    thousands(scored as u64),
+                    o.name,
+                    was_not(zero, "written")
                 )
             })
         })
@@ -731,12 +732,13 @@ fn gap_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<String> {
             let scored = o.scored?;
             (o.at_gap as f64 > GAP_SHARE * scored as f64).then(|| {
                 format!(
-                    "{}: {} of {} loci next to a gap over --max-gap were not written.\n\
+                    "{} of {} {} loci next to a gap over --max-gap {}.\n\
                      A curve that crosses such a gap ends there, and a sweep can leave \
                      one. --max-gap 0 integrates across them instead.",
-                    o.name,
                     thousands(o.at_gap as u64),
-                    thousands(scored as u64)
+                    thousands(scored as u64),
+                    o.name,
+                    was_not(o.at_gap, "written")
                 )
             })
         })
@@ -801,8 +803,13 @@ fn results_notes<'a>(outcomes: impl Iterator<Item = &'a Outcome> + Clone) -> Vec
     if let Some(b) = grouped(outcomes.clone(), |o| {
         o.norm.as_ref().map(|n| n.binning.clone())
     }) {
+        // One method for every statistic of a run, so it is said once.
+        let by = outcomes
+            .clone()
+            .find_map(|o| Some(&o.norm.as_ref()?.method));
         notes.push(format!(
-            "normalised: {b}; loci in bins of fewer than 20 left out"
+            "normalised: {b}{}. Loci in bins of fewer than 20 are left out",
+            by.map_or("", String::as_str)
         ));
     }
     if let Some(r) = grouped(outcomes.clone(), |o| {
@@ -832,7 +839,8 @@ fn results_notes<'a>(outcomes: impl Iterator<Item = &'a Outcome> + Clone) -> Vec
 }
 
 /// `f` of every outcome that has it: the value alone where all agree,
-/// else each value after the statistics that share it.
+/// else each value with the statistics that share it: "A for iHS and nSL,
+/// and B for iHH12".
 fn grouped<'a>(
     outcomes: impl Iterator<Item = &'a Outcome>,
     f: impl Fn(&Outcome) -> Option<String>,
@@ -846,16 +854,15 @@ fn grouped<'a>(
             }
         }
     }
-    match seen.len() {
-        0 => None,
-        1 => Some(seen.remove(0).0),
-        _ => Some(
-            seen.iter()
-                .map(|(v, names)| format!("{}: {v}", names.join(", ")))
-                .collect::<Vec<_>>()
-                .join("; "),
-        ),
+    if seen.len() < 2 {
+        return seen.pop().map(|(v, _)| v);
     }
+    let mut each: Vec<String> = seen
+        .iter()
+        .map(|(v, names)| format!("{v} for {}", and(names)))
+        .collect();
+    let last = each.pop()?;
+    Some(format!("{}, and {last}", each.join(", ")))
 }
 
 /// The notes under a Results grid, then the most extreme window of each
@@ -969,7 +976,7 @@ where
     let peak = close_outputs(files, stats, peak)?;
     let t_write = t_write_start.elapsed().as_secs_f64();
     log.detail(format!(
-        "{label}rows written as chunks finished, in order: at most {} waiting at once (cap {})",
+        "{label}rows written as chunks finished, in order, with at most {} waiting at once (cap {})",
         human_bytes(peak as u64),
         human_bytes(cap as u64)
     ));
@@ -1744,6 +1751,7 @@ impl Scanned<'_> {
             extreme,
             rule: report.extreme_rule(),
             binning: report.binning(),
+            method: report.method(),
             density: norm.density.map(|d| d.half_window),
         };
         Ok((bins, (lower, upper), outcome))
@@ -1798,7 +1806,7 @@ impl Scanned<'_> {
             && let Some(x) = sparse_excess(&windows).filter(|&x| x >= SPARSE_HINT)
         {
             log.hint(format!(
-                "iHH12: loci in the sparsest tenth of the windows are extreme {x:.1} \
+                "iHH12 loci in the sparsest tenth of the windows are extreme {x:.1} \
                  times as often as the others, and iHH12 is larger where markers \
                  are sparse.\n\
                  docs/setup.md recommends --density-norm (or --recommended)."
@@ -1900,8 +1908,9 @@ pub fn norm_files(spec: &NormFilesSpec, log: &mut RunLog) -> Result<(), String> 
     ];
     let mut notes = vec![
         format!(
-            "normalised: {}; loci in bins of fewer than 20 left out",
-            report.binning()
+            "normalised: {}{}. Loci in bins of fewer than 20 are left out",
+            report.binning(),
+            report.method()
         ),
         format!("extreme: {}", report.extreme_rule()),
     ];

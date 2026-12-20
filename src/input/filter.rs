@@ -301,7 +301,7 @@ impl Merger {
         }
         if !self.seen_set.insert(chrom.to_string()) {
             return Err(invalid(format!(
-                "chromosome {chrom} is split into separate runs of rows; sort the VCF"
+                "chromosome {chrom} is split into separate runs of rows. Sort the VCF"
             )));
         }
         self.seen.push(chrom.to_string());
@@ -424,7 +424,7 @@ impl Merger {
         }
         if let (Some((issue, at)), true) = (&issue, self.filter.strict) {
             return Err(invalid(format!(
-                "{at}: {}; --strict stops at the first site that would be skipped",
+                "{at}: {}. --strict stops at the first site that would be skipped",
                 issue.describe()
             )));
         }
@@ -437,7 +437,8 @@ impl Merger {
             }
             if p < prev {
                 return Err(invalid(format!(
-                    "positions not sorted: {chrom}:{p} follows {chrom}:{prev}; sort the VCF"
+                    "the positions are not sorted, since {chrom}:{p} follows {chrom}:{prev}. \
+                     Sort the VCF"
                 )));
             }
         }

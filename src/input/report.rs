@@ -271,7 +271,7 @@ impl FilterReport {
         }
         b.row("loci kept", n(t.kept), kept_note);
         if let Some(scored) = in_region {
-            b.row("  in the region", scored, "scored; the rest is flank");
+            b.row("  in the region", scored, "scored (the rest is flank)");
         }
         if self.ancestral {
             b.row(
@@ -285,7 +285,8 @@ impl FilterReport {
                 "index",
                 "",
                 format!(
-                    "{index}: read from each region; id counts from the first locus read \
+                    "{index}, used to start reading at each region. The id column counts \
+                     from the first locus read \
                      (--no-index numbers it over the whole chromosome)"
                 ),
             );

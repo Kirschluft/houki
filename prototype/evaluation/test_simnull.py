@@ -338,6 +338,29 @@ def the_options_of_the_real_scan_are_split(binary):
     assert S.norm_args(norm, "ihs") == ["--bins", "50", "--crit-val", "3", "--bin-width=0.02"]
     assert S.norm_args(norm, "ihh12") == ["--crit-val", "3", "--density-norm"]
     assert S.norm_args(norm, "xpehh") == ["--crit-val", "3"]
+    # A description that starts with an option's name is not that option.
+    _, norm = S.split_args(binary, "--density-norm --bins 50")
+    assert norm == ["--density-norm", "--bins", "50"], norm
+
+
+def options_at_their_defaults_are_left_out(binary):
+    """What is left of a record's `norm_args` means the same to `houki norm`."""
+    def left(args):
+        return " ".join(S.without_defaults(args.split(), binary))
+
+    assert left("--bins 100 --crit-val 2 --norm-by genome --win-offset 0") == ""
+    assert left("--bins 100 --bin-mode count --crit-percent 0.01 --norm-center median "
+                "--norm-scale sd") == "--bin-mode count --crit-percent 0.01 --norm-center median"
+    assert left("--bins=100 --bins=50") == "--bins=100 --bins=50"
+    assert left("--density-norm --density-window 500000 --no-windows") == (
+        "--density-norm --no-windows")
+    # The step is the window's length unless it is given.
+    assert left("--winsize 100000 --win-step 100000") == ""
+    assert left("--winsize 50000 --win-step 50000") == "--winsize 50000"
+    assert left("--winsize 50000 --win-step 100000") == "--winsize 50000 --win-step 100000"
+    assert left("--winsize 100000 --win-step 50000") == "--win-step 50000"
+    # An option the help gives no default for, or does not have, stays.
+    assert left("--win-crit 2 --new 3 --qbins 10") == "--win-crit 2 --new 3"
 
 
 def the_panel_is_read_from_stretches_along_the_chromosome(binary):
@@ -1233,13 +1256,38 @@ def a_scan_in_parts_is_read_whole(binary):
         assert len(said) == 1 and said[0].startswith(
             "  ! ihs: your scan's 2 parts were normalised in 2 runs"), said
         command = said[0].splitlines()[-1].strip()
-        assert command.startswith(f"{binary} norm --ihs --files {scan / 'chr1.ihs.out'} "
-                                  f"{scan / 'chr2.ihs.out'} --bins 100"), command
-        r = subprocess.run(shlex.split(command), capture_output=True, text=True)
-        assert r.returncode == 0, r.stderr
+        # It names the options that are not houki's defaults, here none, and
+        # writes what the command with every option of the record writes.
+        files = f"{binary} norm --ihs --files {scan / 'chr1.ihs.out'} {scan / 'chr2.ihs.out'}"
+        assert command == files, command
+
+        def written(command):
+            for f in scan.glob("*.ihs.out.*"):
+                f.unlink()
+            r = subprocess.run(shlex.split(command), capture_output=True, text=True)
+            assert r.returncode == 0, r.stderr
+            return {f.name: f.read_bytes() for f in scan.glob("*.ihs.out.*")
+                    if f.suffix != ".log"}
+
+        def same_as_in_full(command, files):
+            full = S.record_entry(str(scan), "ihs")["norm_args"]
+            assert len(full) > 10, full
+            short = written(command)
+            # Per part the loci and the windows, and one record of both.
+            assert len(short) == 5, sorted(short)
+            assert short == written(files + " " + shlex.join(full)), command
+
+        same_as_in_full(command, files)
         assert read("ihs") == (both, []), read("ihs")
         said = compare()
         assert len(said) == 1 and "agree on" in said[0], said
+        # Options that are not the defaults are in the command.
+        own = ["--bins", "50", "--winsize", "50000", "--p-value", "two-sided"]
+        part("1", *own)
+        part("2", *own)
+        command = compare()[0].splitlines()[-1].strip()
+        assert command == f"{files} --bins 50 --p-value two-sided --winsize 50000", command
+        same_as_in_full(command, files)
         # Without the outputs the command cannot be written out, and the
         # message says what to do instead.
         part("1")
@@ -1390,6 +1438,7 @@ def main():
         lambda: the_human_profile_is_stdpopsims_out_of_africa(binary),
         lambda: two_populations_are_sampled_for_the_xp_statistics(binary),
         lambda: your_own_windows_get_an_empirical_p(binary),
+        lambda: options_at_their_defaults_are_left_out(binary),
         lambda: a_scan_in_parts_is_read_whole(binary),
         lambda: a_null_whose_haplotypes_do_not_fit_the_panel_is_named(binary),
     ]

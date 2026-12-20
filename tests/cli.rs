@@ -129,7 +129,7 @@ fn many_loci_lost_to_a_long_gap_are_hinted_at() {
     // the short panel instead, which is most of what it does not write: that
     // is a sequence end, not a gap, and the two are counted apart.
     let plain = said(&["--ihs"]);
-    assert!(!plain.contains("within reach of them"), "{plain}");
+    assert!(!plain.contains("next to a gap over --max-gap"), "{plain}");
     assert!(plain.contains("not written"), "{plain}");
     let wrote = |f: &str| std::fs::read_to_string(d.join(f)).unwrap().lines().count();
     let all = wrote("x.ihs.out");
@@ -137,9 +137,9 @@ fn many_loci_lost_to_a_long_gap_are_hinted_at() {
     let tight = said(&["--ihs", "--max-gap", "5000"]);
     assert!(wrote("x.ihs.out") < all / 2, "a 5 kb --max-gap drops loci");
     let count = tight
-        .split_once("iHS: ")
-        .and_then(|(_, rest)| rest.split_once(" of 2,735 loci next to a gap"))
-        .map(|(n, _)| n.replace(',', "").parse::<usize>().unwrap());
+        .split_once(" of 2,735 iHS loci next to a gap")
+        .and_then(|(before, _)| before.split(' ').next_back())
+        .map(|n| n.replace(',', "").parse::<usize>().unwrap());
     assert!(
         count.is_some_and(|n| n > 2_735 / 100),
         "over a hundredth of the 2,735 scored loci: {tight}"
@@ -158,12 +158,12 @@ fn many_loci_lost_to_a_long_gap_are_hinted_at() {
         "iHS and iHH12, not H12: {both}"
     );
     assert!(
-        both.contains("iHS: 2,653 of") && both.contains("iHH12: 2,735 of"),
+        both.contains("2,653 of 2,735 iHS loci") && both.contains("2,735 of 2,735 iHH12 loci"),
         "{both}"
     );
     // With the rule off nothing is lost to it, whatever the gaps.
     let off = said(&["--ihs", "--max-gap", "0"]);
-    assert!(!off.contains("within reach of them"), "{off}");
+    assert!(!off.contains("next to a gap over --max-gap"), "{off}");
     assert_eq!(wrote("x.ihs.out"), all, "the rule off writes every locus");
 }
 
@@ -1308,7 +1308,7 @@ fn ihh12_p_values_come_with_a_hint() {
     // Normal p-values of a skewed one-sided score: a hint on stderr and in
     // the log, from a scan and from houki norm, and none without --p-value.
     let d = dir("ihh12_p");
-    let hint = "iHH12: its scores are skewed and only the top tail is extreme, so normal \
+    let hint = "iHH12 scores are skewed and only the top tail is extreme, so normal \
                 p-values are approximate";
     let vcf = fixture();
     let vcf = vcf.to_str().unwrap();
@@ -1406,6 +1406,47 @@ fn the_sign_convention_is_stated() {
 }
 
 #[test]
+fn notes_that_differ_name_their_statistics() {
+    // A note under Results says a value once where every statistic shares it,
+    // and else each value with the statistics that have it.
+    let d = dir("notes");
+    let vcf = fixture();
+    let said = |args: &[&str]| {
+        let (code, err) = run(&d, &[&[vcf.to_str().unwrap()][..], args].concat());
+        assert_eq!(code, Some(0), "{args:?}: {err}");
+        squash(&err)
+    };
+    let same = said(&["--ihs", "--nsl"]);
+    assert!(
+        same.contains("normalised: 100 frequency bins. Loci in bins of fewer than 20 are left out")
+            && same.contains("extreme: |z| ≥ 2 (--crit-val 2) top 1%"),
+        "{same}"
+    );
+    let two = said(&["--ihs", "--nsl", "--ihh12"]);
+    for want in [
+        "normalised: 100 frequency bins for iHS and nSL, and one genome-wide bin for iHH12. \
+         Loci in bins of fewer than 20 are left out",
+        "extreme: |z| ≥ 2 (--crit-val 2) for iHS and nSL, and z ≥ 2 (--crit-val 2) for iHH12",
+    ] {
+        assert!(two.contains(want), "no {want:?} in {two}");
+    }
+    // The method is the run's, so it is said once, after the bins.
+    let by = said(&["--ihs", "--ihh12", "--norm-center", "median"]);
+    assert!(
+        by.contains("for iHS, and one genome-wide bin for iHH12, by median and SD. Loci in"),
+        "{by}"
+    );
+    // Each statistic's own quantiles: three values.
+    let three = said(&["--ihs", "--nsl", "--ihh12", "--crit-percent", "0.1"]);
+    assert!(
+        three.contains("(--crit-percent 0.1) for iHS, z ≤ ")
+            && three.contains("(--crit-percent 0.1) for nSL, and z ≥ ")
+            && three.contains("(--crit-percent 0.1) for iHH12"),
+        "{three}"
+    );
+}
+
+#[test]
 fn spread_of_scales_comes_with_a_hint() {
     // One genome-wide scale that fits one chromosome badly: a hint naming
     // --norm-by chrom and --norm-groups, on stderr and in the log; none once
@@ -1426,7 +1467,7 @@ fn spread_of_scales_comes_with_a_hint() {
     write("uneven.rsb.out", &[("1", 1.0), ("2", 1.0), ("3", 2.0)]);
     write("even.rsb.out", &[("1", 1.0), ("2", 1.0), ("3", 1.0)]);
     write("two.rsb.out", &[("1", 1.0), ("3", 2.0)]);
-    let hint = "the SD of normalised scores differs between chromosomes";
+    let hint = "The SD of normalised Rsb scores differs between chromosomes";
     let norm = |args: &[&str]| {
         let (code, err) = run(&d, &[&["norm", "--rsb", "--files"][..], args].concat());
         assert_eq!(code, Some(0), "{args:?}: {err}");
@@ -1530,7 +1571,7 @@ fn norm_by_chromosome_and_by_groups() {
     std::fs::write(d.join("a_only.txt"), "chrA macro\n").unwrap();
     let err = ok(&[&common[..], &["--norm-groups", "a_only.txt", "--out", "u"]].concat());
     assert!(
-        squash(&err).contains("! iHS: 1 chromosome is not in a_only.txt, normalised together as group (unlisted) (first: chrB)"),
+        squash(&err).contains("! 1 chromosome is not in a_only.txt (first: chrB), so its iHS scores were normalised as group (unlisted)."),
         "{err}"
     );
     assert_eq!(
@@ -1543,9 +1584,11 @@ fn norm_by_chromosome_and_by_groups() {
     // Bad groups files, named; --norm-groups with --norm-by is refused.
     std::fs::write(d.join("three.txt"), "chrA a\nchrB b c\n").unwrap();
     std::fs::write(d.join("twice.txt"), "chrA a\nchrA b\n").unwrap();
+    std::fs::write(d.join("bare.txt"), "chrA\n").unwrap();
     std::fs::write(d.join("empty.txt"), "# nothing\n").unwrap();
     for (file, want) in [
         ("three.txt", "three.txt, line 2: 3 columns"),
+        ("bare.txt", "bare.txt, line 1: 1 column instead of two"),
         (
             "twice.txt",
             "twice.txt, line 2: chrA is in group a and in b",
@@ -1813,7 +1856,7 @@ fn a_genetic_map_scales_the_integral_only() {
     );
     assert_eq!(code, Some(0), "{err}");
     assert!(
-        err.contains("at a map position; 0 between, 0 beyond its ends"),
+        err.contains("at a map position, 0 between positions and 0 beyond the map's ends"),
         "{err}"
     );
     let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
@@ -1908,7 +1951,7 @@ fn the_map_floor_raises_intervals_without_genetic_distance() {
     assert_eq!(code, Some(0), "{err}");
     let said = squash(&err);
     assert!(
-        said.contains("loci were not written because an iHH came out 0 on the map."),
+        said.contains("iHS loci were not written because an iHH came out 0 on the map."),
         "{said}"
     );
     let (code, err) = run(
@@ -1916,7 +1959,7 @@ fn the_map_floor_raises_intervals_without_genetic_distance() {
         &[&dead[..], &["--out", "alive", "--map-floor", "0.05"]].concat(),
     );
     assert_eq!(code, Some(0), "{err}");
-    assert!(!err.contains("because an iHH was 0"), "{err}");
+    assert!(!err.contains("because an iHH came out 0"), "{err}");
     assert!(read("dead.ihs.out").lines().count() < plain.lines().count());
     assert_eq!(read("alive.ihs.out").lines().count(), plain.lines().count());
     // --map-floor needs a map, and a share of the mean rate in (0, 1).
@@ -2659,12 +2702,12 @@ fn errors_exit_with_their_documented_status() {
         (
             &["--ihs", "notvcf.txt"],
             1,
-            "not a VCF: a data row comes before the #CHROM header",
+            "not a VCF, because a data row comes before the #CHROM header",
         ),
         (
             &["--ihs", "meta_only.vcf"],
             1,
-            "not a VCF: it has no #CHROM header line",
+            "not a VCF, because it has no #CHROM header line",
         ),
         (
             &["--ihs", "--pop", "missing.txt", v],
