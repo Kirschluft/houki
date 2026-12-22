@@ -1340,6 +1340,100 @@ fn ihh12_p_values_come_with_a_hint() {
 }
 
 #[test]
+fn p_values_come_with_the_tails_when_they_are_heavy() {
+    // With p-values, scores beyond 4 that are at least ten times as many as
+    // a standard normal has, and at least 20: a hint on stderr and in the
+    // log with the count, in the tail the p-value counts. None without
+    // --p-value, with too few such loci, or with a smaller excess.
+    let d = dir("tails");
+    // `bulk` scores spread evenly with SD about 1, then `far` of ±8 in turn.
+    let write = |name: &str, bulk: usize, far: usize| {
+        let mut text = String::from("chr\tid\tpos\tp1\tp2\tines1\tines2\trsb\n");
+        for i in 0..bulk + far {
+            let x = if i < bulk {
+                ((i * 7919 % bulk) as f64 / (bulk - 1) as f64 - 0.5) * 3.46
+            } else if (i - bulk).is_multiple_of(2) {
+                8.0
+            } else {
+                -8.0
+            };
+            text += &format!("1\t{i}\t{}\t0.5\t0.5\t1\t1\t{x:.6}\n", 1000 + i * 10);
+        }
+        std::fs::write(d.join(name), text).unwrap();
+    };
+    write("heavy.rsb.out", 10_000, 40);
+    write("few.rsb.out", 10_000, 10);
+    write("mild.rsb.out", 40_000, 20);
+    let norm = |args: &[&str]| {
+        let (code, err) = run(&d, &[&["norm", "--rsb", "--files"][..], args].concat());
+        assert_eq!(code, Some(0), "{args:?}: {err}");
+        squash(&err)
+    };
+    // 40 / 10,040 against 2 P(Z ≥ 4) = 6.33e-5 is 63 times.
+    let err = norm(&["heavy.rsb.out", "--p-value", "two-sided"]);
+    let hint = "40 of 10,040 Rsb loci have |z| ≥ 4, 63 times the share of a standard normal";
+    assert!(err.contains(hint), "{err}");
+    assert!(err.contains("logp assumes that normal"), "{err}");
+    let log = std::fs::read_to_string(d.join("heavy.rsb.out.norm.log")).unwrap();
+    assert!(squash(&log).contains(hint), "{log}");
+    let err = norm(&[
+        "heavy.rsb.out",
+        "--p-value",
+        "two-sided",
+        "--p-adjust",
+        "bh",
+    ]);
+    assert!(
+        err.contains("logp and logp_adj assume that normal"),
+        "{err}"
+    );
+    // One tail holds half of them, against half the share.
+    let err = norm(&["heavy.rsb.out", "--p-value", "right"]);
+    assert!(
+        err.contains("20 of 10,040 Rsb loci have z ≥ 4, 63 times"),
+        "{err}"
+    );
+    let err = norm(&["heavy.rsb.out", "--p-value", "left"]);
+    assert!(
+        err.contains("20 of 10,040 Rsb loci have z ≤ −4, 63 times"),
+        "{err}"
+    );
+    for args in [
+        &["heavy.rsb.out"][..],
+        &["few.rsb.out", "--p-value", "two-sided"],
+        &["mild.rsb.out", "--p-value", "two-sided"],
+    ] {
+        assert!(!norm(args).contains("standard normal"), "{args:?}");
+    }
+    // iHH12: the measured tail replaces the hint at its skew.
+    let mut text = String::from("chr\tid\tpos\tfreq\tihh12\tihh12_left\tihh12_right\n");
+    for i in 0..10_040 {
+        let x = if i < 10_000 {
+            1.0 + (i * 7919 % 10_000) as f64 / 9999.0
+        } else {
+            8.0
+        };
+        text += &format!("1\t{i}\t{}\t0.5\t{x:.6}\t0\t0\n", 1000 + i * 10);
+    }
+    std::fs::write(d.join("heavy.ihh12.out"), text).unwrap();
+    let (code, err) = run(
+        &d,
+        &[
+            "norm",
+            "--ihh12",
+            "--p-value",
+            "right",
+            "--files",
+            "heavy.ihh12.out",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    let err = squash(&err);
+    assert!(err.contains("40 of 10,040 iHH12 loci have z ≥ 4"), "{err}");
+    assert!(!err.contains("scores are skewed"), "{err}");
+}
+
+#[test]
 fn houki_norm_names_a_file_it_cannot_read() {
     let d = dir("norm_missing");
     let (code, err) = run(&d, &["norm", "--ihs", "--files", "nowhere.ihs.out"]);

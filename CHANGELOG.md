@@ -8,6 +8,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Reports
 
+- With `--p-value`, the report says under Check when the normalised scores
+  have a far heavier tail than the standard normal the p-values assume:
+  the loci beyond 4, and how many times a normal's share they are. It
+  appears from ten times on, in a scan and in `houki norm`. The outputs
+  are unchanged.
 - An unphased iHS or nSL scan without `--maf` warns under Check when it
   scores loci with so few copies of the minor allele that in a small panel
   they lower the power of the two statistics. The warning counts those loci

@@ -510,6 +510,12 @@ they use.*
   normalisation of Section 3.13 removes on a human genome, and what the
   windows it leaves at the top have in common. Data: YRI and CEU on the
   22 autosomes, the chicken panel, and the pedigree map of Section 3.14.
+- **3.44.** How far the tails of the normalised scores lie from the
+  standard normal that `--p-value` assumes, in neutral data and in real
+  panels, how many loci `--p-adjust` then keeps, and how many with
+  p-values from a simulated null. Data: the neutral
+  sets and the simulated human genomes of Section 3.34, YRI and CEU on
+  the 22 autosomes, and the chicken panel.
 
 ## 3. Results
 
@@ -4839,6 +4845,247 @@ median rate of the top windows in cM/Mb. The median over all windows is
   narrower window and of the fitted slope is not known. Whether the
   windows that stay at the top hold sweeps cannot be told from these data.
 
+### 3.44 The tails of normalised scores against a normal's
+
+`--p-value` gives each locus the p-value of its normalised score under a
+standard normal, and `--p-adjust` corrects it for the number of loci. This
+experiment measured how far the tails of the normalised scores are from
+that normal, in neutral simulations and in real panels, and how many loci
+the correction then keeps. It used houki 1.2.0.
+
+For one set of normalised scores, three numbers were taken. The first two
+are the share of loci with \|*z*\| ≥ 3 and with \|*z*\| ≥ 4 (iHH12:
+*z* ≥ 3 and 4, its top tail), each divided by a standard normal's share
+there: 0.27% and 0.0063% for two tails, half that for one. The third is
+the number of loci whose normal p-value passes 5% after Benjamini and
+Hochberg's correction over the loci of the set, per million loci.
+
+Three sets of data were used.
+
+- **The chicken nulls of Section 3.34.** Each neutral set was normalised
+  over its own loci: 36 sets of the village's history in msprime (with
+  and without gene flow, and at a constant size), 30 of the village in
+  SLiM, 18 of the village with the junglefowl as the reference
+  population, and 4 of the line.
+- **The human panels and their simulated twins of Section 3.34,** over
+  the mapped steps of the deCODE map on chromosomes 1–22: the real YRI
+  and CEU genomes, and three simulated genomes for each of four
+  conditions.
+- **The real panels as houki scans them.** YRI and CEU on the 22
+  autosomes at the defaults, XP-EHH, XP-nSL and Rsb of YRI against CEU,
+  YRI unphased, and the chicken panel phased and unphased. `houki norm`
+  normalised the outputs of a panel together with `--p-value two-sided`
+  (iHH12: `right`) and `--p-adjust bh`. On three of them the loci with
+  `logp_adj` at 5% or below were counted from the files, and they equal
+  the script's count.
+
+*Table 121. The neutral chicken sets, by history and statistic: the share
+of loci beyond 3 and beyond 4 over a standard normal's, and the loci per
+million that pass Benjamini–Hochberg at 5%. Median and range over the
+sets. The unphased statistics are at the default `--maf`.*
+
+| history | statistic | sets | at 3 | at 4 | BH per million |
+|---|---|---|---|---|---|
+| village, msprime | iHS | 36 | 1.2 (1.0–2.2) | 2.2 (0.7–12) | 0 (0–497) |
+| | nSL | 36 | 1.0 (0.9–1.1) | 1.1 (0.6–2.0) | 0 (0–5) |
+| | iHH12 | 36 | 6.4 (6.1–7.3) | 53 (46–75) | 3,256 (2,856–4,713) |
+| | unphased iHS | 36 | 3.0 (2.7–3.3) | 49 (37–55) | 3,873 (2,882–4,515) |
+| | unphased nSL | 36 | 3.0 (2.4–3.5) | 38 (27–51) | 2,994 (1,894–4,090) |
+| village, SLiM | iHS | 30 | 1.0 (0.9–1.4) | 1.4 (0.3–3.2) | 0 (0–7) |
+| | nSL | 30 | 1.0 (0.8–1.1) | 1.0 (0.0–2.4) | 0 (0–9) |
+| | iHH12 | 30 | 6.5 (5.7–7.6) | 56 (41–96) | 3,651 (2,576–5,823) |
+| | unphased iHS | 30 | 3.1 (2.7–3.4) | 48 (41–53) | 3,801 (3,380–4,494) |
+| | unphased nSL | 30 | 3.2 (2.5–3.6) | 36 (29–44) | 2,883 (2,235–3,552) |
+| village and junglefowl, SLiM | iHS | 18 | 1.1 (1.0–1.5) | 1.3 (0.6–3.6) | 0 (0–2) |
+| | nSL | 18 | 1.0 (0.9–1.1) | 1.4 (0.8–2.0) | 0 (0–17) |
+| | iHH12 | 18 | 6.5 (5.9–7.7) | 57 (44–78) | 3,622 (2,529–5,338) |
+| | unphased iHS | 18 | 3.1 (2.7–3.4) | 48 (42–55) | 3,865 (3,409–4,500) |
+| | unphased nSL | 18 | 3.2 (2.5–3.5) | 37 (30–46) | 2,922 (2,266–3,848) |
+| | XP-EHH | 18 | 1.9 (1.6–2.1) | 6.8 (2.5–10) | 107 (0–321) |
+| | XP-nSL | 18 | 1.8 (1.5–2.0) | 6.5 (2.1–9.6) | 85 (0–342) |
+| | Rsb | 18 | 2.5 (2.0–2.6) | 13 (7.4–15) | 561 (100–745) |
+| | unphased XP-EHH | 18 | 1.8 (1.6–2.0) | 5.1 (2.8–6.1) | 23 (0–68) |
+| | unphased XP-nSL | 18 | 1.7 (1.5–1.9) | 3.6 (2.1–5.0) | 7 (0–46) |
+| | unphased Rsb | 18 | 2.8 (2.6–3.0) | 17 (13–19) | 913 (523–1,159) |
+| line | iHS | 4 | 0.8 (0.5–1.2) | 1.8 (0.8–4.9) | 41 (0–119) |
+| | nSL | 4 | 1.1 (0.7–1.6) | 3.1 (0.7–6.3) | 28 (0–67) |
+| | iHH12 | 4 | 12 (0.6–17) | 66 (0.0–183) | 10,422 (0–21,931) |
+| | unphased iHS | 4 | 1.8 (1.0–2.0) | 16 (6.1–21) | 928 (77–1,356) |
+| | unphased nSL | 4 | 1.1 (0.9–1.2) | 5.1 (3.4–6.3) | 115 (16–186) |
+| | XP-EHH | 4 | 1.1 (0.0–3.2) | 11 (0.0–36) | 750 (0–3,048) |
+| | XP-nSL | 4 | 0.7 (0.2–1.5) | 0.1 (0.0–1.5) | 0 (0–0) |
+| | Rsb | 4 | 0.6 (0.6–0.6) | 0.1 (0.0–0.3) | 0 (0–0) |
+| | unphased XP-EHH | 4 | 1.1 (0.0–5.9) | 0.4 (0.0–20) | 0 (0–1,411) |
+| | unphased XP-nSL | 4 | 1.0 (0.3–2.8) | 0.2 (0.0–1.4) | 0 (0–0) |
+| | unphased Rsb | 4 | 0.8 (0.1–1.5) | 3.7 (0.0–7.5) | 0 (0–128) |
+
+*Table 122. The human genomes over the mapped steps, real and simulated
+without selection: the same three measures, for the simulated genomes as
+the median and range over three. The simulated genomes are on the map
+with the true phase, with phase switch errors at 0.2% and 1% of
+heterozygous sites, and at the real marker density. A real genome has
+7.6 million loci in YRI and 5.2 million in CEU.*
+
+| panel | statistic | genome | at 3 | at 4 | BH per million |
+|---|---|---|---|---|---|
+| YRI | iHS | real | 1.9 | 16 | 928 |
+| | | simulated | 1.8 (1.7–1.8) | 5.2 (5.1–5.6) | 54 (52–57) |
+| | | switches 0.2% | 1.2 (1.2–1.2) | 2.0 (1.9–2.2) | 0 (0–0) |
+| | | switches 1% | 1.1 (1.0–1.2) | 1.5 (1.2–2.7) | 0 (0–0) |
+| | | real density | 1.7 (1.7–1.7) | 5.2 (5.1–5.5) | 42 (36–53) |
+| | nSL | real | 1.8 | 18 | 1,089 |
+| | | simulated | 1.4 (1.4–1.5) | 5.7 (5.4–6.5) | 108 (88–133) |
+| | | switches 0.2% | 1.4 (1.4–1.5) | 5.6 (4.8–6.1) | 51 (49–100) |
+| | | switches 1% | 1.4 (1.4–1.5) | 5.5 (4.5–6.7) | 40 (24–106) |
+| | | real density | 1.6 (1.5–1.6) | 6.6 (6.6–8.9) | 153 (136–343) |
+| | iHH12 | real | 12 | 184 | 12,632 |
+| | | simulated | 11 (11–11) | 179 (155–182) | 11,250 (10,947–11,494) |
+| | | switches 0.2% | 6.3 (6.1–6.5) | 66 (63–71) | 4,017 (3,892–4,090) |
+| | | switches 1% | 7.4 (7.2–7.6) | 80 (75–89) | 5,092 (5,060–5,782) |
+| | | real density | 12 (12–13) | 231 (207–242) | 13,861 (13,050–15,752) |
+| CEU | iHS | real | 1.6 | 17 | 998 |
+| | | simulated | 1.5 (1.5–1.6) | 3.6 (3.4–4.1) | 7 (2–23) |
+| | | switches 0.2% | 0.9 (0.9–1.1) | 1.1 (1.0–1.4) | 0 (0–2) |
+| | | switches 1% | 0.8 (0.7–0.8) | 1.0 (0.6–1.5) | 0 (0–0) |
+| | | real density | 1.4 (1.4–1.5) | 3.3 (2.8–3.5) | 15 (11–17) |
+| | nSL | real | 1.1 | 5.2 | 153 |
+| | | simulated | 1.0 (1.0–1.0) | 2.1 (2.0–2.5) | 13 (10–23) |
+| | | switches 0.2% | 0.9 (0.9–0.9) | 1.5 (1.4–1.6) | 5 (1–9) |
+| | | switches 1% | 0.7 (0.7–0.7) | 0.4 (0.4–0.8) | 0 (0–0) |
+| | | real density | 1.0 (1.0–1.1) | 2.9 (2.1–3.3) | 15 (10–21) |
+| | iHH12 | real | 8.4 | 116 | 7,468 |
+| | | simulated | 8.9 (8.9–9.6) | 110 (88–125) | 7,105 (7,054–8,250) |
+| | | switches 0.2% | 8.8 (8.7–9.3) | 108 (108–110) | 7,705 (7,325–7,952) |
+| | | switches 1% | 11 (10–11) | 145 (138–148) | 10,771 (10,068–11,016) |
+| | | real density | 12 (11–12) | 190 (176–192) | 12,718 (11,584–12,903) |
+
+*Table 123. The real panels as houki normalises them: the loci written,
+the share beyond 2, 3 and 4 over a standard normal's, and the loci that
+pass 5% after Bonferroni and after Benjamini–Hochberg. XP is YRI against
+CEU, and the unphased scans are at the default `--maf`.*
+
+| panel | statistic | loci | at 2 | at 3 | at 4 | Bonferroni | BH |
+|---|---|---|---|---|---|---|---|
+| YRI | iHS | 8,676,176 | 1.0 | 2.4 | 20 | 1,161 | 10,904 |
+| | nSL | 8,677,798 | 0.9 | 2.4 | 27 | 1,173 | 17,070 |
+| | iHH12 | 8,683,130 | 2.0 | 12 | 185 | 10,401 | 109,133 |
+| | unphased iHS | 8,684,842 | 1.0 | 3.5 | 61 | 7,061 | 46,013 |
+| | unphased nSL | 8,679,892 | 1.0 | 2.7 | 33 | 22 | 22,716 |
+| CEU | iHS | 5,932,909 | 0.9 | 1.7 | 18 | 1,147 | 6,623 |
+| | nSL | 5,934,126 | 0.9 | 1.2 | 6.6 | 84 | 1,170 |
+| | iHH12 | 5,937,373 | 1.7 | 8.6 | 120 | 5,667 | 45,738 |
+| YRI, CEU | XP-EHH | 27,007,360 | 1.0 | 1.6 | 8.1 | 279 | 9,553 |
+| | XP-nSL | 27,011,907 | 1.0 | 1.4 | 2.1 | 0 | 0 |
+| | Rsb | 27,000,833 | 1.0 | 1.7 | 8.8 | 310 | 8,917 |
+| chicken | iHS | 11,268,552 | 1.0 | 1.4 | 6.4 | 338 | 2,212 |
+| | nSL | 11,271,247 | 0.9 | 1.2 | 4.0 | 85 | 681 |
+| | iHH12 | 11,273,221 | 1.9 | 10 | 160 | 11,780 | 124,193 |
+| | unphased iHS | 11,259,450 | 0.7 | 1.8 | 19 | 684 | 13,037 |
+| | unphased nSL | 11,257,899 | 0.7 | 1.0 | 7.2 | 124 | 2,286 |
+
+*Table 124. Loci of a genome that pass Benjamini–Hochberg at 5%, with the
+normal p-value and with a p-value from a simulated null: the share of the
+null's normalised scores at or beyond the locus's, (1 + k) / (1 + n). The
+null is the first simulated genome of a condition, 3.9 to 7.0 million
+loci. Counted on the real genome and on the two other simulated genomes of
+each condition (their range). All genomes are those of Table 122.*
+
+| panel | statistic | p-value from | real | true phase | 0.2% | 1% | real density |
+|---|---|---|---|---|---|---|---|
+| YRI | iHS | the normal | 7,087 | 312–342 | 1 | 0 | 250–361 |
+| | | null, true phase | 2,047 | 0 | 0 | 0 | 0 |
+| | | null, switches 0.2% | 4,882 | 0 | 0 | 0 | 0 |
+| | | null, switches 1% | 4,748 | 87–100 | 0 | 0 | 128–131 |
+| | | null, real density | 2,300 | 0 | 0 | 0 | 0 |
+| | nSL | the normal | 8,332 | 534–659 | 302–312 | 147–247 | 952–1,070 |
+| | | null, true phase | 1,013 | 0 | 0 | 0 | 0 |
+| | | null, switches 0.2% | 1,588 | 0 | 0 | 0 | 0 |
+| | | null, switches 1% | 1,932 | 0 | 0 | 0 | 0–23 |
+| | | null, real density | 537 | 0 | 0 | 0 | 0 |
+| | iHH12 | the normal | 96,632 | 66,094–68,314 | 23,615–24,961 | 30,761–35,353 | 96,272–109,357 |
+| | | null, true phase | 0 | 0 | 0 | 0 | 314–1,090 |
+| | | null, switches 0.2% | 817 | 864–3,442 | 0 | 26–52 | 3,391–5,505 |
+| | | null, switches 1% | 0 | 0 | 0 | 0 | 404–1,167 |
+| | | null, real density | 0 | 0 | 0 | 0 | 0 |
+| CEU | iHS | the normal | 5,213 | 27–91 | 0–6 | 0 | 63–72 |
+| | | null, true phase | 3,097 | 0 | 0 | 0 | 0 |
+| | | null, switches 0.2% | 5,083 | 0 | 0 | 0 | 0 |
+| | | null, switches 1% | 6,569 | 318–459 | 55–74 | 0–50 | 367–392 |
+| | | null, real density | 2,841 | 0 | 0 | 0 | 0 |
+| | nSL | the normal | 800 | 39–91 | 19–35 | 0 | 64–90 |
+| | | null, true phase | 33 | 0 | 0 | 0 | 0 |
+| | | null, switches 0.2% | 248 | 0 | 0 | 0 | 0 |
+| | | null, switches 1% | 1,318 | 66–123 | 33–77 | 0 | 112–133 |
+| | | null, real density | 82 | 0 | 0 | 0 | 0 |
+| | iHH12 | the normal | 39,066 | 27,531–32,301 | 30,027–31,314 | 39,793–42,158 | 54,222–54,939 |
+| | | null, true phase | 2,894 | 0–23 | 0–83 | 163–206 | 2,212–2,439 |
+| | | null, switches 0.2% | 2,041 | 0 | 0 | 0–51 | 619–1,293 |
+| | | null, switches 1% | 2,872 | 0 | 0 | 129–148 | 2,171–2,433 |
+| | | null, real density | 1,375 | 0 | 0 | 0 | 0–442 |
+
+- **Neutral iHS and nSL have a normal's tails where recombination is
+  uniform.** In the village's sets the median share beyond 4 is 1.0–2.2
+  times a normal's and the median number of loci that pass
+  Benjamini–Hochberg is 0, though single sets reach 12 times and 497 per
+  million (Table 121).
+- **On the human map they do not.** The simulated genomes with the true
+  phase have 2.1–5.7 times a normal's share beyond 4, and 7–108 loci per
+  million pass, 27–659 loci of a genome. With phase switch errors the
+  iHS tail shrinks to 1.0–2.0 times and that of nSL in CEU to 0.4–1.5,
+  while that of nSL in YRI stays at 5.5–5.6 (Table 122).
+- **The two-population statistics are heavier, Rsb most.** Neutral XP-EHH
+  and XP-nSL of the village against the junglefowl have 6.5–6.8 times a
+  normal's share beyond 4 and 85–107 loci per million pass. Rsb has 13
+  times and 561 per million, and unphased Rsb 17 times and 913.
+- **iHH12 and the unphased statistics at the default `--maf` are far from
+  a normal.** Their share beyond 4 is 36–57 times a normal's in the
+  village's sets (medians) and 66–231 times for iHH12 in the simulated human
+  genomes, and 2,883–13,861 neutral loci per million pass
+  Benjamini–Hochberg.
+- **The real genomes exceed their neutral twins for iHS and nSL, and not
+  for iHH12.** Over the mapped steps YRI has 16 and 18 times a normal's
+  share beyond 4 where its twins have 1.5–6.6, and 928 and 1,089 loci per
+  million pass where 0–153 do. CEU has 17 and 5.2 against 0.4–3.6. For
+  iHH12 the real genomes, at 184 and 116, lie within their twins' 66–231
+  and 108–190 (Table 122).
+- **On the real panels every statistic has more loci beyond 4 than a
+  normal, by 2.1 to 185 times.** Benjamini–Hochberg keeps 681 to
+  17,070 loci of iHS and nSL, 45,738 to 124,193 of iHH12 and none of
+  XP-nSL, whose share beyond 4 is 2.1 times a normal's (Table 123). At 2
+  the shares are 0.7–1.0 times a normal's, iHH12's 1.7–2.0.
+- **A limit of 10 at 4 separates most neutral iHS and nSL from the
+  rest.** The medians of neutral iHS and nSL are 0.4–6.6 in every set of
+  Tables 121 and 122, those of XP-EHH and XP-nSL 0.1–11, of Rsb 0.1–17,
+  of unphased iHS and nSL 5.1–49 and of iHH12 53–231. Of the real panels,
+  YRI's iHS and nSL, CEU's iHS, every iHH12, both of YRI's unphased
+  statistics and the chicken's unphased iHS are at 10 or above. The
+  chicken's iHS, nSL and unphased nSL, CEU's nSL and the three
+  two-population statistics are below.
+- **A p-value from a null of the same condition keeps few neutral
+  loci.** With the null and the genome simulated alike, no locus of iHS
+  or nSL passes Benjamini–Hochberg in 15 of the 16 pairs of panel,
+  statistic and condition, and 50 pass in one of CEU's two genomes with
+  switch errors of 1%. The normal p-value keeps up to 1,070 there. For
+  iHH12 none passes in YRI, and in CEU up to 23, 148 and 442 pass in
+  three of the four conditions, where the normal keeps 27,531 to 54,939
+  (Table 124).
+- **A null with lighter tails than the data keeps neutral loci, sometimes
+  more than the normal.** The null with 1% switch errors has the lightest
+  tails for iHS (Table 122). Applied to the genomes with the true phase
+  it keeps 87–100 loci of iHS in YRI, where the normal keeps 312–342,
+  and 318–459 in CEU, where the normal keeps 27–91. For iHH12 the genomes at the real density keep 314–5,505
+  loci in YRI and 619–2,439 in CEU under every other null.
+- **What the null keeps of a real genome depends on the null.** Of the
+  7,087 loci of YRI's iHS that pass with the normal p-value, 2,047 to
+  4,882 pass with a null, and against CEU's 5,213, 2,841 to 6,569. For
+  nSL the counts are 537–1,932 against 8,332 and 33–1,318 against 800,
+  and for iHH12 0–817 against 96,632 and 1,375–2,894 against 39,066.
+- **What was not run.** No sweeps, so what the p-values keep of a real
+  signal is not measured. The median and MAD in place of the mean and SD
+  were not tried. The null was one genome: how the counts move with its
+  size was not measured. The chicken panel has no simulated twin on a
+  map, and the line has four sets.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.**
@@ -5085,6 +5332,18 @@ and its run time at 64 parallel jobs unless stated.*
   data/maps/decode2010 <dir>/chr*.ihh12.out` for Table 120. The 44 human
   scans take three minutes at four jobs of eight threads, and the three
   steps a few minutes per panel.
+- **3.44.** `python -m prototype.evaluation.tails stored <root of Section
+  3.35's grids>` for Table 121 and `tails genome <root of Section 3.34's
+  genomes>` for Table 122 and `tails empirical <the same root>` for Table
+  124 (a few minutes each). For Table 123 the scans
+  of Section 3.43 with `--ihs --nsl --ihh12`, and per autosome `houki
+  --xpehh --xpnsl --rsb --pop <YRI> --ref-pop <CEU> --no-norm` and `houki
+  --unphased --ihs --nsl --pop <YRI> --no-norm`, the chicken VCF with
+  `--ihs --nsl` phased and with `--unphased`. Then per panel and
+  statistic `houki norm --<statistic> --p-value two-sided --p-adjust bh
+  --files <outputs>` (iHH12: `right`) and `tails real <label> <the .norm
+  files>`. The scans take a minute at four jobs of eight threads and the
+  normalisations eight minutes.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.

@@ -36,6 +36,16 @@ impl Tail {
         -ln_p / LN_10 + 0.0
     }
 
+    /// The share of a standard normal's scores this tail holds from `level`
+    /// on: P(|Z| ≥ level), P(Z ≥ level) or P(Z ≤ −level).
+    pub fn share(self, level: f64) -> f64 {
+        let one = ln_upper(level).exp();
+        match self {
+            Tail::Both => 2.0 * one,
+            Tail::Right | Tail::Left => one,
+        }
+    }
+
     /// As the option takes it.
     pub fn name(self) -> &'static str {
         match self {
@@ -198,6 +208,16 @@ mod tests {
             let low = ln_upper(-a).exp();
             assert!((low - (1.0 - p)).abs() < 1e-15, "{a}: {low}");
         }
+    }
+
+    #[test]
+    fn shares_of_a_normal_per_tail() {
+        // 2 pnorm(-2), pnorm(-3) and 2 pnorm(-4).
+        let close = |a: f64, b: f64| (a / b - 1.0).abs() < 1e-12;
+        assert!(close(Tail::Both.share(2.0), 0.04550026389635841));
+        assert!(close(Tail::Right.share(3.0), 0.001349898031630095));
+        assert!(close(Tail::Left.share(3.0), 0.001349898031630095));
+        assert!(close(Tail::Both.share(4.0), 6.334248366623984e-5));
     }
 
     #[test]

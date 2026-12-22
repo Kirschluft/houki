@@ -446,7 +446,14 @@ top tail is extreme, so its normal p-values are approximate; the report
 says so when they are asked for. For every statistic the standard normal
 is an assumption. Normalised scores often have heavier tails than it, so
 extreme loci then get p-values that are too small, and `logp_adj` keeps
-more loci than its nominal rate suggests.
+more loci than its nominal rate suggests. This also happens without
+selection. In simulated neutral genomes iHH12, Rsb and unphased iHS and
+nSL usually have such tails, and iHS and nSL have them where the
+recombination rate varies (Tables 121 and 122 of
+[research.md](research.md)). When p-values are asked for and at least ten
+times as many loci lie beyond 4 as a standard normal has there, the report
+gives the count under Check. Read the p-values then as a ranking, not as
+probabilities.
 
 **Equal-count bins.** iHS and nSL are binned by frequency into bins of
 equal width by default. `--bin-mode count` places the `--bins` edges at

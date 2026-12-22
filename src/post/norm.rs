@@ -984,13 +984,28 @@ impl std::fmt::Display for Crit {
     }
 }
 
+/// The distances from 0 at which the report counts the normalised scores,
+/// to hold them against a standard normal's tails.
+pub const TAIL_LEVELS: [f64; 3] = [2.0, 3.0, 4.0];
+/// With p-values, the report says so when the scores beyond the last of
+/// TAIL_LEVELS are this many times a standard normal's share. The medians
+/// over simulated neutral sets are 0.4 to 7 for iHS and nSL, 0.1 to 11 for
+/// XP-EHH and XP-nSL, 0.1 to 17 for Rsb, 5 to 49 for unphased iHS and nSL
+/// at the default --maf and 53 to 231 for iHH12 (research.md 3.44).
+pub const TAIL_HINT: f64 = 10.0;
+/// And at least this many loci lie there.
+pub const TAIL_MIN_LOCI: usize = 20;
+
 /// Count, sum and sum of squares of the normalised scores written on one
-/// chromosome.
+/// chromosome, and how many lie in each tail.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Moments {
     pub n: usize,
     sum: f64,
     sum_sq: f64,
+    /// Scores at or above each of TAIL_LEVELS, then at or below its
+    /// negative.
+    tails: [[usize; 3]; 2],
 }
 
 impl Moments {
@@ -998,12 +1013,24 @@ impl Moments {
         self.n += 1;
         self.sum += z;
         self.sum_sq += z * z;
+        let far = z.abs();
+        if far >= TAIL_LEVELS[0] {
+            let side = &mut self.tails[(z < 0.0) as usize];
+            for (count, level) in side.iter_mut().zip(TAIL_LEVELS) {
+                *count += (far >= level) as usize;
+            }
+        }
     }
 
     pub fn merge(&mut self, o: Moments) {
         self.n += o.n;
         self.sum += o.sum;
         self.sum_sq += o.sum_sq;
+        for (side, other) in self.tails.iter_mut().zip(o.tails) {
+            for (count, more) in side.iter_mut().zip(other) {
+                *count += more;
+            }
+        }
     }
 
     /// The sample SD.
@@ -1060,6 +1087,22 @@ impl ChromScales {
         for (c, m) in &o.chroms {
             self.push(c, *m);
         }
+    }
+
+    /// The written scores of every chromosome, and of them the scores in
+    /// the tail a p-value of `tail` counts, at each of TAIL_LEVELS.
+    pub fn tails(&self, tail: Tail) -> (usize, [usize; 3]) {
+        let mut all = Moments::default();
+        for (_, m) in &self.chroms {
+            all.merge(*m);
+        }
+        let [above, below] = all.tails;
+        let counts = match tail {
+            Tail::Both => [0, 1, 2].map(|k| above[k] + below[k]),
+            Tail::Right => above,
+            Tail::Left => below,
+        };
+        (all.n, counts)
     }
 
     /// The spread over the chromosomes with enough loci; None with fewer
@@ -1166,6 +1209,48 @@ impl NormReport<'_> {
         }
         s
     }
+
+    /// With p-values of `tail`: the scores in that tail against a standard
+    /// normal's share, when they are many times as frequent.
+    fn tail_hint(&self, tail: Tail) -> Option<String> {
+        let (n, counts) = self.scales.tails(tail);
+        let ratios = [0, 1, 2].map(|k| counts[k] as f64 / n as f64 / tail.share(TAIL_LEVELS[k]));
+        if counts[2] < TAIL_MIN_LOCI || ratios[2] < TAIL_HINT {
+            return None;
+        }
+        let beyond = |level: f64| match tail {
+            Tail::Both => format!("|z| ≥ {level}"),
+            Tail::Right => format!("z ≥ {level}"),
+            Tail::Left => format!("z ≤ −{level}"),
+        };
+        let times = |x: f64| {
+            if x < 10.0 {
+                format!("{x:.1}")
+            } else {
+                crate::runlog::thousands(x.round() as u64)
+            }
+        };
+        let columns = if self.bins.method.adjust.is_some() {
+            "logp and logp_adj assume"
+        } else {
+            "logp assumes"
+        };
+        Some(format!(
+            "{} of {} {} loci have {}, {} times the share of a standard normal ({} times \
+             at {} and {} at {}).\n\
+             {columns} that normal, so read the p-values as a ranking, not as \
+             probabilities.",
+            crate::runlog::thousands(counts[2] as u64),
+            crate::runlog::thousands(n as u64),
+            self.source,
+            beyond(TAIL_LEVELS[2]),
+            times(ratios[2]),
+            times(ratios[0]),
+            TAIL_LEVELS[0],
+            times(ratios[1]),
+            TAIL_LEVELS[1],
+        ))
+    }
 }
 
 impl crate::runlog::Report for NormReport<'_> {
@@ -1251,13 +1336,18 @@ impl crate::runlog::Report for NormReport<'_> {
                 self.source, sp.lo, sp.hi, sp.chroms, sp.deviation
             ));
         }
-        // One-sided means iHH12: a skewed score, extreme only at the top.
-        if self.bins.method.p_value.is_some() && self.cutoffs.0 == f64::NEG_INFINITY {
-            h.push(format!(
-                "{} scores are skewed and only the top tail is extreme, so \
-                 normal p-values are approximate.",
-                self.source
-            ));
+        if let Some(tail) = self.bins.method.p_value {
+            if let Some(line) = self.tail_hint(tail) {
+                h.push(line);
+            } else if self.cutoffs.0 == f64::NEG_INFINITY {
+                // One-sided means iHH12: a skewed score, extreme only at
+                // the top.
+                h.push(format!(
+                    "{} scores are skewed and only the top tail is extreme, so \
+                     normal p-values are approximate.",
+                    self.source
+                ));
+            }
         }
         h
     }
@@ -1287,6 +1377,32 @@ pub fn quantile(sorted: &[f64], f: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tails_count_scores_from_each_level_on_each_side() {
+        // A score at a level counts there, and the two sides apart. Two
+        // chromosomes add up.
+        let mut scales = ChromScales::default();
+        for (chrom, scores) in [
+            ("1", &[2.0, -2.0, 3.5, 1.99][..]),
+            ("2", &[-4.0, 4.0, -1.99, 0.0]),
+        ] {
+            let mut m = Moments::default();
+            for &z in scores {
+                m.add(z);
+            }
+            scales.push(chrom, m);
+        }
+        assert_eq!(scales.tails(Tail::Right), (8, [3, 2, 1]));
+        assert_eq!(scales.tails(Tail::Left), (8, [2, 1, 1]));
+        assert_eq!(scales.tails(Tail::Both), (8, [5, 3, 2]));
+        // Merged into one chromosome, the same.
+        let mut one = ChromScales::default();
+        for (_, m) in &scales.chroms {
+            one.push("all", *m);
+        }
+        assert_eq!(one.tails(Tail::Both), (8, [5, 3, 2]));
+    }
 
     #[test]
     fn bins_match_selscan() {

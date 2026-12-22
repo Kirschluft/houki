@@ -241,7 +241,7 @@ found is fixed and kept as a unit test.
 - `{}` parsed as a region with an empty name
   ([`parses_regions`](../src/input/region.rs#L107)).
 - A position near the top of `u64` overflowed the density window
-  ([`density_scores_equal_the_brute_force`](../src/post/norm.rs#L1410)).
+  ([`density_scores_equal_the_brute_force`](../src/post/norm.rs#L1526)).
 
 ## Golden outputs
 
