@@ -920,7 +920,10 @@ def run_replicate(binary: str, c: Cell, rep: int, stats=STATS) -> dict:
     return scan_replicate(binary, c, line_panel(ts, top.n_hap, c.n_hap), info, t_sim, stats)
 
 
-def scan_replicate(binary: str, c: Cell, ts, info: dict, t_sim: float, stats=STATS) -> dict:
+def scan_replicate(binary: str, c: Cell, ts, info: dict, t_sim: float, stats=STATS,
+                   flags: dict[str, list[str]] | None = None) -> dict:
+    """Every statistic of `stats` on one replicate. `flags` adds options to
+    the scan of a stored name, which may be <stat>@<setting> (base_stat)."""
     xp = c.history in ("village_xp", *LINE_HISTORIES)
     names = None
     if xp:
@@ -959,14 +962,15 @@ def scan_replicate(binary: str, c: Cell, ts, info: dict, t_sim: float, stats=STA
             ref = []
             if xp and R.is_xp_stat(base):
                 ref = ["--ref-pop", str(panel["C" if st.endswith("_ggs") else "B"])]
-            out[st] = R.one_stat(binary, base, vcf, extra + ref, c.n_hap)
+            out[st] = R.one_stat(binary, base, vcf, extra + ref + (flags or {}).get(st, []), c.n_hap)
     return out
 
 
 def base_stat(st: str) -> str:
     """houki's statistic behind a stored name: xpehh_ggs is xpehh against
-    GGS (the line's second reference)."""
-    return st.removesuffix("_ggs")
+    GGS (the line's second reference), and ihs@<setting> iHS under a
+    setting (settings_axis.py)."""
+    return st.partition("@")[0].removesuffix("_ggs")
 
 
 def chunk_path(root: pathlib.Path, c: Cell, first: int, last: int) -> pathlib.Path:
@@ -990,7 +994,8 @@ def run_chunk(binary: str, cells: list[Cell], first: int, last: int, paths: list
     return paths[0], time.time() - t0
 
 
-def write_chunk(rows: list[dict], first: int, last: int, path: str, stats) -> None:
+def write_chunk(rows: list[dict], first: int, last: int, path: str, stats, extra=()) -> None:
+    """`extra` names further numbers of a replicate to store, one array each."""
     a: dict[str, np.ndarray] = {
         "reps": np.arange(first, last, dtype=np.int64),
         "sites": np.array([r["sites"] for r in rows], dtype=np.int64),
@@ -1000,7 +1005,7 @@ def write_chunk(rows: list[dict], first: int, last: int, path: str, stats) -> No
         "freq0": np.array([r["freq0"] for r in rows]),
         "restarts": np.array([r["restarts"] for r in rows], dtype=np.int64),
         "ticks": np.array([r["ticks"] for r in rows], dtype=np.int64),
-    }
+    } | {k: np.array([r[k] for r in rows]) for k in extra}
     for st in stats:
         per = [r[st] for r in rows]
         a[f"{st}.offsets"] = np.concatenate([[0], np.cumsum([len(p["pos"]) for p in per])]).astype(np.int64)

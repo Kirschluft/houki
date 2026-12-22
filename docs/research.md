@@ -490,6 +490,11 @@ they use.*
   statistic, how much sequence a cutoff needs, and what a genome costs. Data: YRI and CEU on chromosome 22 with the deCODE map, as in
   Section 3.34; the chicken panel of Section 2.4 at three recombination
   rates.
+- **3.41.** Whether settings other than the defaults find more sweeps
+  under the chicken histories, and whether the best setting changes with
+  the history: the reach, the gap rule, the EHH cutoff, the MAF and
+  `--recommended`. Data: the lines, the village and the flock of
+  Sections 3.35 and 3.36.
 
 ## 3. Results
 
@@ -3979,6 +3984,218 @@ The pairs are those of Table 98.*
   (locus 1% 2.746 for XP-EHH, 4.139 for Rsb), and msprime draws the same
   trees from either.
 
+### 3.41 Scan settings across the chicken histories
+
+Sections 3.35 and 3.36 scanned every simulated chicken history with houki's
+defaults. This experiment measured whether other settings find more sweeps
+under those histories, above all recent sweeps at low recombination, where
+haplotypes reach beyond the default reach of 1 Mb, and whether the setting
+that finds most changes from one history to another. It used houki 1.2.0
+and the replicates of Sections 3.35 and 3.36: the same sweeps, and the same
+nulls extended from 200 to 500 replicates, since 200 neutral regions give a
+noisy 1% threshold. The default's scores equal those of Section 3.36 for
+all 600 of the flock's replicates.
+
+**Histories.** Four commercial lines of Section 3.35: lines of 200 and
+1,000 founded 50 generations ago, at r/μ 11 (regions of 9.5 Mb) and 52
+(3.0 Mb), each with standing sweeps from 5% at s 0.2 and 0.5. The flock
+of Section 3.36 at r/μ 11 (23.8 Mb), with its two sweeps: the allele
+selected in the breed at s 0.2 and in the flock at s 1. The village of
+Section 3.35 at r/μ 11 (0.59 Mb), 2Ns 3,000: complete, to 50% and from 1%.
+Each history has its own null. Panels hold 100 haplotypes, the flock's 98.
+Every sweep has 200 replicates and every null 500.
+
+**Settings.** The default; `--max-extend 4000000` ("4 Mb"); `--max-gap 0`
+("gap 0"); both together; `--cutoff 0.1` and `0.02`; `--maf 0.1` and
+`0.02`; and `--recommended`, which sets `--cutoff 0.1` for iHS,
+`--max-extend-nsl 200` for nSL and density normalisation for iHH12. Each
+setting scans the nulls and the sweeps alike, on the same replicates. nSL
+and XP-nSL do not read `--max-extend` or `--cutoff`, and XP-EHH, XP-nSL and
+Rsb do not read `--maf`. Those pairs equal the default and are not
+counted. The 4 Mb reach needs 4.25 Mb of sequence beside the scored zone.
+The r/μ 11 lines have that up to half a reach and the flock at every
+width. The r/μ 52 lines and the village do not, so the two 4 Mb settings
+were not run there.
+
+**Statistics and read-out.** iHS, nSL and iHH12 for every history, and
+XP-EHH, XP-nSL and Rsb against the village for the lines and the flock.
+Power is at 1% FPR. A replicate's score is the largest normalised score
+(\|z\|, or z for the one-sided statistics) within a quarter of the
+history's reach of the site: 238 kb in the r/μ 11 lines, 50 kb in the r/μ
+52 lines, 595 kb in the flock and 15 kb in the village. Half and one reach
+are scored as well. The frequency bins and the 1% threshold come from the
+history's null scanned with the same setting. Differences to the default
+are paired by replicate. Their 95% intervals come from 2,000 bootstrap
+rounds that draw the null's and the sweep's replicates again and refit the
+bins and the threshold each round.
+
+**Rule and predictions, fixed before the run.** A setting counts as better
+for a history if a statistic gains at least 0.10 in power and its interval
+excludes 0. The setting "moves" if such a gain is absent or reversed in
+another history. The predictions were: P1, 4 Mb helps iHH12 and XP-EHH in
+the r/μ 11 lines, by less than 0.10; P2, gap 0 matters only where the sweep
+fixed; P3, the cutoff and the MAF change no history's ranking of settings;
+P4, the flock's sweep at s 1 stays below 0.2 power under every setting.
+
+*Table 101. Power of the default at 1% FPR, a quarter of a reach.*
+
+| history | sweep | iHS | nSL | iHH12 | XP-EHH | XP-nSL | Rsb |
+|---|---|---|---|---|---|---|---|
+| line 200, r/μ 11 | s 0.2 | 0.17 | 0.11 | 0.39 | 0.38 | 0.13 | 0.16 |
+|  | s 0.5 | 0.00 | 0.00 | 0.15 | 0.60 | 0.56 | 0.39 |
+| line 1000, r/μ 11 | s 0.2 | 0.45 | 0.42 | 0.68 | 0.69 | 0.62 | 0.58 |
+|  | s 0.5 | 0.04 | 0.07 | 0.49 | 0.92 | 0.94 | 0.84 |
+| line 200, r/μ 52 | s 0.2 | 0.15 | 0.19 | 0.39 | 0.32 | 0.39 | 0.28 |
+|  | s 0.5 | 0.01 | 0.01 | 0.47 | 0.59 | 0.85 | 0.48 |
+| line 1000, r/μ 52 | s 0.2 | 0.53 | 0.49 | 0.56 | 0.44 | 0.46 | 0.53 |
+|  | s 0.5 | 0.17 | 0.18 | 0.74 | 0.70 | 0.82 | 0.76 |
+| flock | breed, s 0.2 | 0.04 | 0.06 | 0.27 | 0.71 | 0.89 | 0.67 |
+|  | flock, s 1 | 0.07 | 0.04 | 0.05 | 0.04 | 0.03 | 0.07 |
+| village | complete | 1.00 | 1.00 | 1.00 |  |  |  |
+|  | to 50% | 1.00 | 1.00 | 1.00 |  |  |  |
+|  | from 1% | 0.06 | 0.03 | 0.63 |  |  |  |
+
+*Table 102. Every difference to the default of at least 0.10 whose
+interval excludes 0, at a quarter of a reach (with its 95% interval), at
+half and at one reach, and at a quarter split by whether the allele had
+fixed when the panel was sampled (replicates in brackets). –: not scored,
+for want of sequence, or no replicate of that kind.*
+
+| history | sweep | stat. | setting | ¼ reach | ½ | 1 | fixed | segr. |
+|---|---|---|---|---|---|---|---|---|
+| line 200, r/μ 11 | s 0.5 | iHH12 | gap 0 | +0.14 [+0.07, +0.19] | +0.14 | +0.18 | +0.11 (180) | +0.40 (20) |
+| line 1000, r/μ 11 | s 0.5 | iHH12 | gap 0 | +0.32 [+0.24, +0.39] | +0.32 | +0.28 | +0.24 (125) | +0.45 (75) |
+| flock | breed, s 0.2 | iHH12 | gap 0 | +0.14 [+0.09, +0.21] | +0.10 | +0.03 | +0.18 (84) | +0.10 (116) |
+| line 200, r/μ 11 | s 0.5 | iHH12 | 4 Mb, gap 0 | +0.28 [+0.15, +0.44] | +0.32 | – | +0.22 (180) | +0.85 (20) |
+| line 1000, r/μ 11 | s 0.5 | iHH12 | 4 Mb, gap 0 | +0.35 [+0.27, +0.44] | +0.33 | – | +0.27 (125) | +0.49 (75) |
+| flock | breed, s 0.2 | XP-EHH | cutoff 0.1 | +0.15 [+0.07, +0.27] | +0.18 | +0.12 | +0.13 (84) | +0.16 (116) |
+| village | from 1% | iHH12 | cutoff 0.02 | +0.15 [+0.05, +0.22] | +0.12 | +0.14 | – | – |
+| line 1000, r/μ 11 | s 0.5 | iHH12 | MAF 0.02 | +0.24 [+0.19, +0.34] | +0.25 | +0.28 | +0.18 (125) | +0.33 (75) |
+| flock | breed, s 0.2 | iHH12 | MAF 0.02 | +0.14 [+0.08, +0.20] | +0.10 | +0.10 | +0.07 (84) | +0.18 (116) |
+| flock | breed, s 0.2 | iHH12 | 4 Mb | -0.18 [-0.26, -0.12] | -0.21 | -0.20 | -0.08 (84) | -0.25 (116) |
+| flock | breed, s 0.2 | Rsb | 4 Mb | -0.53 [-0.61, -0.39] | -0.50 | -0.41 | -0.65 (84) | -0.44 (116) |
+| flock | breed, s 0.2 | Rsb | 4 Mb, gap 0 | -0.53 [-0.61, -0.39] | -0.50 | -0.41 | -0.65 (84) | -0.44 (116) |
+| village | from 1% | iHH12 | cutoff 0.1 | -0.15 [-0.29, -0.07] | -0.22 | -0.23 | – | – |
+| line 200, r/μ 11 | s 0.2 | iHS | cutoff 0.1 | -0.10 [-0.21, -0.04] | -0.05 | -0.03 | +0.00 (17) | -0.11 (183) |
+| line 1000, r/μ 11 | s 0.2 | iHH12 | MAF 0.1 | -0.20 [-0.28, -0.14] | -0.20 | -0.05 | – | -0.20 (200) |
+| line 1000, r/μ 11 | s 0.5 | iHH12 | MAF 0.1 | -0.20 [-0.26, -0.14] | -0.17 | -0.09 | -0.15 (125) | -0.29 (75) |
+| line 200, r/μ 52 | s 0.5 | iHH12 | MAF 0.1 | -0.11 [-0.22, -0.05] | -0.17 | -0.08 | -0.09 (175) | -0.28 (25) |
+| line 1000, r/μ 52 | s 0.5 | iHH12 | MAF 0.1 | -0.13 [-0.19, -0.03] | -0.05 | -0.04 | -0.12 (124) | -0.14 (76) |
+| flock | breed, s 0.2 | iHH12 | MAF 0.1 | -0.12 [-0.16, -0.05] | -0.11 | -0.07 | -0.05 (84) | -0.17 (116) |
+| line 1000, r/μ 11 | s 0.2 | iHS | MAF 0.1 | -0.12 [-0.27, -0.01] | -0.18 | -0.17 | – | -0.12 (200) |
+| line 1000, r/μ 52 | s 0.2 | iHS | MAF 0.1 | -0.15 [-0.22, -0.08] | -0.14 | -0.14 | – | -0.15 (200) |
+| line 1000, r/μ 52 | s 0.5 | iHS | MAF 0.1 | -0.12 [-0.15, -0.06] | -0.12 | -0.11 | -0.10 (124) | -0.14 (76) |
+| line 200, r/μ 52 | s 0.2 | nSL | MAF 0.1 | -0.14 [-0.18, -0.04] | -0.14 | -0.04 | +0.00 (24) | -0.15 (176) |
+| line 1000, r/μ 52 | s 0.5 | nSL | MAF 0.1 | -0.12 [-0.24, -0.02] | -0.15 | -0.17 | -0.11 (124) | -0.12 (76) |
+| line 1000, r/μ 11 | s 0.2 | iHS | MAF 0.02 | -0.26 [-0.45, -0.04] | -0.23 | -0.23 | – | -0.26 (200) |
+| line 200, r/μ 52 | s 0.2 | nSL | MAF 0.02 | -0.11 [-0.17, -0.03] | -0.11 | +0.01 | +0.00 (24) | -0.12 (176) |
+| line 1000, r/μ 52 | s 0.2 | nSL | MAF 0.02 | -0.21 [-0.36, -0.06] | -0.20 | -0.15 | – | -0.21 (200) |
+| line 200, r/μ 11 | s 0.5 | iHH12 | recommended | -0.13 [-0.17, -0.03] | -0.10 | -0.10 | -0.14 (180) | -0.05 (20) |
+| line 1000, r/μ 11 | s 0.5 | iHH12 | recommended | -0.12 [-0.19, -0.03] | -0.17 | -0.08 | -0.15 (125) | -0.05 (75) |
+| line 200, r/μ 52 | s 0.5 | iHH12 | recommended | -0.13 [-0.18, -0.03] | -0.15 | -0.10 | -0.15 (175) | +0.00 (25) |
+
+*Table 103. iHH12 loci per replicate within a quarter of a reach, by
+default; those of them that `--max-gap 0` adds, which the gap rule drops;
+and the share of replicates without a locus there, by default and with
+`--max-gap 0`.*
+
+| history | sweep | loci | lost to a gap | empty | empty, gap 0 |
+|---|---|---|---|---|---|
+| line 200, r/μ 11 | null | 2,813 | 21 | 0.01 | 0.00 |
+|  | s 0.2 | 1,745 | 106 | 0.15 | 0.01 |
+|  | s 0.5 | 599 | 313 | 0.58 | 0.06 |
+| line 1000, r/μ 11 | null | 3,149 | 1 | 0.00 | 0.00 |
+|  | s 0.2 | 2,038 | 16 | 0.03 | 0.00 |
+|  | s 0.5 | 901 | 269 | 0.41 | 0.01 |
+| line 200, r/μ 52 | null | 602 | 0 | 0.00 | 0.00 |
+|  | s 0.2 | 397 | 0 | 0.01 | 0.01 |
+|  | s 0.5 | 198 | 1 | 0.08 | 0.07 |
+| line 1000, r/μ 52 | null | 662 | 0 | 0.00 | 0.00 |
+|  | s 0.2 | 448 | 0 | 0.00 | 0.00 |
+|  | s 0.5 | 255 | 0 | 0.01 | 0.01 |
+| flock | null | 12,384 | 0 | 0.00 | 0.00 |
+|  | breed, s 0.2 | 4,140 | 1,983 | 0.49 | 0.00 |
+|  | flock, s 1 | 12,222 | 0 | 0.00 | 0.00 |
+| village | null | 306 | 0 | 0.00 | 0.00 |
+|  | complete | 125 | 0 | 0.00 | 0.00 |
+|  | to 50% | 260 | 0 | 0.00 | 0.00 |
+|  | from 1% | 282 | 0 | 0.00 | 0.00 |
+
+*Table 104. Power of the default in four cells of Table 101 with the
+threshold and bins taken from a block of the null's replicates. Replicates
+0–199 are the null of Section 3.35.*
+
+| history | sweep | stat. | all 500 | 0–199 | 200–399 | 300–499 | 3.35 |
+|---|---|---|---|---|---|---|---|
+| line 200, r/μ 11 | s 0.2 | Rsb | 0.16 | 0.35 | 0.25 | 0.14 | 0.35 |
+| | | XP-nSL | 0.13 | 0.27 | 0.10 | 0.10 | 0.27 |
+| | | iHS | 0.17 | 0.17 | 0.23 | 0.23 | 0.17 |
+| line 1000, r/μ 11 | s 0.2 | nSL | 0.42 | 0.52 | 0.47 | 0.40 | 0.52 |
+
+- **Every gain is tied to a sweep, not to a history.** Five pairs of
+  statistic and setting gain at least 0.10 somewhere, and by the rule all
+  five move between histories. Each gain holds at half and at one reach
+  where those are scored, except gap 0 in the flock (+0.03 at one reach).
+  None of them reaches 0.10 on the same history's other sweep (Table 102).
+  Eight of the nine gains are on sweeps that reached high frequency: s 0.5
+  in the r/μ 11 lines and the allele selected in the breed in the flock.
+  All but one are for iHH12.
+- **Gap 0 helps iHH12 where a sweep leaves a block without SNPs.** It gains
+  0.14 and 0.32 at s 0.5 in the r/μ 11 lines and 0.14 on the flock's sweep
+  from the breed (Table 102). There, by default, 41–58% of the sweep's
+  replicates hold no iHH12 locus within a quarter of a reach, and 0–6% with
+  gap 0 (Table 103). Where the gap rule drops no locus (the r/μ 52 lines,
+  the village, the flock's sweep at s 1) gap 0 changes no power by more
+  than 0.01. Within the cells where it helps, the gain is as large or
+  larger where the allele still segregates: +0.40 and +0.45 against +0.11
+  and +0.24 where it fixed, in the lines. iHS loses the same loci to the
+  gap rule but gains at most 0.03 with gap 0.
+- **4 Mb adds to gap 0 in the lines and costs power in the flock.** Alone,
+  it changes iHH12 and XP-EHH in the r/μ 11 lines by −0.02 to +0.05. With
+  gap 0 it raises iHH12's gain from 0.14 to 0.28 in the line of 200 and
+  from 0.32 to 0.35 in the line of 1,000. On the flock's sweep from the
+  breed it lowers Rsb from 0.67 to 0.14, iHH12 by 0.18 and XP-EHH by 0.13
+  (interval −0.26 to 0.00). Rsb's threshold falls with it, from 4.66 to
+  4.32, so the loss lies in the sweep's scores. By default every iHS, iHH12
+  and Rsb locus of the flock's null is cut at 1 Mb.
+- **The MAF trades one statistic against another.** `--maf 0.1` loses
+  0.11–0.20 in 10 pairs of sweep and statistic, for iHS, nSL and iHH12,
+  and gains 0.10 nowhere.
+  `--maf 0.02` gains iHH12 0.24 at s 0.5 in the line of 1,000 at r/μ 11
+  and 0.14 on the flock's sweep from the breed, and loses iHS 0.26 and nSL
+  0.11 and 0.21 at s 0.2 in three lines (Table 102).
+- **The cutoff matters for iHH12 in the village and XP-EHH in the flock.**
+  On the village's sweep from 1%, iHH12 gains 0.15 at `--cutoff 0.02` and
+  loses 0.15 at 0.1. On the flock's sweep from the breed, XP-EHH gains 0.15
+  at 0.1, with its threshold at 5.76 against 2.15 by default. Elsewhere no
+  cutoff moves power by 0.10 or more with an interval that excludes 0,
+  except iHS at 0.1 in the line of 200 at r/μ 11 (−0.10).
+- **`--recommended` gains 0.10 nowhere.** Its density normalisation of iHH12
+  loses 0.12–0.13 at s 0.5 in three lines, mostly where the allele fixed
+  (Table 102).
+- **The flock's sweep at s 1 stays out of reach.** Its power is 0.03–0.07
+  by default and at most 0.095 under any setting (iHS, `--maf 0.1`).
+- **The predictions.** P1 holds: 4 Mb alone moves iHH12 and XP-EHH in the
+  r/μ 11 lines by at most 0.05. Its losses in the flock were not foreseen.
+  P2 holds for the histories but not within them: gap 0 matters only for
+  sweeps that reach high frequency, and there it gains at least as much
+  where the allele segregates. P3 fails: the MAF changes the ranking in
+  the line of 1,000 at r/μ 11 and in the flock, the cutoff in the flock and
+  the village. P4 holds.
+- **Power against 200 null replicates came out higher.** With the null's
+  first 200 replicates the evaluation gives Section 3.35's power exactly. Between
+  blocks of 200 it differs by up to 0.21 (Table 104). Across the 24 cells of
+  the lines at s 0.2, the default's power here is lower than Section 3.35's
+  in 20, by 0.056 on average and at most 0.19. The 0.99 quantile of 200
+  values (interpolated, as numpy does by default) lies near the third
+  largest, at an expected level of about 98.5%; of 500 it lies near the sixth
+  largest, at about 98.8%.
+- **The rule makes many comparisons.** At a quarter of a reach, 333 pairs
+  were compared, 46 intervals exclude 0, 9 are gains of at least 0.10 and
+  21 such losses. The rule has no correction for multiple comparisons, and
+  the three widths are nested, so they do not confirm each other
+  independently.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.**
@@ -4197,6 +4414,13 @@ and its run time at 64 parallel jobs unless stated.*
   Table 97, and the `spread_`, `dens_` and `fixed_` cases are the steps of
   Table 93. Needs the deCODE map of Section 3.26 and, for
   the chicken panel, the unfiltered genotypes of Section 2.4.
+- **3.41.** `python -m prototype.evaluation.chicken.settings_axis run <root>
+  <houki> 22 --reps 200 --null-reps 500 --chunk 1`, then `settings_axis
+  cost <root> --jobs 22`, `settings_axis check <root> <root of Section
+  3.36's grid>` (the default's scores against that grid) and
+  `settings_axis eval <root> --jobs 6` (`eval.md`, `eval.json`). About
+  1.0 million core-seconds (12.8 h at 22 jobs) and 177 GB of scores; the
+  largest worker held 8.5 GB.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
@@ -4277,6 +4501,10 @@ every power value with its confidence interval, AUC and localisation, at
   1 million. How much power each statistic loses on such panels is not
   known. Uniform, evenly spaced and frequency-ascertained subsets of
   several sizes would answer it, in simulation and on the real genomes.
+- **A longer reach in the flock.** With `--max-extend 4000000`, Rsb's
+  power on the flock's sweep from the breed falls from 0.67 to 0.14 while
+  its threshold falls too (Table 102, Section 3.41). Which part of the
+  score changes, the flock's integral or the village's, was not measured.
 
 ## 7. References
 
