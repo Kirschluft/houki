@@ -226,11 +226,16 @@ genome and 0.32% on human chromosome 22. It changes no iHH12 locus on
 either (Table 33). Curves reach the cutoff long before the limit, so
 lowering it saves nothing.
 
-*What to do.* Keep the default. Raise it only if many curves reach it,
-which happens with very long haplotypes, for example after recent strong
-bottlenecks or in inbred lines. To check, run one chromosome with
-`--max-extend 0` (no limit, one thread) and count the loci whose values
-differ.
+Many curves reach it when haplotypes are very long, for example after a
+recent strong bottleneck or in inbred lines. A longer limit did not help
+there. In a simulated chicken flock where the limit cut every neutral iHS,
+iHH12 and Rsb curve, 4 Mb lowered the power on one sweep from 0.67 to 0.14
+for Rsb and by 0.18 for iHH12, and in simulated inbred lines it brought no
+reliable gain (Table 102, Section 3.41 of [research.md](research.md)).
+
+*What to do.* Keep the default, also when many curves reach it. To see how
+many do, run one chromosome with `--max-extend 0` (no limit, one thread)
+and count the loci whose values differ.
 
 ### nSL's limit in sites (`--max-extend-nsl`)
 
@@ -287,11 +292,21 @@ fell from 0.96 to 0.62 (Section 3.39 of [research.md](research.md)). The
 run says how many loci sit next to such a gap when they are more than a
 hundredth of a statistic's loci.
 
-*What to do.* Keep the defaults, since no evaluation here supports other
-values. If the report shows thousands of gaps over `--gap-scale` per
-chromosome, the data are sparse for an EHH statistic, as with array data
-or low-coverage regions. Expect scores there to depend on the limit, and
-check whether your top windows sit next to gaps. If the run says that many
+The same happens to iHH12. In three simulated chicken histories with
+strong sweeps, 41–58% of the regions with a sweep kept no iHH12 locus near
+the selected site, and `--max-gap 0` raised iHH12's power by 0.14–0.32
+(Tables 102 and 103). There, it changed the power of iHS, nSL and the XP
+statistics by at most 0.03.
+
+*What to do.* Keep the defaults for a first scan. If you scan iHH12 and
+the report counts gaps over `--max-gap`, scan iHH12 a second time with
+`--max-gap 0` and compare the top windows. For a window that is new in the
+second scan, check whether it lies next to a gap.
+
+If the report shows thousands of gaps over `--gap-scale` per chromosome,
+the data are sparse for an EHH statistic, as with array data or
+low-coverage regions. Expect scores there to depend on the limit, and
+check whether your top windows sit next to gaps. If a top window or many
 loci sit next to a long gap, look at what the gap is: an assembly gap, a
 region no one could genotype, or a sweep that cleared the variation. `0`
 turns either option off.
@@ -312,9 +327,16 @@ top-1% windows lie in the sparsest tenth of the genome, and 10% with the
 correction (Table 26). In simulation, the correction keeps the
 false-positive rate at 0.2–2.4% at every density (Table 25).
 
-*What to do.* Turn it on and compare both `.norm` files. Keep the window
-at 500 kb or more. A narrow window measures the density at the sweep
-itself and removes part of its signal.
+The correction can weaken a strong sweep, because the sweep itself removes
+markers around its site. In simulated chicken lines with even marker
+density, it lowered iHH12's power on strong sweeps by 0.12–0.13 in three
+of four lines (Table 102).
+
+*What to do.* Turn it on and compare both `.norm` files. A window that is
+extreme only without the correction usually lies in a sparse region. That
+can be a strong sweep or only a stretch with few markers. Keep
+`--density-window` at 500 kb or more. A narrow window measures the density
+at the sweep itself and removes part of its signal.
 
 ### The local recombination rate
 
