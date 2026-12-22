@@ -73,7 +73,7 @@ Read them before proposing work.
   beside the repository, with `data` and `bench/results` linked in, and
   reaches main as one squash commit when the user says so.
 - `nix develop` provides the toolchain, selscan's build dependencies, GNU
-  time, heaptrack and bcftools.
+  time and bcftools.
 - Run `make check` before every commit. It rebuilds `target/release`, so
   while a detached run uses that binary, build in another
   `CARGO_TARGET_DIR`.

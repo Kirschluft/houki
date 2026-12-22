@@ -227,11 +227,9 @@
               rEnv
 
               # Benchmarking and profiling
-              hyperfine
               perf
               valgrind
               time        # GNU time -v: wall clock and peak RSS
-              heaptrack
 
               # Real panels: per-chromosome split, bgzip, tabix
               bcftools
