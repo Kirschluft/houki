@@ -8,6 +8,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Reports
 
+- An unphased iHS or nSL scan without `--maf` warns under Check when it
+  scores loci with so few copies of the minor allele that in a small panel
+  they lower the power of the two statistics. The warning counts those loci
+  and names the `--maf` that leaves them out, if one does. The outputs and
+  the defaults are unchanged.
 - The report, the error messages and the help are reworded into plain
   sentences. The outputs and the settings record are unchanged.
 

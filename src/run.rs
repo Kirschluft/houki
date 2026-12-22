@@ -15,7 +15,7 @@ use crate::output::{
     self as output, IhsLayout, Ordered, Output, PIECE, Unwritten, format_garud_rows,
     format_norm_rows, format_rows, norm_header, write_ordered,
 };
-use crate::panel::Panel;
+use crate::panel::{Panel, min_minor};
 use crate::post::files::normalise_files;
 use crate::post::norm::{
     BinSpec, ChromScales, Crit, CritKind, DensitySpec, GroupSums, GroupedBins, Grouping, Moments,
@@ -184,20 +184,24 @@ pub struct ScanSpec {
     /// src/team.rs); None lets the planner choose (`choose_team`), 1 is the
     /// region split alone.
     pub team: Option<usize>,
-    /// Defaults left in place that docs/setup.md advises changing; each
-    /// becomes a hint under Check where the data show it acts.
+    /// Defaults left in place that docs/setup.md advises changing; each is
+    /// reported under Check where the data show it acts.
     pub advice: Advice,
 }
 
 /// Settings the run leaves at a default that docs/setup.md advises
 /// changing, set by the CLI (not when --recommended or the option itself
-/// is given). Each is a hint only where the data show the default acts.
+/// is given). Under Check, two become hints and `unphased_maf` a warning, each
+/// only where the data show the default acts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Advice {
     /// nSL's site limit: the limit setup.md recommends.
     pub nsl_sites: Option<usize>,
     /// iHH12 without --density-norm.
     pub ihh12_density: bool,
+    /// Unphased iHS or nSL without --maf. --recommended sets no MAF, so it
+    /// leaves this warning on.
+    pub unphased_maf: bool,
 }
 
 /// One read of the VCF: the samples and sites it keeps, and the statistics
@@ -442,6 +446,7 @@ pub fn scan(spec: &ScanSpec, log: &mut RunLog) -> Result<(), String> {
         t_load += t_read.elapsed().as_secs_f64();
         let gap = spacing(read, &panels, &mut input);
         nsl_reach_hint(spec, read, gap, log);
+        unphased_maf_warning(spec, read, &panels, log);
         log.section(if spec.reads.len() > 1 {
             let names: Vec<String> = read.stats.iter().map(|st| st.stat.display()).collect();
             format!("Input for {}", names.join(", "))
@@ -1516,6 +1521,87 @@ fn nsl_reach_hint(spec: &ScanSpec, read: &ReadSpec, gap: Option<usize>, log: &mu
     }
 }
 
+/// A warning when unphased iHS or nSL run at the default --maf and score sites
+/// whose minor allele has fewer copies than `minor_floor`.
+fn unphased_maf_warning(spec: &ScanSpec, read: &ReadSpec, panels: &[Panel], log: &mut RunLog) {
+    if !spec.advice.unphased_maf {
+        return;
+    }
+    let names: Vec<String> = read
+        .stats
+        .iter()
+        .filter(|st| matches!(st.stat, Stat::Unphased(_)))
+        .map(|st| st.stat.display())
+        .collect();
+    let Some(m) = panels.first().map(|p| p.m) else {
+        return;
+    };
+    if names.is_empty() {
+        return;
+    }
+    let floor = minor_floor(m);
+    let (mut below, mut scored) = (0, 0);
+    for p in panels {
+        for s in p.score.clone().filter(|&s| p.is_core(s)) {
+            scored += 1;
+            below += (p.n1[s].min(m as u32 - p.n1[s]) < floor) as usize;
+        }
+    }
+    if below == 0 {
+        return;
+    }
+    // Under 16 haplotypes the floor is above half the panel, so no --maf
+    // keeps exactly the sites from the floor up.
+    let remedy = match maf_for_floor(m, floor) {
+        Some(maf) => format!("--maf {maf} leaves them out"),
+        None => "No --maf leaves them out in a panel this small".to_string(),
+    };
+    let (has, its) = if names.len() == 1 {
+        ("has", "its")
+    } else {
+        ("have", "their")
+    };
+    log.warn(format!(
+        "{} of {} loci ({:.0}%) {} fewer than {floor} copies of the minor allele. \
+         In a panel of {} haplotypes {} {has} a heavy tail of extreme neutral \
+         scores at such loci, which lowers {its} power.\n\
+         {remedy} (docs/setup.md).",
+        thousands(below as u64),
+        thousands(scored as u64),
+        100.0 * below as f64 / scored as f64,
+        if below == 1 { "has" } else { "have" },
+        thousands(m as u64),
+        and(&names),
+    ));
+}
+
+/// The smallest count c of the minor allele with c * c >= 4 * `m`, `m` the
+/// haplotypes: below it, unphased iHS and nSL have a heavy neutral tail
+/// (docs/research.md, Section 3.42).
+fn minor_floor(m: usize) -> u32 {
+    let square = 4 * m as u64;
+    let root = square.isqrt();
+    (root + u64::from(root * root < square)) as u32
+}
+
+/// The --maf that drops exactly the sites with fewer than `floor` copies of
+/// the minor allele among `m` haplotypes, as `min_minor` reads it: the one
+/// with the fewest digits after the point, the largest of those. None if no
+/// --maf (0 to 0.5) does.
+fn maf_for_floor(m: usize, floor: u32) -> Option<f64> {
+    (1..=17).find_map(|digits| {
+        let scale = 10f64.powi(digits);
+        // The largest d of this many digits at or below floor / m, or 0.5.
+        let top = (f64::from(floor) / m as f64).min(0.5);
+        let k = (top * scale).floor();
+        // The product can round to either side of a whole number.
+        [k + 1.0, k, k - 1.0]
+            .into_iter()
+            .map(|k| k / scale)
+            .find(|&d| (0.0..=0.5).contains(&d) && min_minor(m, d) == floor)
+    })
+}
+
 /// A length for people: "20 kb", "1.5 Mb", "750 bp".
 fn bp(x: u64) -> String {
     if x >= 1_000_000 && x.is_multiple_of(100_000) {
@@ -1957,4 +2043,47 @@ pub fn norm_files(spec: &NormFilesSpec, log: &mut RunLog) -> Result<(), String> 
     log.footer(sign_note(&[spec.stat]));
     log.detail(format!("finished: {}", utc_now()));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn minor_floor_is_the_root_of_four_times_the_haplotypes_rounded_up() {
+        for (m, c) in [
+            (2, 3),
+            (4, 4),
+            (98, 20),
+            (100, 20),
+            (200, 29),
+            (240, 31),
+            (1_600, 80),
+            (1_000_000_007, 63_246),
+        ] {
+            assert_eq!(minor_floor(m), c, "m {m}");
+        }
+    }
+
+    #[test]
+    fn maf_for_floor_is_the_shortest_decimal_that_drops_below_the_floor() {
+        for (m, d) in [(98, 0.2), (100, 0.2), (200, 0.145), (240, 0.129)] {
+            assert_eq!(maf_for_floor(m, minor_floor(m)), Some(d), "m {m}");
+        }
+        for m in 1..=5_000 {
+            let c = minor_floor(m);
+            let Some(d) = maf_for_floor(m, c) else {
+                assert!(m < 16, "m {m}");
+                continue;
+            };
+            assert_eq!(min_minor(m, d), c, "m {m} maf {d}");
+            // Its digits after the point; none shorter qualifies.
+            let digits = format!("{d}").len() as u32 - 2;
+            let scale = 10u32.pow(digits - 1);
+            for k in 0..=scale / 2 {
+                let shorter = f64::from(k) / f64::from(scale);
+                assert_ne!(min_minor(m, shorter), c, "m {m}: {shorter} before {d}");
+            }
+        }
+    }
 }

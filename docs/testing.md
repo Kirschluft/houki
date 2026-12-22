@@ -166,8 +166,10 @@ point at their definitions.
   command line overrides it, and the report lists what it applied.
 - **Report and log.** The spacing line names the limits in use. A default
   that the setup guide advises changing gets a hint, except under
-  `--recommended` or when the option is given. The sign convention is
-  stated, and the log records the run.
+  `--recommended` or when the option is given. The default `--maf` in an
+  unphased iHS or nSL scan that scores rare alleles gets a warning, also
+  under `--recommended`. The sign convention is stated, and the log records
+  the run.
 - **Unphased.** Slashes are read, and the standard columns are written.
 - **`--trace-chunks`.** It writes one row per direction of each chunk, and
   the chunks tile the panel. The output is unchanged, and the option is

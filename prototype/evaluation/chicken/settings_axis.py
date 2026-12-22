@@ -470,7 +470,10 @@ def by_replicate(sel: np.ndarray, d: dict) -> np.ndarray:
     return np.array([np.bincount(rep[s], minlength=n) for s in sel])
 
 
-def summarise(c: E.Cell, st: str, d: dict, by_density: bool = False) -> Summary:
+def summarise(c: E.Cell, st: str, d: dict, by_density: bool = False,
+              groups: tuple[np.ndarray, int] | None = None) -> Summary:
+    """With `groups`, a group per locus and the number of groups, every
+    frequency bin is split by group: bin k of group g is column k + bins * g."""
     edges = M.thresholds(st in M.FREQ_BINNED)
     nrep, nb = len(d["offsets"]) - 1, len(edges)
     rep, x = replicate_of(d), d["score"].astype(np.float64)
@@ -480,6 +483,9 @@ def summarise(c: E.Cell, st: str, d: dict, by_density: bool = False) -> Summary:
         x = x * np.sqrt(D.local_counts(rep, d["pos"].astype(np.int64), DENSITY_WINDOW))
     k = M.bin_of(M.freq(d, c.n_hap), edges)
     ok = k >= 0
+    if groups is not None:
+        k = k + nb * groups[0]
+        nb *= groups[1]
     at = rep * nb + k
     n, s1, s2 = (np.bincount(at[ok], weights=w, minlength=nrep * nb).reshape(nrep, nb)
                  for w in (np.ones(ok.sum()), x[ok], x[ok] ** 2))

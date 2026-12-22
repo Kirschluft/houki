@@ -1292,7 +1292,7 @@ impl Args {
     }
 
     /// The defaults docs/setup.md advises changing that this run keeps,
-    /// for the report's hints.
+    /// for the report's hints and warnings.
     fn advice(&self) -> Advice {
         let keys = self.keys();
         let advised = |k: Key| -> Vec<Setting> {
@@ -1309,6 +1309,7 @@ impl Args {
             }),
             ihh12_density: !self.norm.no_norm
                 && advised(Key::Ihh12).contains(&Setting::DensityNorm),
+            unphased_maf: !self.given.has("maf"),
         }
     }
 

@@ -83,6 +83,7 @@ test-eval:
 	$(PY) -I prototype/evaluation/test_slim.py
 	$(PY) -I prototype/evaluation/chicken/test_e27.py
 	$(PY) -I prototype/evaluation/chicken/test_settings_axis.py $(CURDIR)/target/release/houki
+	$(PY) -I prototype/evaluation/chicken/test_minor_count.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/chicken/test_chicken_map.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_shape.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_merge.py $(CURDIR)/target/release/houki

@@ -2660,6 +2660,119 @@ fn unphased_reads_slashes_and_writes_selscans_columns() {
 }
 
 #[test]
+fn unphased_scans_at_the_default_maf_are_told_of_rare_alleles() {
+    // 40 haplotypes: the floor is 13 copies, and --maf 0.32 drops below it.
+    let d = dir("unphased_maf");
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    let hint = "copies of the minor allele. In a panel of";
+    let check = |extra: &[&str]| {
+        let (code, err) = run(&d, &[&[vcf, "--out", "a"][..], extra].concat());
+        assert_eq!(code, Some(0), "{err}");
+        squash(&err)
+    };
+    // The loci with 2 to 12 copies, of those the default MAF keeps.
+    let counts: Vec<u32> = std::fs::read_to_string(vcf)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| {
+            let ones: u32 = l
+                .split('\t')
+                .skip(9)
+                .map(|g| g.matches('1').count() as u32)
+                .sum();
+            ones.min(40 - ones)
+        })
+        .filter(|&c| c >= 2)
+        .collect();
+    let below = counts.iter().filter(|&&c| c < 13).count();
+    let thousands = |n: usize| match n {
+        0..1000 => n.to_string(),
+        _ => format!("{},{:03}", n / 1000, n % 1000),
+    };
+    let numbers = format!(
+        "{} of {} loci ({:.0}%) have fewer than 13 {hint} 40 haplotypes",
+        thousands(below),
+        thousands(counts.len()),
+        100.0 * below as f64 / counts.len() as f64
+    );
+    let one = check(&["--unphased", "--ihs"]);
+    assert!(one.contains(&format!("! {numbers}")), "{numbers}: {one}");
+    assert!(
+        one.contains(
+            "In a panel of 40 haplotypes iHS (unphased) has a heavy tail of \
+             extreme neutral scores at such loci, which lowers its power. \
+             --maf 0.32 leaves them out (docs/setup.md)."
+        ),
+        "{one}"
+    );
+    // --recommended sets no MAF.
+    let both = check(&["--unphased", "--ihs", "--nsl", "--recommended"]);
+    assert!(both.contains(&format!("! {numbers}")), "{numbers}: {both}");
+    assert!(
+        both.contains(
+            "iHS (unphased) and nSL (unphased) have a heavy tail of extreme neutral \
+             scores at such loci, which lowers their power."
+        ),
+        "{both}"
+    );
+    for extra in [
+        &["--unphased", "--ihs", "--maf", "0.32"][..],
+        &["--unphased", "--ihs", "--maf", "0.05"],
+        &["--ihs"],
+    ] {
+        let err = check(extra);
+        assert!(!err.contains(hint), "{extra:?}: {err}");
+    }
+}
+
+#[test]
+fn unphased_scans_of_very_small_panels_are_told_that_no_maf_helps() {
+    // 12 haplotypes: the floor is 7 copies, more than a minor allele can have.
+    let d = dir("unphased_small");
+    let mut vcf =
+        String::from("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT");
+    for i in 0..6 {
+        vcf += &format!("\ts{i}");
+    }
+    vcf.push('\n');
+    for site in 0..200 {
+        vcf += &format!("1\t{}\t.\tA\tG\t.\tPASS\t.\tGT", 1000 * (site + 1));
+        // 2 to 6 copies of the allele, at haplotypes that move from site to site.
+        let copies = 2 + site % 5;
+        let allele = |h: usize| u8::from((h * 5 + site * 7 + site / 12) % 12 < copies);
+        for i in 0..6 {
+            vcf += &format!("\t{}/{}", allele(2 * i), allele(2 * i + 1));
+        }
+        vcf.push('\n');
+    }
+    std::fs::write(d.join("small.vcf"), vcf).unwrap();
+    let check = |extra: &[&str]| {
+        let args = [
+            &["small.vcf", "--unphased", "--ihs", "--out", "a"][..],
+            extra,
+        ]
+        .concat();
+        let (code, err) = run(&d, &args);
+        assert_eq!(code, Some(0), "{err}");
+        squash(&err)
+    };
+    let err = check(&[]);
+    assert!(
+        err.contains(
+            "! 200 of 200 loci (100%) have fewer than 7 copies of the minor allele. \
+             In a panel of 12 haplotypes iHS (unphased) has a heavy tail of \
+             extreme neutral scores at such loci, which lowers its power. \
+             No --maf leaves them out in a panel this small (docs/setup.md)."
+        ),
+        "{err}"
+    );
+    let err = check(&["--maf", "0.3"]);
+    assert!(!err.contains("copies of the minor allele"), "{err}");
+}
+
+#[test]
 fn errors_exit_with_their_documented_status() {
     // docs/usage.md, "Exit status": 0 a run (warnings included), 1 a file
     // that cannot be read or written, 2 a usage error. Every message starts

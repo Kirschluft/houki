@@ -495,6 +495,13 @@ they use.*
   the history: the reach, the gap rule, the EHH cutoff, the MAF and
   `--recommended`. Data: the lines, the village and the flock of
   Sections 3.35 and 3.36.
+- **3.42.** In which unit the heavy neutral tail of unphased iHS and nSL
+  ends at the same place for every panel size, whether a floor on the
+  minor allele gives the two statistics power as `--maf` and as a screen
+  after scoring, whether leaving out only the loci that carry the tail
+  does as well, and what it does to the real panels. Data: the nulls of
+  Sections 3.35 and 3.36, the village's sweeps of Section 3.35, the
+  chicken panel and YRI chromosome 22 of Section 2.4.
 
 ## 3. Results
 
@@ -4196,6 +4203,514 @@ threshold and bins taken from a block of the null's replicates. Replicates
   the three widths are nested, so they do not confirm each other
   independently.
 
+### 3.42 A floor on the minor allele for unphased iHS and nSL
+
+Section 3.35 found that the neutral scores of unphased iHS and nSL have a
+heavy tail at loci whose minor allele has few copies (Table 69). This
+experiment measured in which unit that tail ends at the same place for
+every panel size, whether leaving such loci out with `--maf` gives the two
+statistics power, how that compares with dropping the loci after scoring,
+whether leaving out only the loci that carry the tail does as well, and
+what such a floor does to the real panels. It used houki 1.2.0.
+
+**Nulls.** The 66 neutral cells of Section 3.35: the village, a constant
+population of 400,000 and the village with gene flow from msprime, at r/μ
+11, 18 and 52 and for regions of 2Ns 3,000 and 6,000 (18 histories), and
+the village from SLiM at the same rates for 2Ns 500, 1,000, 2,000, 3,000
+and 6,000 (15 histories), each at 100 and 200 haplotypes. And the eight
+nulls of Section 3.36 at 98 haplotypes: the flock, the line of 200, the
+village in the line's layout and the constant population of 459,424, at
+r/μ 11 and 52.
+
+**Measure.** Each statistic is normalised over its own loci, in frequency
+bins. A locus with c copies of the minor allele among m haplotypes is
+classed three ways: by the count c, by the frequency c / m, and by
+h = c² / (2m), the number of the m / 2 individuals expected to be
+homozygous for the minor allele under Hardy–Weinberg proportions. Per
+class, the 99.99% quantile of \|z\| is taken, where the class has at least
+1,000 loci. A class's ratio is the unphased statistic's quantile over its
+phased partner's in the same class (unphased iHS over iHS, unphased nSL
+over nSL). A null's floor is the lowest class from which every ratio is at
+most 1.2. Two panel sizes of one history agree if their floors are the
+same class.
+
+**Rescans.** The village at r/μ 11 and 2Ns 3,000 (complete, to 50% and
+from 1%) and the village's SLiM sweeps at 2Ns 1,000 that arose 3,000 and
+12,000 generations ago, each with its null, at 100 and 200 haplotypes: 200
+replicates per sweep and 500 per null, the replicates of Section 3.35 and
+their continuation. Every setting scans the same replicates. The settings
+are the default (`--maf 0.05`, which keeps loci from 5 copies at 100
+haplotypes and from 10 at 200) and floors at h = 1, 2 and 4, that is at
+⌈√(2mh)⌉ copies: 15, 20 and 29 at 100 haplotypes and 20, 29 and 40 at 200.
+A floor of c copies is passed as `--maf (c − 0.5) / m`. Each floor is also
+applied as a screen: the default scan's loci under the floor are dropped
+after scoring, in the null and in the sweep, before the bins are fitted.
+The two differ in that `--maf` also takes the sites out of the haplotypes
+the remaining loci are scored on. Power is at 1% FPR, a replicate's score
+the largest \|z\| within a quarter of the reach of the site (15 kb in the
+msprime regions, 6 kb in the SLiM regions), with the bins and the
+threshold from the same history's null under the same setting.
+Differences are paired by replicate, and their 95% intervals come from
+2,000 bootstrap rounds as in Section 3.41. For every locus of the default
+scans, in the nulls and the sweeps, the individuals observed to be
+homozygous for the minor allele were counted from the simulated genotypes.
+Two further forms use that number on the default scan, again after
+scoring. "Pairs left out" drops the loci under h = 2 for which two or more
+individuals are homozygous for the minor allele. "Classes apart" keeps
+every locus and normalises the loci in frequency bins times the classes 0,
+1, 2, 3 and 4 or more of that number. The default's scores
+equal the stored ones of Section 3.35 for the 2,800 replicates both hold.
+
+**Real panels.** The chicken panel and YRI chromosome 22 of Section 2.4
+with `--unphased --ihs --nsl`, at the default and at the three floors (14,
+20 and 28 copies of 98 haplotypes, 22, 31 and 44 of 240), normalised with
+the defaults and cut into 100 kb windows. The observed minor homozygotes
+were counted on chicken chromosome 1 and on YRI chromosome 22, leaving out
+rows at a repeated position.
+
+**Rule and predictions.** The limit of 1.2 and the predictions were fixed
+before any run. The classing by h and its floor of 2 were chosen after the
+nulls had been measured and before the rescans. P1: the tail ends at a
+count, so every null's floor is the class 15–19 or 20–29 at 98, 100 and
+200 haplotypes alike, and the phased statistics' 99.99% quantile stays
+between 3.5 and 4.6 in every class from 10 copies up. P2: a floor as
+`--maf` gains within 0.10 of what the screen gains. P3: the floor at h = 2
+raises the power of an unphased statistic by at least 0.10 on at least one
+sweep, with an interval that excludes 0, and lowers it by more than 0.05 on
+none. P4: the same floor costs phased iHS power on the sweep that arose
+12,000 generations ago. P5: on the chicken panel the floor at h = 2 leaves
+out more than a third of the scored loci, on YRI more than a tenth. Five
+more were fixed after Tables 105–116 and before the two further forms were
+evaluated. P6: pairs left out gains within 0.10 of the screen at h = 2 for
+both unphased statistics on every sweep. P7: it keeps at least 90% of the
+default's loci. P8: on the complete sweep at 100 haplotypes it is at most
+0.05 behind the screen. P9: classes apart is within 0.10 of pairs left out
+on every sweep. P10: neither form moves phased iHS or nSL by more than
+0.05.
+
+*Table 105. Ratio of the unphased 99.99% quantile of neutral \|z\| to the
+phased partner's, by the expected minor homozygotes h: the median over 33
+nulls, with the lowest and highest.*
+
+| statistic | hap. | h < 0.5 | 0.5–1 | 1–2 | 2–4 | 4–8 | 8+ |
+|---|---|---|---|---|---|---|---|
+| unphased iHS | 100 | 2.32 [1.21, 2.72] | 1.86 [1.52, 2.56] | 1.30 [1.16, 1.45] | 1.02 [0.90, 1.18] | 0.85 [0.77, 0.96] | 0.71 [0.59, 0.77] |
+| unphased iHS | 200 | 2.73 [1.99, 3.22] | 1.98 [1.65, 2.37] | 1.35 [1.08, 1.52] | 1.10 [0.87, 1.26] | 0.99 [0.80, 1.09] | 0.84 [0.67, 0.93] |
+| unphased nSL | 100 | 1.77 [1.40, 2.28] | 1.76 [1.44, 2.15] | 1.22 [1.05, 1.65] | 0.97 [0.81, 1.26] | 0.82 [0.75, 1.04] | 0.69 [0.58, 0.75] |
+| unphased nSL | 200 | 2.24 [1.71, 2.74] | 1.83 [1.44, 2.50] | 1.25 [1.02, 1.69] | 1.00 [0.81, 1.30] | 0.96 [0.88, 1.10] | 0.87 [0.74, 0.96] |
+
+*Table 106. The same ratio by the minor allele's count, medians over 33
+nulls.*
+
+| statistic | hap. | 10–14 | 15–19 | 20–29 | 30–49 | 50+ |
+|---|---|---|---|---|---|---|
+| unphased iHS | 100 | 1.86 | 1.30 | 1.02 | 0.81 | 0.67 |
+| unphased iHS | 200 | 2.73 | 1.98 | 1.35 | 1.07 | 0.88 |
+| unphased nSL | 100 | 1.76 | 1.22 | 0.98 | 0.77 | 0.63 |
+| unphased nSL | 200 | 2.24 | 1.83 | 1.24 | 0.97 | 0.88 |
+
+*Table 107. The same ratio by the minor allele's frequency, medians over
+33 nulls. Frequencies below 0.1 are 5–9 copies at 100 haplotypes and 10–19
+at 200.*
+
+| statistic | hap. | 0.05–0.075 | 0.075–0.1 | 0.1–0.125 | 0.125–0.15 | 0.15–0.2 | 0.2–0.3 | 0.3+ |
+|---|---|---|---|---|---|---|---|---|
+| unphased iHS | 100 | 2.34 | 2.37 | 1.93 | 1.54 | 1.30 | 1.02 | 0.81 |
+| unphased iHS | 200 | 2.73 | 1.98 | 1.41 | 1.20 | 1.07 | 0.98 | 0.82 |
+| unphased nSL | 100 | 1.58 | 1.91 | 1.80 | 1.51 | 1.22 | 0.98 | 0.77 |
+| unphased nSL | 200 | 2.24 | 1.83 | 1.27 | 1.09 | 1.01 | 0.96 | 0.85 |
+
+*Table 108. Histories, of 33, whose floors at 100 and 200 haplotypes are
+the same class, by the way the loci are classed and by the limit on the
+ratio.*
+
+| classed by | statistic | 1.1 | 1.2 | 1.3 | 1.4 | 1.5 |
+|---|---|---|---|---|---|---|
+| count | unphased iHS | 4 | 3 | 3 | 0 | 0 |
+| count | unphased nSL | 5 | 2 | 0 | 2 | 2 |
+| frequency | unphased iHS | 12 | 5 | 4 | 1 | 1 |
+| frequency | unphased nSL | 3 | 3 | 1 | 0 | 1 |
+| h | unphased iHS | 21 | 25 | 22 | 26 | 32 |
+| h | unphased nSL | 28 | 23 | 31 | 28 | 24 |
+
+*Table 109. The eight nulls at 98 haplotypes: the ratio by the minor
+allele's count, and the floor.*
+
+| null | statistic | 5–9 | 10–14 | 15–19 | 20–29 | 30–49 | floor |
+|---|---|---|---|---|---|---|---|
+| flock, r/μ 11 | unphased iHS | 1.70 | 1.51 | 0.74 | 0.73 | 0.79 | 15–19 |
+|  | unphased nSL | 1.03 | 0.87 | 0.63 | 0.76 | 0.86 | 5–9 |
+| village, line layout, r/μ 11 | unphased iHS | 2.30 | 1.77 | 1.29 | 1.07 | 0.85 | 20–29 |
+|  | unphased nSL | 1.51 | 1.58 | 1.12 | 0.89 | 0.77 | 15–19 |
+| line of 200, r/μ 11 | unphased iHS | 1.79 | 1.20 | 0.87 | 0.77 | 0.80 | 10–14 |
+|  | unphased nSL | 1.32 | 0.96 | 0.70 | 0.80 | 0.88 | 10–14 |
+| constant 459,424, r/μ 11 | unphased iHS | 1.92 | 1.68 | 1.36 | 1.12 | 0.82 | 20–29 |
+|  | unphased nSL | 2.15 | 1.96 | 1.39 | 1.11 | 0.77 | 20–29 |
+| flock, r/μ 52 | unphased iHS | 1.58 | 1.40 | 0.84 | 0.72 | 0.73 | 15–19 |
+|  | unphased nSL | 0.95 | 0.85 | 0.61 | 0.72 | 0.85 | 5–9 |
+| village, line layout, r/μ 52 | unphased iHS | 1.68 | 1.59 | 1.37 | 1.10 | 0.78 | 20–29 |
+|  | unphased nSL | 2.18 | 2.07 | 1.46 | 1.15 | 0.75 | 20–29 |
+| line of 200, r/μ 52 | unphased iHS | 1.50 | 1.33 | 0.98 | 0.77 | 0.78 | 15–19 |
+|  | unphased nSL | 1.26 | 0.94 | 0.71 | 0.77 | 0.85 | 10–14 |
+| constant 459,424, r/μ 52 | unphased iHS | 1.27 | 1.40 | 1.27 | 0.98 | 0.71 | 20–29 |
+|  | unphased nSL | 1.91 | 1.98 | 1.49 | 1.11 | 0.74 | 20–29 |
+
+*Table 110. Power at 1% FPR within a quarter of a reach: the default, the
+differences of the three floors as `--maf` (h = 2 with its 95% interval),
+and of the screen at h = 2. The sweeps of the SLiM village are named by
+the generations since the allele arose.*
+
+| history, hap. | sweep | statistic | default | h 1 | h 2 | h 4 | screen, h 2 |
+|---|---|---|---|---|---|---|---|
+| village, 100 | complete | unphased iHS | 0.17 | -0.09 | -0.05 [-0.17, +0.09] | -0.12 | +0.17 [+0.02, +0.49] |
+|  |  | unphased nSL | 0.10 | -0.01 | +0.01 [-0.11, +0.12] | -0.06 | +0.42 [+0.34, +0.64] |
+|  |  | iHS | 1.00 | -0.04 | -0.26 [-0.33, -0.19] | -0.80 | -0.07 [-0.12, -0.03] |
+|  |  | nSL | 1.00 | -0.01 | -0.10 [-0.15, -0.05] | -0.48 | -0.06 [-0.09, -0.03] |
+|  | to 50% | unphased iHS | 0.01 | +0.41 | +0.62 [+0.38, +0.85] | +0.80 | +0.74 [+0.58, +0.93] |
+|  |  | unphased nSL | 0.01 | +0.55 | +0.75 [+0.57, +0.87] | +0.81 | +0.83 [+0.79, +0.94] |
+|  |  | iHS | 1.00 | +0.00 | +0.00 [+0.00, +0.00] | +0.00 | +0.00 [+0.00, +0.00] |
+|  |  | nSL | 1.00 | +0.00 | +0.00 [+0.00, +0.00] | +0.00 | +0.00 [+0.00, +0.00] |
+|  | from 1% | unphased iHS | 0.02 | +0.01 | +0.01 [-0.03, +0.06] | +0.02 | +0.01 [-0.03, +0.07] |
+|  |  | unphased nSL | 0.02 | +0.06 | +0.00 [-0.03, +0.07] | +0.01 | -0.01 [-0.03, +0.07] |
+|  |  | iHS | 0.06 | +0.06 | +0.03 [-0.01, +0.16] | +0.12 | +0.03 [-0.03, +0.13] |
+|  |  | nSL | 0.03 | +0.06 | +0.10 [+0.02, +0.17] | +0.15 | +0.02 [-0.03, +0.07] |
+| village, 200 | complete | unphased iHS | 0.01 | +0.38 | +0.68 [+0.20, +0.79] | +0.49 | +0.69 [+0.41, +0.81] |
+|  |  | unphased nSL | 0.02 | +0.59 | +0.70 [+0.54, +0.79] | +0.55 | +0.74 [+0.62, +0.83] |
+|  |  | iHS | 1.00 | +0.00 | -0.04 [-0.07, -0.02] | -0.23 | -0.01 [-0.02, +0.00] |
+|  |  | nSL | 1.00 | +0.00 | -0.01 [-0.04, +0.00] | -0.10 | -0.01 [-0.02, +0.00] |
+|  | to 50% | unphased iHS | 0.01 | +0.51 | +0.94 [+0.48, +0.99] | +0.96 | +0.92 [+0.59, +0.97] |
+|  |  | unphased nSL | 0.00 | +0.94 | +0.98 [+0.95, +1.00] | +1.00 | +0.99 [+0.95, +1.00] |
+|  |  | iHS | 1.00 | +0.00 | +0.00 [+0.00, +0.00] | +0.00 | +0.00 [+0.00, +0.00] |
+|  |  | nSL | 1.00 | +0.00 | +0.00 [+0.00, +0.00] | +0.00 | +0.00 [+0.00, +0.00] |
+|  | from 1% | unphased iHS | 0.02 | +0.01 | +0.01 [-0.04, +0.06] | +0.04 | -0.01 [-0.05, +0.04] |
+|  |  | unphased nSL | 0.04 | -0.01 | +0.01 [-0.04, +0.07] | +0.06 | -0.01 [-0.04, +0.04] |
+|  |  | iHS | 0.07 | +0.01 | +0.04 [-0.01, +0.14] | +0.14 | +0.02 [+0.00, +0.07] |
+|  |  | nSL | 0.01 | +0.03 | +0.06 [+0.00, +0.14] | +0.09 | +0.02 [-0.01, +0.05] |
+| village, SLiM, 100 | 3,000 gen. | unphased iHS | 0.01 | +0.03 | +0.02 [+0.00, +0.07] | +0.04 | +0.03 [-0.01, +0.07] |
+|  |  | unphased nSL | 0.01 | +0.03 | +0.03 [-0.01, +0.07] | +0.07 | +0.01 [-0.02, +0.05] |
+|  |  | iHS | 0.24 | -0.04 | -0.03 [-0.08, +0.08] | -0.04 | -0.04 [-0.05, +0.03] |
+|  |  | nSL | 0.07 | +0.10 | +0.14 [+0.07, +0.22] | +0.20 | +0.04 [-0.02, +0.15] |
+|  | 12,000 gen. | unphased iHS | 0.00 | +0.00 | +0.01 [+0.00, +0.07] | +0.01 | +0.05 [+0.00, +0.11] |
+|  |  | unphased nSL | 0.00 | +0.01 | +0.01 [-0.01, +0.04] | +0.01 | +0.05 [+0.01, +0.09] |
+|  |  | iHS | 0.80 | -0.58 | -0.69 [-0.77, -0.48] | -0.80 | -0.40 [-0.45, -0.28] |
+|  |  | nSL | 0.75 | -0.40 | -0.56 [-0.68, -0.47] | -0.72 | -0.35 [-0.46, -0.20] |
+| village, SLiM, 200 | 3,000 gen. | unphased iHS | 0.01 | +0.03 | +0.06 [+0.01, +0.09] | +0.08 | +0.08 [+0.02, +0.12] |
+|  |  | unphased nSL | 0.01 | +0.02 | +0.09 [+0.03, +0.14] | +0.10 | +0.07 [+0.02, +0.14] |
+|  |  | iHS | 0.22 | +0.04 | +0.03 [-0.07, +0.09] | +0.01 | +0.01 [-0.07, +0.07] |
+|  |  | nSL | 0.18 | -0.01 | +0.03 [-0.03, +0.11] | +0.06 | +0.01 [-0.05, +0.06] |
+|  | 12,000 gen. | unphased iHS | 0.00 | +0.03 | +0.13 [+0.07, +0.18] | +0.07 | +0.21 [+0.12, +0.28] |
+|  |  | unphased nSL | 0.00 | +0.08 | +0.18 [+0.11, +0.24] | +0.14 | +0.21 [+0.12, +0.29] |
+|  |  | iHS | 0.84 | -0.19 | -0.47 [-0.54, -0.30] | -0.74 | -0.23 [-0.30, -0.12] |
+|  |  | nSL | 0.89 | -0.23 | -0.42 [-0.52, -0.27] | -0.60 | -0.18 [-0.28, -0.12] |
+
+*Table 111. The 1% thresholds of Tables 110 and 117: the 99% quantile of
+the nulls' largest \|z\| within a quarter of a reach.*
+
+| history, hap. | statistic | default | h 1 | h 2 | h 4 | screen, h 2 | pairs out | classes |
+|---|---|---|---|---|---|---|---|---|
+| village, 100 | unphased iHS | 8.39 | 4.37 | 4.11 | 3.83 | 3.70 | 5.24 | 5.04 |
+|  | unphased nSL | 6.10 | 4.04 | 3.94 | 3.82 | 3.30 | 5.00 | 5.24 |
+|  | iHS | 4.06 | 4.01 | 4.11 | 4.11 | 3.89 | 4.06 | 4.06 |
+|  | nSL | 4.25 | 3.94 | 3.86 | 3.90 | 3.80 | 4.25 | 4.25 |
+| village, 200 | unphased iHS | 9.18 | 4.72 | 4.10 | 3.98 | 4.00 | 4.90 | 5.45 |
+|  | unphased nSL | 6.65 | 4.20 | 4.00 | 4.06 | 3.76 | 6.26 | 6.56 |
+|  | iHS | 3.99 | 4.06 | 4.02 | 3.83 | 3.90 | 3.98 | 3.98 |
+|  | nSL | 4.16 | 4.11 | 4.02 | 4.05 | 3.96 | 4.16 | 4.15 |
+| village, SLiM, 100 | unphased iHS | 8.35 | 3.99 | 3.70 | 3.42 | 3.21 | 4.73 | 5.24 |
+|  | unphased nSL | 5.78 | 3.77 | 3.45 | 3.21 | 3.06 | 4.58 | 4.91 |
+|  | iHS | 3.72 | 4.03 | 3.82 | 4.13 | 3.68 | 3.72 | 3.71 |
+|  | nSL | 4.20 | 4.07 | 3.82 | 3.58 | 3.94 | 4.20 | 4.20 |
+| village, SLiM, 200 | unphased iHS | 8.82 | 4.12 | 3.66 | 3.69 | 3.40 | 4.94 | 5.23 |
+|  | unphased nSL | 6.29 | 4.05 | 3.66 | 3.81 | 3.46 | 5.88 | 6.03 |
+|  | iHS | 3.84 | 3.72 | 3.72 | 3.74 | 3.72 | 3.72 | 3.80 |
+|  | nSL | 3.78 | 3.93 | 3.84 | 3.66 | 3.59 | 3.68 | 3.75 |
+
+*Table 112. Unphased iHS loci per replicate within a quarter of a reach,
+by default and with each floor as `--maf`, and the share of replicates
+without a locus there.*
+
+| history, hap. | cell | loci, default | h 1 | h 2 | h 4 | empty, default | h 1 | h 2 | h 4 |
+|---|---|---|---|---|---|---|---|---|---|
+| village, 100 | null | 306 | 188 | 148 | 93 | 0.00 | 0.00 | 0.00 | 0.00 |
+|  | complete | 125 | 45 | 30 | 14 | 0.00 | 0.00 | 0.01 | 0.15 |
+|  | to 50% | 260 | 142 | 110 | 71 | 0.00 | 0.00 | 0.00 | 0.00 |
+|  | from 1% | 282 | 183 | 147 | 96 | 0.00 | 0.00 | 0.00 | 0.00 |
+| village, 200 | null | 302 | 236 | 190 | 146 | 0.00 | 0.00 | 0.00 | 0.00 |
+|  | complete | 120 | 68 | 44 | 27 | 0.00 | 0.00 | 0.00 | 0.04 |
+|  | to 50% | 258 | 185 | 144 | 109 | 0.00 | 0.00 | 0.00 | 0.00 |
+|  | from 1% | 283 | 227 | 187 | 147 | 0.00 | 0.00 | 0.00 | 0.00 |
+| village, SLiM, 100 | null | 117 | 72 | 57 | 36 | 0.00 | 0.00 | 0.00 | 0.00 |
+|  | 3,000 gen. | 115 | 71 | 57 | 36 | 0.00 | 0.00 | 0.00 | 0.00 |
+|  | 12,000 gen. | 38 | 14 | 9 | 5 | 0.00 | 0.07 | 0.17 | 0.42 |
+| village, SLiM, 200 | null | 117 | 91 | 73 | 57 | 0.00 | 0.00 | 0.00 | 0.00 |
+|  | 3,000 gen. | 116 | 89 | 72 | 56 | 0.00 | 0.00 | 0.00 | 0.00 |
+|  | 12,000 gen. | 36 | 21 | 14 | 9 | 0.01 | 0.04 | 0.10 | 0.23 |
+
+*Table 113. The nulls' default scans by the number of individuals observed
+to be homozygous for the minor allele: the share of the unphased iHS loci,
+the ratio of Table 105, and the share of unphased iHS loci with
+\|z\| ≥ 4 (0.006% under a standard normal).*
+
+| null, hap. | | 0 | 1 | 2 | 3 | 4 | 5–7 | 8+ |
+|---|---|---|---|---|---|---|---|---|
+| village, 100 | loci | 29% | 18% | 11% | 8% | 6% | 13% | 15% |
+| | ratio, unphased iHS | 1.05 | 1.29 | 2.73 | 1.74 | 0.98 | 0.85 | 0.82 |
+| | ratio, unphased nSL | 0.90 | 0.90 | 1.76 | 1.32 | 0.91 | 0.81 | 0.77 |
+| | \|z\| ≥ 4, unphased iHS | 0.01% | 0.06% | 2.77% | 0.20% | 0.01% | 0.00% | 0.00% |
+| village, 200 | loci | 17% | 15% | 10% | 7% | 6% | 12% | 33% |
+| | ratio, unphased iHS | 0.86 | 0.69 | 2.82 | 1.88 | 1.17 | 0.98 | 0.90 |
+| | ratio, unphased nSL | 1.19 | 1.10 | 1.87 | 1.49 | 0.96 | 0.95 | 0.92 |
+| | \|z\| ≥ 4, unphased iHS | 0.00% | 0.00% | 2.86% | 0.30% | 0.02% | 0.00% | 0.00% |
+| village, SLiM, 100 | loci | 29% | 18% | 11% | 8% | 6% | 13% | 15% |
+| | ratio, unphased iHS | 1.06 | 1.39 | 2.58 | 1.77 | 0.84 | 0.79 | 0.75 |
+| | ratio, unphased nSL | 0.91 | 0.91 | 1.69 | 1.29 | 0.80 | 0.75 | 0.73 |
+| | \|z\| ≥ 4, unphased iHS | 0.02% | 0.07% | 2.72% | 0.17% | 0.00% | 0.00% | 0.00% |
+| village, SLiM, 200 | loci | 17% | 15% | 10% | 7% | 6% | 12% | 33% |
+| | ratio, unphased iHS | 0.86 | 0.72 | 3.10 | 1.95 | 1.05 | 0.97 | 0.94 |
+| | ratio, unphased nSL | 1.18 | 1.08 | 2.06 | 1.63 | 0.96 | 0.96 | 0.94 |
+| | \|z\| ≥ 4, unphased iHS | 0.00% | 0.00% | 2.77% | 0.28% | 0.00% | 0.00% | 0.00% |
+
+*Table 114. The loci of Table 113 apart by the expected homozygotes: those
+under h = 2 and those from it up, each statistic still normalised over all
+its loci. Per number of observed minor homozygotes: the share of that
+part's unphased iHS loci, the ratio for unphased iHS, and the share of
+those loci with \|z\| ≥ 4.*
+
+| null, hap. | part | | 0 | 1 | 2 | 3 | 4 | 5–7 | 8+ |
+|---|---|---|---|---|---|---|---|---|---|
+| village, 100 | h < 2 | loci | 55% | 30% | 11% | 3% | 1% | 0% | 0% |
+| | | ratio | 1.05 | 1.31 | 3.04 | 2.17 | 1.57 | 0.86 | – |
+| | | \|z\| ≥ 4 | 0.01% | 0.07% | 5.27% | 0.95% | 0.19% | 0.00% | – |
+|  | h ≥ 2 | loci | 1% | 6% | 11% | 13% | 12% | 27% | 30% |
+| | | ratio | 0.61 | 0.65 | 1.11 | 0.91 | 0.80 | 0.85 | 0.82 |
+| | | \|z\| ≥ 4 | 0.00% | 0.00% | 0.02% | 0.00% | 0.00% | 0.00% | 0.00% |
+| village, 200 | h < 2 | loci | 45% | 34% | 15% | 5% | 1% | 0% | 0% |
+| | | ratio | 0.86 | 0.66 | 3.05 | 2.21 | 1.33 | 0.96 | – |
+| | | \|z\| ≥ 4 | 0.00% | 0.00% | 5.11% | 1.12% | 0.15% | 0.00% | – |
+|  | h ≥ 2 | loci | 1% | 4% | 7% | 9% | 8% | 19% | 52% |
+| | | ratio | 0.73 | 0.73 | 1.21 | 1.06 | 0.99 | 0.98 | 0.90 |
+| | | \|z\| ≥ 4 | 0.00% | 0.00% | 0.03% | 0.01% | 0.01% | 0.00% | 0.00% |
+| village, SLiM, 100 | h < 2 | loci | 55% | 30% | 11% | 3% | 1% | 0% | 0% |
+| | | ratio | 1.06 | 1.41 | 2.63 | 2.18 | 1.17 | – | – |
+| | | \|z\| ≥ 4 | 0.02% | 0.09% | 5.16% | 0.80% | 0.08% | – | – |
+|  | h ≥ 2 | loci | 1% | 6% | 11% | 13% | 12% | 27% | 31% |
+| | | ratio | 0.56 | 0.65 | 1.07 | 0.89 | 0.78 | 0.80 | 0.75 |
+| | | \|z\| ≥ 4 | 0.00% | 0.00% | 0.02% | 0.00% | 0.00% | 0.00% | 0.00% |
+| village, SLiM, 200 | h < 2 | loci | 45% | 34% | 15% | 5% | 1% | 0% | 0% |
+| | | ratio | 0.86 | 0.72 | 3.11 | 2.37 | 1.33 | 1.14 | – |
+| | | \|z\| ≥ 4 | 0.00% | 0.00% | 4.91% | 1.07% | 0.05% | 0.00% | – |
+|  | h ≥ 2 | loci | 1% | 4% | 7% | 9% | 8% | 19% | 52% |
+| | | ratio | 0.69 | 0.70 | 1.24 | 0.93 | 0.90 | 0.96 | 0.94 |
+| | | \|z\| ≥ 4 | 0.00% | 0.00% | 0.04% | 0.00% | 0.00% | 0.00% | 0.00% |
+
+*Table 115. The real panels, unphased: the smallest count kept, the scored
+loci, the default's loci under the floor, the share of loci with \|z\| of
+at least 2, 3 and 4 (0.0455, 0.0027 and 0.00006 under a standard normal),
+the rank correlation with the default's scores over the loci both score,
+and the default's top 1% windows that are in the top 1% and the top 5%.*
+
+| panel | from | stat. | loci | under | ≥ 2 | ≥ 3 | ≥ 4 | Spearman | in 1% | in 5% |
+|---|---|---|---|---|---|---|---|---|---|---|
+| chicken | 5 | iHS | 11,259,450 | – | 0.0318 | 0.0048 | 0.00120 | 1.000 | 110/110 | 110/110 |
+|  | 5 | nSL | 11,257,899 | – | 0.0323 | 0.0028 | 0.00046 | 1.000 | 110/110 | 110/110 |
+|  | 14 | iHS | 8,228,421 | 3,017,049 | 0.0260 | 0.0011 | 0.00004 | 0.963 | 58/110 | 79/110 |
+|  | 14 | nSL | 8,227,818 | 3,016,065 | 0.0262 | 0.0002 | 0.00000 | 0.971 | 52/110 | 77/110 |
+|  | 20 | iHS | 6,554,082 | 4,680,712 | 0.0188 | 0.0001 | 0.00000 | 0.933 | 46/110 | 63/110 |
+|  | 20 | nSL | 6,554,011 | 4,679,395 | 0.0240 | 0.0001 | 0.00000 | 0.944 | 40/110 | 55/110 |
+|  | 28 | iHS | 4,597,872 | 6,614,337 | 0.0246 | 0.0001 | 0.00000 | 0.867 | 26/110 | 38/110 |
+|  | 28 | nSL | 4,601,353 | 6,612,774 | 0.0342 | 0.0004 | 0.00000 | 0.885 | 19/110 | 30/110 |
+| YRI | 12 | iHS | 125,445 | – | 0.0421 | 0.0104 | 0.00441 | 1.000 | 10/10 | 10/10 |
+|  | 12 | nSL | 125,295 | – | 0.0414 | 0.0085 | 0.00227 | 1.000 | 10/10 | 10/10 |
+|  | 22 | iHS | 91,062 | 34,370 | 0.0401 | 0.0021 | 0.00014 | 0.929 | 5/10 | 6/10 |
+|  | 22 | nSL | 90,858 | 34,302 | 0.0388 | 0.0011 | 0.00000 | 0.928 | 3/10 | 5/10 |
+|  | 31 | iHS | 71,664 | 53,737 | 0.0361 | 0.0009 | 0.00001 | 0.883 | 2/10 | 3/10 |
+|  | 31 | nSL | 71,471 | 53,651 | 0.0352 | 0.0007 | 0.00000 | 0.883 | 4/10 | 5/10 |
+|  | 44 | iHS | 53,680 | 71,668 | 0.0437 | 0.0017 | 0.00002 | 0.812 | 2/10 | 3/10 |
+|  | 44 | nSL | 53,474 | 71,549 | 0.0488 | 0.0022 | 0.00000 | 0.820 | 2/10 | 2/10 |
+
+*Table 116. Individuals observed to be homozygous for the minor allele,
+per locus, by the allele's count: the median with the 10% and 90%
+quantiles, beside the Hardy–Weinberg expectation at the class's lowest
+count. Chicken chromosome 1 (2,365,767 loci, 49 birds) and YRI chromosome
+22 (902,666 loci, 120 individuals).*
+
+| copies | chicken, loci | observed | expected | YRI, loci | observed | expected |
+|---|---|---|---|---|---|---|
+| 5–9 | 405,908 | 0 (0–1) | 0.13 | 44,135 | 0 (0–0) | 0.05 |
+| 10–14 | 308,028 | 1 (0–2) | 0.51 | 23,578 | 0 (0–1) | 0.21 |
+| 15–19 | 260,588 | 1 (0–3) | 1.15 | 16,322 | 0 (0–1) | 0.47 |
+| 20–29 | 462,996 | 3 (1–5) | 2.04 | 23,012 | 1 (0–2) | 0.83 |
+| 30–49 | 778,301 | 7 (4–11) | 4.59 | 25,945 | 3 (1–6) | 1.88 |
+| 50+ | – | – | 12.76 | 47,506 | 13 (5–26) | 5.21 |
+
+*Table 117. Power at 1% FPR within a quarter of a reach for the two forms
+that use the observed minor homozygotes: the default, the differences of
+`--maf` and of the screen at h = 2 from Table 110, and the differences of
+pairs left out and of classes apart, with their 95% intervals.*
+
+| history, hap. | sweep | statistic | default | `--maf` | screen | pairs out | classes apart |
+|---|---|---|---|---|---|---|---|
+| village, 100 | complete | unphased iHS | 0.17 | -0.05 | +0.17 | +0.81 [+0.70, +0.86] | +0.82 [+0.71, +0.88] |
+|  |  | unphased nSL | 0.10 | +0.01 | +0.42 | +0.82 [+0.72, +0.92] | +0.82 [+0.72, +0.91] |
+|  | to 50% | unphased iHS | 0.01 | +0.62 | +0.74 | +0.71 [+0.56, +0.81] | +0.85 [+0.77, +0.91] |
+|  |  | unphased nSL | 0.01 | +0.75 | +0.83 | +0.57 [+0.47, +0.70] | +0.56 [+0.46, +0.67] |
+|  | from 1% | unphased iHS | 0.02 | +0.01 | +0.01 | +0.01 [-0.03, +0.05] | +0.01 [-0.03, +0.06] |
+|  |  | unphased nSL | 0.02 | +0.00 | -0.01 | +0.03 [-0.00, +0.12] | +0.06 [+0.01, +0.11] |
+| village, 200 | complete | unphased iHS | 0.01 | +0.68 | +0.69 | +0.99 [+0.95, +1.00] | +0.99 [+0.94, +1.00] |
+|  |  | unphased nSL | 0.02 | +0.70 | +0.74 | +0.82 [+0.72, +0.88] | +0.80 [+0.68, +0.87] |
+|  | to 50% | unphased iHS | 0.01 | +0.94 | +0.92 | +0.80 [+0.73, +0.87] | +0.73 [+0.66, +0.86] |
+|  |  | unphased nSL | 0.00 | +0.98 | +0.99 | +0.27 [+0.17, +0.36] | +0.28 [+0.20, +0.38] |
+|  | from 1% | unphased iHS | 0.02 | +0.01 | -0.01 | -0.01 [-0.05, +0.02] | -0.01 [-0.05, +0.03] |
+|  |  | unphased nSL | 0.04 | +0.01 | -0.01 | +0.03 [-0.02, +0.07] | +0.01 [-0.04, +0.06] |
+| village, SLiM, 100 | 3,000 gen. | unphased iHS | 0.01 | +0.02 | +0.03 | +0.00 [-0.01, +0.02] | -0.01 [-0.01, +0.01] |
+|  |  | unphased nSL | 0.01 | +0.03 | +0.01 | +0.03 [-0.01, +0.06] | +0.03 [-0.00, +0.07] |
+|  | 12,000 gen. | unphased iHS | 0.00 | +0.01 | +0.05 | +0.42 [+0.27, +0.56] | +0.31 [+0.22, +0.53] |
+|  |  | unphased nSL | 0.00 | +0.01 | +0.05 | +0.20 [+0.12, +0.25] | +0.14 [+0.08, +0.21] |
+| village, SLiM, 200 | 3,000 gen. | unphased iHS | 0.01 | +0.06 | +0.08 | +0.01 [-0.02, +0.04] | +0.01 [-0.02, +0.03] |
+|  |  | unphased nSL | 0.01 | +0.09 | +0.07 | +0.01 [-0.01, +0.04] | +0.02 [-0.01, +0.05] |
+|  | 12,000 gen. | unphased iHS | 0.00 | +0.13 | +0.21 | +0.41 [+0.18, +0.55] | +0.40 [+0.14, +0.52] |
+|  |  | unphased nSL | 0.00 | +0.18 | +0.21 | +0.02 [+0.00, +0.07] | +0.01 [+0.00, +0.04] |
+
+- **The tail ends at a number of expected homozygotes, not at a count or
+  a frequency.** By count, the median ratio falls to 1.02 and 0.98 in the
+  class 20–29 at 100 haplotypes and is still 1.35 and 1.24 there at 200
+  (Table 106). By frequency it is 1.30 and 1.22 at 0.15–0.2 with 100
+  haplotypes and 1.07 and 1.01 with 200 (Table 107). By h the medians
+  of the two sizes differ by at most 0.12 in the classes from 0.5 to 4:
+  they are 1.8–2.0 at 0.5–1, 1.2–1.4 at 1–2 and 1.0–1.1 at 2–4. Below
+  0.5 they are 1.8–2.7 and differ by up to 0.47 (Table 105). At
+  the limit of 1.2 the two sizes have the same floor class in 48 of the 66
+  pairs of history and statistic by h, in 8 by frequency and in 5 by
+  count. That order holds at every limit from 1.1 to 1.5, while the
+  numbers by h move between 21 and 32 of 33 (Table 108). The floor by h is
+  the class 2–4 in 90 of the 132 nulls and statistics, 1–2 in 33 and 4–8
+  in 9. A floor of h = 2 is a count of 2 √m and a frequency of 2 / √m:
+  0.20 at 100 haplotypes and 0.14 at 200. It lies above the default
+  `--maf` of 0.05 for panels of fewer than 1,600 haplotypes. The loci
+  under it are 51–54% of the scored loci at 100 haplotypes and 37–40% at
+  200.
+- **The phased statistics have no such tail, though not all of their
+  classes lie in the predicted band.** From 10 copies up, the 99.99%
+  quantile of iHS is 3.26–5.66 and that of nSL 3.13–4.41 over the 66
+  nulls. It lies outside 3.5–4.6 in 19 of 327 classes for iHS and in 13
+  of 326 for nSL, and in 9 of 64 for the eight nulls at 98 haplotypes
+  (3.37–5.82). The medians per class are 3.8–4.1 at every count.
+- **In an inbred panel the tail ends lower.** In the nulls of the two
+  large populations at 98 haplotypes the floor is 20–29 copies in seven of
+  eight cases, as at 100 haplotypes. In the flock's nulls it is 15–19
+  copies for unphased iHS, and the ratio of unphased nSL is at most 1.03
+  in every class. In the line of 200 the floor is 10–14 or
+  15–19 copies (Table 109).
+- **The tail sits at loci with two or three individuals homozygous for
+  the minor allele, and only where the allele is rare.** Classed by the
+  homozygotes observed in the simulated genotypes, the ratio is 2.6–3.1
+  for unphased iHS and 1.7–2.1 for unphased nSL at exactly two, 1.7–2.0
+  and 1.3–1.6 at three, and 0.7–1.2 from four up. With none or one it is
+  0.7–1.4 (Table 113). Under h = 2, loci with two such individuals have a
+  ratio of 2.6–3.1 for unphased iHS and 4.9–5.3% of them have \|z\| ≥ 4.
+  From h = 2 up, loci with two have a ratio of 1.1–1.2 and 0.02–0.04% of
+  them have \|z\| ≥ 4 (Table 114). Under the floor, 85% of the loci at
+  100 haplotypes and 78–79% at 200 have none or one. The loci under the floor
+  with two or more are 8% of the scored loci at both sizes. A floor on the
+  observed number alone is four in all four nulls and for both statistics,
+  and 66% of the scored loci lie under it at 100 haplotypes and 49–50% at
+  200.
+- **A floor as `--maf` gives the unphased statistics power on sweeps that
+  phased iHS finds easily.** By default their power is at most 0.17 and
+  their 1% threshold 8.35–9.18 (iHS) and 5.78–6.65 (nSL), against
+  3.72–4.25 for the phased statistics (Tables 110 and 111). With the
+  floor at h = 2 the thresholds are 3.45–4.11. On the village's sweep to
+  50%, power rises from 0.01 by 0.62 and 0.75 at 100 haplotypes and by
+  0.94 and 0.98 at 200. On its complete sweep it rises by 0.68 and 0.70
+  at 200 haplotypes. On the
+  SLiM sweep that arose 12,000 generations ago it rises by 0.13 and 0.18
+  at 200 haplotypes and by 0.01 at 100, and on the one that arose 3,000
+  generations ago by 0.02–0.09. On the sweep from 1% no floor moves
+  either statistic by more than 0.06.
+- **On the complete sweep at 100 haplotypes the floor as `--maf` gains
+  nothing and the screen does.** There `--maf` at h = 2 changes unphased
+  iHS by −0.05 (10 of 200 replicates, interval −0.17 to +0.09) and
+  unphased nSL by +0.01, while the screen gains 0.17 and 0.42. The two
+  keep the same loci within a quarter of a reach, 30 per replicate against
+  125 by default (Table 112), and differ in the scores: the null's
+  threshold is 4.11 and 3.94 with `--maf` and 3.70 and 3.30 with the
+  screen (Table 111). At half a reach `--maf` gains 0.11 and 0.32 on this
+  sweep. The screen is ahead of `--maf` by more than 0.10 in 3 of the 20
+  pairs of sweep and unphased statistic at h = 2, all three at 100
+  haplotypes on the village's complete sweep and its sweep to 50%.
+- **Leaving out only the pairs helps unphased iHS more than the floor on
+  complete and old sweeps.** Pairs left out keeps 92% of the default's
+  loci in every cell, where the floor keeps 48–49% at 100 haplotypes and
+  62–63% at 200. For unphased iHS it gains 0.81 and 0.99 on the complete
+  sweep at 100 and 200 haplotypes, against 0.17 and 0.69 for the screen
+  and −0.05 and 0.68 for `--maf`, and 0.42 and 0.41 on the sweep that
+  arose 12,000 generations ago, against 0.05 and 0.21 and 0.01 and 0.13.
+  On the sweep to 50% it gains 0.71 and 0.80, against 0.74 and 0.92 for
+  the screen (Table 117). Its threshold is 4.73–5.24, between the
+  default's and the floor's (Table 111).
+- **For unphased nSL it falls behind the floor on partial sweeps.** On the
+  sweep to 50% pairs left out gains 0.57 at 100 haplotypes and 0.27 at
+  200, where the screen gains 0.83 and 0.99, and on the sweep that arose
+  12,000 generations ago 0.02 at 200 haplotypes, where the screen gains
+  0.21. On the complete sweep it gains 0.82 at both sizes, against 0.42
+  and 0.74. Its threshold at 200 haplotypes stays at 5.88–6.26, near the
+  default's 6.29–6.65. There the loci under h = 2 without any minor
+  homozygote also have a tail: 0.21–0.22% of them have \|z\| ≥ 4, against
+  0.004–0.005% at 100 haplotypes.
+- **Normalising the classes apart does about what leaving the pairs out
+  does.** The two differ by more than 0.10 in 2 of the 20 pairs of sweep
+  and unphased statistic: unphased iHS on the sweep to 50% at 100
+  haplotypes (0.85 against 0.71) and on the sweep that arose 12,000
+  generations ago at 100 (0.31 against 0.42).
+- **Neither form changes the phased statistics.** Their power moves by at
+  most 0.045, and their thresholds by at most 0.12.
+- **A lower or higher floor is worse somewhere.** At h = 1 unphased iHS
+  loses 0.09 on the complete sweep at 100 haplotypes, and the gains on the
+  sweep to 50% are 0.41–0.94 against 0.62–0.98 at h = 2. At h = 4 the
+  complete sweep loses 0.12 and 0.06 at 100 haplotypes and gains 0.49 and
+  0.55 at 200, against 0.68 and 0.70 at h = 2. On that sweep 15% of the
+  replicates at 100 haplotypes hold no locus within a quarter of a reach
+  at h = 4 (Table 112).
+- **The same floor costs the phased statistics power.** With `--maf` at
+  h = 2, iHS loses 0.69 of its 0.80 and nSL 0.56 of its 0.75 on the
+  sweep that arose 12,000 generations ago at 100 haplotypes, and 0.47 of
+  0.84 and 0.42 of 0.89 at 200. There the loci within a quarter of a
+  reach fall from 38 to 9 at 100 haplotypes, and 17% of the replicates
+  have none. On the village's complete sweep iHS loses 0.26 and nSL 0.10
+  at 100 haplotypes. Phased nSL gains 0.14 on the sweep that arose 3,000
+  generations ago at 100 haplotypes, and 0.10 on the sweep from 1%.
+- **On the real panels the floor at h = 2 leaves out 42% and 43% of the
+  loci and removes the excess beyond \|z\| of 3.** The chicken panel keeps
+  6.55 of 11.26 million loci and all 33 chromosomes keep at least 1,000.
+  YRI keeps 71,664 of 125,445. The share of unphased iHS loci with
+  \|z\| ≥ 4 falls from 0.0012 to below 0.00001 in the chicken panel and
+  from 0.0044 to 0.00001 in YRI, where a standard normal has 0.00006. The
+  share with \|z\| ≥ 2 falls from 0.032 to 0.019 and from 0.042 to 0.036,
+  below the normal's 0.046 (Table 115). Of the default's top 1% windows,
+  46 of 110 (iHS) and 40 of 110 (nSL) stay in the top 1% in the chicken
+  panel, and 2 and 4 of 10 in YRI.
+- **Both real panels hold more minor homozygotes than Hardy–Weinberg
+  proportions give.** At 20–29 copies the median locus has 3 in the
+  chicken panel, where 2.0 are expected at the class's lowest count, and 1
+  in YRI, where 0.8 are expected (Table 116). At 10–14 copies a tenth of
+  the chicken loci have two or more.
+- **The predictions.** P1 fails in both parts: the floor's count rises
+  with the panel size, and the phased quantiles leave the band in 5% of
+  the classes. P2 fails on the village's sweeps at 100 haplotypes and
+  holds in the other 17 pairs. P3 holds: the largest gain at h = 2 is 0.98
+  (interval 0.95–1.00) and the largest loss 0.05. P4 and P5 hold. P6
+  fails in both directions: pairs left out is ahead of the screen by more
+  than 0.10 in 6 of the 20 pairs and behind it by more than 0.10 in 4. P7,
+  P8 and P10 hold. P9 fails in 2 of 20 pairs.
+- **What was not run.** No sweep was rescanned in the flock or in a line,
+  so the power of a floor in an inbred panel is not measured. The two
+  forms that use the observed homozygotes were applied after scoring only,
+  not as a filter on the input, and not to the real panels. The floor of h = 2 was
+  chosen on the nulls it is then tested on in Table 105, though not on the
+  sweeps of Table 110. P3's rule compares 20 pairs of sweep and statistic
+  per floor without a correction, and the quarter of a reach holds few
+  loci after a complete sweep.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.**
@@ -4421,6 +4936,19 @@ and its run time at 64 parallel jobs unless stated.*
   `settings_axis eval <root> --jobs 6` (`eval.md`, `eval.json`). About
   1.0 million core-seconds (12.8 h at 22 jobs) and 177 GB of scores; the
   largest worker held 8.5 GB.
+- **3.42.** `python -m prototype.evaluation.chicken.minor_count stored
+  <out> <root of Section 3.35's village grid> <root of its SLiM grid>` for
+  Tables 105–108 and `minor_count stored <out> <root of Section 3.36's
+  grid> --grid ixworth` for Table 109 (`stored.md`, `stored.json`; ten
+  minutes together). Then `minor_count run <root> <houki> 8 --reps 200
+  --null-reps 500`, `minor_count cost <root> --jobs 8`, `minor_count check
+  <root> <root of a grid of Section 3.35>`, `minor_count homs <root> 8`
+  (the homozygotes of the sweeps' loci, 1.1 h at 8 jobs, no scan) and
+  `minor_count eval <root> --jobs 4` for Tables 110–114 and 117
+  (`eval.md`, `eval.json`). The run took 74,286 core-seconds (2.6 h at 8
+  jobs) and 1.9 GB of scores, and its largest worker held 0.5 GB. `minor_count real <out> <houki>` writes Table 115
+  (`real.md`) and `minor_count homozygotes <out> <vcf> --chrom <name>`
+  Table 116, both with bcftools.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
@@ -4505,6 +5033,16 @@ every power value with its confidence interval, AUC and localisation, at
   power on the flock's sweep from the breed falls from 0.67 to 0.14 while
   its threshold falls too (Table 102, Section 3.41). Which part of the
   score changes, the flock's integral or the village's, was not measured.
+- **Unphased scores that rest on two or three individuals.** The heavy
+  neutral tail of unphased iHS and nSL sits at rare alleles for which two
+  or three individuals are homozygous, about 8% of the scored loci
+  (Table 114, Section 3.42). Leaving out only those loci after scoring
+  gives unphased iHS more power than a floor on the frequency on complete
+  and old sweeps, and unphased nSL less on partial sweeps, where a second
+  tail remains at loci without any such individual at 200 haplotypes
+  (Table 117). Where that second tail comes from is not known. Neither
+  rule was tried as a filter on the input, on the real panels or in an
+  inbred panel.
 
 ## 7. References
 

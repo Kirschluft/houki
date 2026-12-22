@@ -45,6 +45,7 @@ recommendation, and the tables named on this page are its tables.
 | [`--max-gap`](#gaps---gap-scale---max-gap) | all | 200 kb | 200 kb |
 | [`--cutoff`](#the-ehh-cutoff---cutoff) | unphased, XP | 0.05 | 0.05 |
 | [`--max-extend-nsl`](#nsls-limit-in-sites---max-extend-nsl) | unphased, XP | 100 | 100 |
+| [`--maf`](#rare-alleles-in-unphased-scans---maf) | unphased iHS, nSL | 0.05 | see section |
 | [`--alt` and others](#other-options---alt---keep-low-freq---wagh---trunc-ok) | all | off | off |
 | [`--winsize`](#windows---winsize---crit-val) | all | 100 kb | 100 kb |
 | [`--crit-val`](#windows---winsize---crit-val) | all | 2 | 2 |
@@ -63,6 +64,8 @@ Each setting links to its section below, which explains why. In short:
   genome.
 - H12's window is counted in sites, so its length in bp follows marker
   density. Choose a window a few times your LD decay distance.
+- Unphased iHS and nSL lose power to rare alleles in panels of fewer than
+  1,600 haplotypes. The report names the `--maf` that leaves those loci out.
 - The other rows change few loci on typical data, lose power, or move the
   top windows of real genomes without a reliable gain.
 
@@ -172,15 +175,18 @@ Look at four parts of it.
   mean the sequence is too short for the statistic there. They do not
   mean a setting is wrong. The log has the count per chromosome.
 - **Check.** Anything that needs a look is listed here, warnings (`!`)
-  before hints (`·`). A hint also appears for a default this guide
-  advises changing, when the data show that it matters. One is nSL's site
-  limit, shown with how far it reaches on your data. The other is iHH12
-  without `--density-norm`, when its loci in the sparsest tenth of the
-  windows are extreme at least twice as often as the others. Neither hint
-  appears with `--recommended` or when you set the option yourself. Each
-  message says what happened and then, on its own line, what to do about
-  it. This run has the nSL hint, and two more because its chromosomes
-  differ in how far the scores spread.
+  before hints (`·`). Two hints point out a default this guide advises
+  changing, when the data show that it matters. One is nSL's site limit,
+  shown with how far it reaches on your data. The other is iHH12 without
+  `--density-norm`, when its loci in the sparsest tenth of the windows are
+  extreme at least twice as often as the others. Neither of these appears
+  with `--recommended` or when you set the option yourself. The default
+  `--maf` in an unphased scan of iHS or nSL gets a warning, when the scan
+  scores [rare alleles](#rare-alleles-in-unphased-scans---maf). It appears
+  also with `--recommended`, but not when you set `--maf`. Each message
+  says what happened and then, on its own line, what to do about it. This
+  run has the nSL hint, and two more because its chromosomes differ in how
+  far the scores spread.
 
 ## The settings in detail
 
@@ -416,6 +422,33 @@ distance, and keep reading the low-rate regions with the same caution as
 without it. [usage.md](usage.md#genetic-map) describes the format, and the
 run reports how many loci were placed between map positions or beyond its
 ends.
+
+### Rare alleles in unphased scans (`--maf`)
+
+**Default 0.05. Recommended for unphased iHS and nSL with fewer than 1,600
+haplotypes: the value the report names, about 2 / √(haplotypes).**
+
+*What happens.* Unphased iHS and nSL score loci whose minor allele has few
+copies with a heavy tail. The largest scores of a neutral region are then
+one and a half to two times those of the phased statistics, and a sweep
+has to exceed them (Section 3.42 of [research.md](research.md)). The power
+of the unphased statistics rises with the size of the panel. It is well below
+that of the phased statistics at 100 haplotypes and close to it at 1,000
+(Section 3.4 of [research.md](research.md)). A run without `--maf` counts
+the scored loci with fewer copies than 2 × √(haplotypes), rounded up, and
+names the `--maf` that leaves them out: 0.2 at 100 haplotypes and 0.145 at
+200. From 1,600 haplotypes up, the default already does.
+
+*What it costs.* The floor leaves out about half the loci at 100 haplotypes
+and over a third at 200. It helps most for sweeps at intermediate
+frequency. Where a completed sweep has left few loci, in a panel of 100
+haplotypes, it gained nothing. The same value lowers the power of phased
+iHS and nSL on old sweeps.
+
+*What to do.* For a scan of unphased iHS or nSL, pass the `--maf` the
+report names. In a panel of fewer than 16 haplotypes no `--maf` leaves
+those loci out, and the warning says so. The unphased statistics between two
+populations do not read `--maf`.
 
 ### Frequency bins (`--bins`)
 

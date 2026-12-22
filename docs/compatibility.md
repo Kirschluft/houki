@@ -272,8 +272,9 @@ None of these changes the output of a run that does not use them.
 - **Compressed output (`--gzip`).** `houki norm` reads it too.
 - **A run report** on stderr and a fuller log. They give the version, the
   command line, every parameter, the filter counts, the loci not written
-  per chromosome, timings, peak memory, and hints where a default acts on
-  the data. The settings are also written as JSON, for programs to read.
+  per chromosome, timings, peak memory, and warnings and hints where a
+  default acts on the data. The settings are also written as JSON, for
+  programs to read.
 
 ## Rsb and rehh
 

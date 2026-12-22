@@ -615,7 +615,9 @@ extreme window. A **Check** section appears only when there are warnings
 (`!`) or hints (`·`). Each of them says what happened and then, on its own
 line, what to do about it. Some hints point out defaults that
 [setup.md](setup.md) advises changing, when the data show that they
-matter, and with `--recommended` there are none of those.
+matter. With `--recommended`, none of those hints appears. An unphased iHS
+or nSL scan at the default `--maf` gets a warning about
+[rare alleles](setup.md#rare-alleles-in-unphased-scans---maf).
 [setup.md](setup.md) explains how to read the report for a new dataset.
 
 The log adds the command line, every parameter, per-chromosome counts,
