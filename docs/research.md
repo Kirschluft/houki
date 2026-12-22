@@ -327,6 +327,10 @@ For the two-population comparison of Section 3.22, the 122 unrelated CEU
 individuals of the same panel (244 haplotypes) were added on chromosome 22
 as the reference population, with YRI as the first.
 
+Section 3.43 uses the same YRI and CEU individuals on all 22 autosomes,
+with the same filter: 8.7 million loci at MAF ≥ 0.05 in YRI and 5.9
+million in CEU.
+
 Sections 3.23 and 3.36 also use the unfiltered genotypes of the same
 birds: the 11.9 million biallelic SNPs on chromosomes 1–28 and 30–33
 that passed the GATK filters, with no frequency filter. Of their genotypes, 1.2% were
@@ -502,6 +506,10 @@ they use.*
   does as well, and what it does to the real panels. Data: the nulls of
   Sections 3.35 and 3.36, the village's sweeps of Section 3.35, the
   chicken panel and YRI chromosome 22 of Section 2.4.
+- **3.43.** How much of iHH12's excess in sparse regions the density
+  normalisation of Section 3.13 removes on a human genome, and what the
+  windows it leaves at the top have in common. Data: YRI and CEU on the
+  22 autosomes, the chicken panel, and the pedigree map of Section 3.14.
 
 ## 3. Results
 
@@ -4711,6 +4719,126 @@ pairs left out and of classes apart, with their 95% intervals.*
   per floor without a correction, and the quarter of a reach holds few
   loci after a complete sweep.
 
+### 3.43 Density normalisation of iHH12 on human genomes
+
+Section 3.13 tested iHH12 × √density on simulated regions and on the
+chicken genome, where it removes the enrichment of the top windows in
+sparse regions. This experiment repeated the chicken measurements on two
+human panels. The 120 YRI and 122 CEU individuals of Section 2.4 were
+scanned for iHH12 on each of the 22 autosomes with houki 1.2.0 at its
+defaults, and `houki norm` normalised the 22 outputs of a panel together,
+over all loci and with `--density-norm` at windows of ±100 kb, ±500 kb
+(the default) and ±1 Mb. The chicken panel was scanned again with the same
+build as a control.
+
+Two measures were taken. The first is the ratio of houki's report: how
+much more often a locus has z ≥ 2 in the sparsest tenth of the ranked
+100 kb windows than in the others. It was computed from the window files,
+and on YRI chromosome 22 it equals the 9.1 that the report prints. The
+second is Table 26's: of the top
+1% of 250 kb windows, ranked by their share of loci with z ≥ 2, the share
+that lies in the sparsest 10% of windows. For the human panels the
+pedigree map of Section 3.14 gives each 250 kb window a recombination
+rate, the mean over its map positions. Windows with fewer than 20 of them
+are left out, which keeps 9,671 of YRI's 10,928 windows and 9,668 of
+CEU's 10,894.
+
+*Table 118. The report's ratio in 100 kb windows, by normalisation: the
+share of all loci with z ≥ 2, that share in the sparsest tenth of the
+windows and in the others, and their ratio. YRI has 27,167 ranked
+windows, CEU 27,049 and the chicken 10,300.*
+
+| panel | normalisation | z ≥ 2 | sparsest tenth | others | ratio |
+|---|---|---|---|---|---|
+| YRI | all loci | 4.4% | 35.8% | 3.1% | 11.7 |
+| | × √density, ±100 kb | 4.2% | 15.0% | 3.7% | 4.0 |
+| | × √density, ±500 kb | 4.4% | 25.4% | 3.4% | 7.4 |
+| | × √density, ±1 Mb | 4.4% | 28.6% | 3.3% | 8.6 |
+| CEU | all loci | 3.9% | 26.8% | 3.1% | 8.7 |
+| | × √density, ±100 kb | 3.9% | 5.4% | 3.9% | 1.4 |
+| | × √density, ±500 kb | 4.0% | 15.0% | 3.6% | 4.1 |
+| | × √density, ±1 Mb | 4.0% | 19.0% | 3.4% | 5.5 |
+| chicken | all loci | 4.2% | 20.5% | 3.9% | 5.3 |
+| | × √density, ±100 kb | 4.0% | 2.5% | 4.0% | 0.6 |
+| | × √density, ±500 kb | 4.0% | 4.7% | 4.0% | 1.2 |
+| | × √density, ±1 Mb | 4.1% | 6.3% | 4.0% | 1.6 |
+
+*Table 119. The top 1% of 250 kb windows, as in Table 26: the share that
+lies in the sparsest 10% of windows, the windows tied at the highest
+score, the least-squares slope of ln iHH12 on ln density, and the share
+in the sparsest 10% when that slope replaces the square root. The top 1%
+are 109 windows in each human panel and 42 in the chicken.*
+
+| panel | normalisation | sparsest 10% | tied | slope | with the slope |
+|---|---|---|---|---|---|
+| YRI | all loci | 0.83 | 119 | – | – |
+| | × √density, ±100 kb | 0.39 | 32 | −0.94 | 0.03 |
+| | × √density, ±500 kb | 0.58 | 43 | −0.99 | 0.28 |
+| | × √density, ±1 Mb | 0.69 | 60 | −1.02 | 0.44 |
+| CEU | all loci | 0.63 | 127 | – | – |
+| | × √density, ±100 kb | 0.18 | 43 | −0.73 | 0.06 |
+| | × √density, ±500 kb | 0.37 | 60 | −0.81 | 0.20 |
+| | × √density, ±1 Mb | 0.45 | 75 | −0.86 | 0.36 |
+| chicken | all loci | 0.45 | 45 | – | – |
+| | × √density, ±100 kb | 0.05 | 13 | −0.46 | 0.07 |
+| | × √density, ±500 kb | 0.10 | 15 | −0.42 | 0.05 |
+| | × √density, ±1 Mb | 0.14 | 20 | −0.44 | 0.02 |
+
+*Table 120. The top 1% of the 250 kb windows that have a recombination
+rate (97 in each panel): the share in the sparsest 10% of those windows,
+the share in the 10% with the lowest rate, the share in either, and the
+median rate of the top windows in cM/Mb. The median over all windows is
+0.73.*
+
+| panel | normalisation | sparsest 10% | coldest 10% | either | rate |
+|---|---|---|---|---|---|
+| YRI | all loci | 0.79 | 0.77 | 0.94 | 0.057 |
+| | × √density, ±100 kb | 0.41 | 0.61 | 0.74 | 0.085 |
+| | × √density, ±500 kb | 0.60 | 0.72 | 0.86 | 0.066 |
+| | × √density, ±1 Mb | 0.67 | 0.72 | 0.88 | 0.065 |
+| CEU | all loci | 0.63 | 0.63 | 0.82 | 0.070 |
+| | × √density, ±100 kb | 0.19 | 0.61 | 0.66 | 0.089 |
+| | × √density, ±500 kb | 0.39 | 0.62 | 0.75 | 0.084 |
+| | × √density, ±1 Mb | 0.46 | 0.61 | 0.77 | 0.089 |
+
+- **The chicken control reproduces Section 3.13.** The share of the top
+  windows in the sparsest 10% falls from 0.45 to 0.10, the tied windows
+  from 45 to 15 and the slope is −0.42, as in Table 26, and the report's
+  ratio falls from 5.3 to 1.2 (Tables 118 and 119).
+- **On the human panels the correction removes part of the excess.** At
+  the default window the report's ratio falls from 11.7 to 7.4 in YRI and
+  from 8.7 to 4.1 in CEU, and the share of the top windows in the
+  sparsest 10% from 0.83 to 0.58 and from 0.63 to 0.37, where no relation
+  would give 0.10. A locus in the sparsest tenth of the 100 kb windows
+  still has z ≥ 2 in 25.4% and 15.0% of cases, against 3.4% and 3.6%
+  elsewhere.
+- **A narrower window removes more.** At ±100 kb the ratio is 4.0 in YRI
+  and 1.4 in CEU, and at ±1 Mb 8.6 and 5.5. In Section 3.13 a window of
+  ±100 kb cost power on sweeps at ordinary density (Table 25). That was
+  not measured here.
+- **iHH12 falls faster with the density than a square root.** The slope
+  of ln iHH12 on ln density is −0.94 to −1.02 in YRI and −0.73 to −0.86
+  in CEU, against −0.42 to −0.46 in the chicken. With the fitted slope in
+  place of the square root, 0.28 and 0.20 of the top windows are still in
+  the sparsest 10% at ±500 kb, and 0.03 and 0.06 at ±100 kb.
+- **Most of the human top windows are windows of low recombination, and
+  the correction leaves them at the top.** Over all loci, 0.77 of YRI's
+  and 0.63 of CEU's top windows lie in the tenth of the windows with the
+  lowest rate, and their median rate is 0.057 and 0.070 cM/Mb against 0.73
+  over all windows. With the correction at ±500 kb the shares are 0.72
+  and 0.62, and at ±100 kb 0.61 in both (Table 120). Of the sparsest 10%
+  of windows, 36% in YRI and 33% in CEU are among the coldest 10%. A
+  window's mean iHH12 has a rank correlation of −0.70 and −0.68 with its
+  rate and of −0.64 and −0.57 with its number of loci, and the number of
+  loci one of 0.40 and 0.34 with the rate. This agrees with Section 3.14,
+  where the density normalisation did not change iHH12's excess in
+  simulated regions of low recombination (Table 27).
+- **What was not run.** The chicken has no map of this resolution here,
+  so whether its sparse windows are cold was not checked. No sweep was
+  simulated at human density with a varying rate, so the power of the
+  narrower window and of the fitted slope is not known. Whether the
+  windows that stay at the top hold sweeps cannot be told from these data.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.**
@@ -4949,6 +5077,14 @@ and its run time at 64 parallel jobs unless stated.*
   jobs) and 1.9 GB of scores, and its largest worker held 0.5 GB. `minor_count real <out> <houki>` writes Table 115
   (`real.md`) and `minor_count homozygotes <out> <vcf> --chrom <name>`
   Table 116, both with bcftools.
+- **3.43.** Per panel and autosome `houki --ihh12 --no-norm --pop <the
+  panel's samples> --out <dir>/chr<N> <VCF>`, and for the chicken one
+  such scan of its VCF. Then `prototype/evaluation/density.py norms <out>
+  <houki> <dir>/chr*.ihh12.out` for Table 118, `density.py real
+  <dir>/chr*.ihh12.out` for Table 119 and `density.py cold
+  data/maps/decode2010 <dir>/chr*.ihh12.out` for Table 120. The 44 human
+  scans take three minutes at four jobs of eight threads, and the three
+  steps a few minutes per panel.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.

@@ -333,6 +333,13 @@ top-1% windows lie in the sparsest tenth of the genome, and 10% with the
 correction (Table 26). In simulation, the correction keeps the
 false-positive rate at 0.2–2.4% at every density (Table 25).
 
+On a human genome it removes only part of that excess. In two human
+panels, 58% and 37% of the top-1% windows stayed in the sparsest tenth,
+down from 83% and 63% (Table 119). Most of those windows lie where
+recombination is rare, which the correction does not change
+(Table 120, and [the local recombination rate](#the-local-recombination-rate)
+below).
+
 The correction can weaken a strong sweep, because the sweep itself removes
 markers around its site. In simulated chicken lines with even marker
 density, it lowered iHH12's power on strong sweeps by 0.12–0.13 in three
