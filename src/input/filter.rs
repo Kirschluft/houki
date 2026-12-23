@@ -71,6 +71,48 @@ pub(super) struct Merger {
     /// let go, since whether that position repeats before them is unknown.
     guard: bool,
     guard_pos: Option<u64>,
+    /// After `push` returned an error: the row of the block it arose at.
+    failed_at: usize,
+}
+
+/// The mergers of one parse, one per target, fed block by block.
+pub(super) struct Mergers {
+    pub(super) each: Vec<Merger>,
+    /// Whether each still needs rows.
+    live: Vec<bool>,
+}
+
+impl Mergers {
+    pub(super) fn new(each: Vec<Merger>) -> Mergers {
+        let live = vec![true; each.len()];
+        Mergers { each, live }
+    }
+
+    /// Take in a block of rows, `rows[t]` for target `t`; false once no
+    /// target needs more. A target that needs no more is not pushed again.
+    /// On errors, the one at the block's first row (of the lowest target on
+    /// a tie) is returned, so that it does not depend on where the blocks
+    /// are cut.
+    pub(super) fn push(&mut self, rows: &[Rows]) -> std::io::Result<bool> {
+        let mut first: Option<(usize, std::io::Error)> = None;
+        for ((merge, live), rows) in self.each.iter_mut().zip(&mut self.live).zip(rows) {
+            if !*live {
+                continue;
+            }
+            match merge.push(rows) {
+                Ok(more) => *live = more,
+                Err(e) => {
+                    if first.as_ref().is_none_or(|(at, _)| merge.failed_at < *at) {
+                        first = Some((merge.failed_at, e));
+                    }
+                }
+            }
+        }
+        match first {
+            Some((_, e)) => Err(e),
+            None => Ok(self.live.contains(&true)),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -118,6 +160,7 @@ impl Merger {
             indexed: false,
             guard: false,
             guard_pos: None,
+            failed_at: 0,
         }
     }
 
@@ -265,7 +308,9 @@ impl Merger {
         let mut settled = rows.settled.iter().peekable();
         for (k, (chrom, first)) in rows.chroms.iter().enumerate() {
             let last = rows.chroms.get(k + 1).map_or(rows.pos.len(), |c| c.1);
-            if self.seen.last() != Some(chrom) && !self.start(chrom)? {
+            if self.seen.last() != Some(chrom)
+                && !self.start(chrom).inspect_err(|_| self.failed_at = *first)?
+            {
                 return Ok(false);
             }
             if self.window.is_none() {
@@ -281,7 +326,10 @@ impl Merger {
                 }
                 if fast && self.settles_at_once(rows, i, last) {
                     self.take_at_once(rows, i);
-                } else if !self.row(rows, i, chrom, &mut details)? {
+                } else if !self
+                    .row(rows, i, chrom, &mut details)
+                    .inspect_err(|_| self.failed_at = i)?
+                {
                     return Ok(false);
                 }
                 i += 1;

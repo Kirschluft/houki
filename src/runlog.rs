@@ -121,6 +121,14 @@ impl Block {
         self.rows.is_empty()
     }
 
+    /// The value of the row labelled `label`.
+    pub fn value(&self, label: &str) -> Option<&str> {
+        self.rows
+            .iter()
+            .find(|r| r.0 == label)
+            .map(|r| r.1.as_str())
+    }
+
     pub fn lines(&self) -> Vec<String> {
         let wl = self
             .rows
@@ -245,8 +253,54 @@ pub struct RunLog {
     file: Option<File>,
     path: Option<String>,
     colour: bool,
-    /// Warnings (true) and hints (false), for the Check section.
-    checks: Vec<(bool, String)>,
+    /// Warnings (true) and hints (false), for the Check section, each with
+    /// the population it was raised for.
+    checks: Vec<(bool, String, Option<String>)>,
+    /// The populations of a run of several, in its order; else empty.
+    populations: Vec<String>,
+    /// The population whose warnings and hints are being raised.
+    scope: Option<String>,
+}
+
+/// The Check section's messages: every warning, then every hint, each group
+/// in order of first appearance. A text raised for several `populations` is
+/// listed once, after the names of those it came from unless that is all of
+/// them.
+fn merge_checks(
+    mut checks: Vec<(bool, String, Option<String>)>,
+    populations: &[String],
+) -> Vec<(bool, String)> {
+    checks.sort_by_key(|c| !c.0);
+    let mut merged: Vec<(bool, String, Vec<String>)> = Vec::new();
+    // Where each text raised for a population is.
+    let mut seen = std::collections::HashMap::new();
+    for (warn, msg, scope) in checks {
+        let Some(p) = scope else {
+            merged.push((warn, msg, Vec::new()));
+            continue;
+        };
+        let at = *seen.entry((warn, msg.clone())).or_insert_with(|| {
+            merged.push((warn, msg, Vec::new()));
+            merged.len() - 1
+        });
+        if !merged[at].2.contains(&p) {
+            merged[at].2.push(p);
+        }
+    }
+    merged
+        .into_iter()
+        .map(|(warn, msg, from)| {
+            if from.is_empty() || populations.iter().all(|p| from.contains(p)) {
+                return (warn, msg);
+            }
+            let names = if from.len() > 3 {
+                format!("{} and {} more", from[..3].join(", "), from.len() - 3)
+            } else {
+                from.join(", ")
+            };
+            (warn, format!("{names}: {msg}"))
+        })
+        .collect()
 }
 
 impl RunLog {
@@ -258,6 +312,8 @@ impl RunLog {
             path,
             colour: colour_on_stderr(),
             checks: Vec::new(),
+            populations: Vec::new(),
+            scope: None,
         })
     }
 
@@ -339,14 +395,27 @@ impl RunLog {
         }
     }
 
+    /// The populations of a run of several, for the Check section.
+    pub fn set_populations(&mut self, populations: Vec<String>) {
+        self.populations = populations;
+    }
+
+    /// The population the warnings and hints raised from here on are of;
+    /// None for those of the whole run.
+    pub fn set_scope(&mut self, population: Option<&str>) {
+        self.scope = population.map(String::from);
+    }
+
     /// A warning, for the Check section.
     pub fn warn(&mut self, msg: impl Display) {
-        self.checks.push((true, msg.to_string()));
+        self.checks
+            .push((true, msg.to_string(), self.scope.clone()));
     }
 
     /// A hint (something worth knowing, not wrong), for the Check section.
     pub fn hint(&mut self, msg: impl Display) {
-        self.checks.push((false, msg.to_string()));
+        self.checks
+            .push((false, msg.to_string(), self.scope.clone()));
     }
 
     /// The Check section: every warning (`!`), then every hint (`·`); none
@@ -355,8 +424,7 @@ impl RunLog {
         if self.checks.is_empty() {
             return;
         }
-        let mut checks = std::mem::take(&mut self.checks);
-        checks.sort_by_key(|c| !c.0);
+        let checks = merge_checks(std::mem::take(&mut self.checks), &self.populations);
         self.section("Check");
         for (warn, msg) in checks {
             let (mark, style) = if warn {
@@ -378,6 +446,18 @@ impl RunLog {
         self.checks();
         self.emit("", None);
         self.emit(&format!("error: {msg}"), Some(Style::Error));
+    }
+
+    /// A section's heading in the log alone, after a blank line.
+    pub fn detail_section(&mut self, title: impl Display) {
+        self.write(&format!("\n{title}\n"));
+    }
+
+    /// Lines of the current section in the log alone, indented as `block`'s.
+    pub fn detail_block(&mut self, b: &Block) {
+        for line in b.lines() {
+            self.write(&format!("  {line}\n"));
+        }
     }
 
     /// Text for the log alone.
@@ -558,6 +638,61 @@ mod tests {
         assert_eq!(log_path("x.ihs.out.gz").as_deref(), Some("x.ihs.log"));
         #[cfg(unix)]
         assert_eq!(log_path("/dev/null"), None);
+    }
+
+    /// `merge_checks` of hints, each a text and its population, in a run of
+    /// `populations`.
+    fn merged(hints: &[(&str, Option<&str>)], populations: &[&str]) -> Vec<String> {
+        let checks = hints
+            .iter()
+            .map(|&(msg, p)| (false, msg.to_string(), p.map(String::from)))
+            .collect();
+        let populations: Vec<String> = populations.iter().map(|p| p.to_string()).collect();
+        merge_checks(checks, &populations)
+            .into_iter()
+            .map(|c| c.1)
+            .collect()
+    }
+
+    #[test]
+    fn a_text_of_every_population_is_listed_once_without_names() {
+        let hints = [("x", Some("A")), ("x", Some("B")), ("x", Some("C"))];
+        assert_eq!(merged(&hints, &["A", "B", "C"]), ["x"]);
+    }
+
+    #[test]
+    fn a_text_of_some_populations_is_listed_after_their_names() {
+        let hints = [
+            ("x", Some("A")),
+            ("y", Some("A")),
+            ("x", Some("B")),
+            ("x", Some("B")),
+        ];
+        assert_eq!(merged(&hints, &["A", "B", "C"]), ["A, B: x", "A: y"]);
+    }
+
+    #[test]
+    fn more_than_three_names_are_counted() {
+        let all = ["A", "B", "C", "D", "E", "F", "G", "H", "I"];
+        let hints: Vec<_> = all[..8].iter().map(|&p| ("x", Some(p))).collect();
+        assert_eq!(merged(&hints, &all), ["A, B, C and 5 more: x"]);
+        assert_eq!(merged(&hints[..3], &all), ["A, B, C: x"]);
+    }
+
+    #[test]
+    fn messages_of_the_whole_run_stay_as_they_are() {
+        let hints = [("x", None), ("x", Some("A")), ("z", None), ("x", Some("B"))];
+        assert_eq!(merged(&hints, &["A", "B"]), ["x", "x", "z"]);
+    }
+
+    #[test]
+    fn without_populations_only_the_warnings_move_first() {
+        let checks = [(false, "h"), (true, "w"), (false, "h"), (true, "v")]
+            .map(|(warn, msg)| (warn, msg.to_string(), None));
+        let got = merge_checks(checks.to_vec(), &[]);
+        let want = [(true, "w"), (true, "v"), (false, "h"), (false, "h")]
+            .map(|(warn, msg)| (warn, msg.to_string()));
+        assert_eq!(got, want);
     }
 
     #[test]

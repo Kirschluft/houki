@@ -4,9 +4,9 @@
 //! its first and last line end by its worker, with a line split between
 //! batches going back to the queue as a job of its own, ahead of the
 //! batches; or blocks of whole lines read from one stream (gzip, standard
-//! input). The calling thread merges (`Merger`).
+//! input). The calling thread merges (`Mergers`).
 
-use super::filter::Merger;
+use super::filter::Mergers;
 use super::vcf::{RowSpec, Rows, parse_rows};
 use crate::textio::{Batch, Batches, Pooled, Recycle, TextIn, lines_in};
 use std::collections::{BTreeMap, VecDeque};
@@ -29,7 +29,7 @@ pub(super) fn parse<R: TextIn>(
     source: Source<R>,
     threads: usize,
     spec: &RowSpec,
-    merge: &mut Merger,
+    merge: &mut Mergers,
 ) -> Result<()> {
     let jobs = Jobs::default();
     let (done_tx, done_rx) = channel::<Done>();
@@ -68,11 +68,13 @@ pub(super) fn parse<R: TextIn>(
     })
 }
 
-/// Filter a block's rows; false once all that was selected is read. The
-/// block's unreadable row, if any, is an error only if reading goes on.
-pub(super) fn merge_rows(merge: &mut Merger, rows: Rows) -> Result<bool> {
+/// Filter a block's rows, one `Rows` per target; false once all that was
+/// selected is read. The block's unreadable row, if any, is an error only if
+/// reading goes on.
+pub(super) fn merge_rows(merge: &mut Mergers, rows: Vec<Rows>) -> Result<bool> {
     let more = merge.push(&rows)?;
-    match rows.error {
+    // The same error in every target's rows.
+    match rows.into_iter().next().and_then(|r| r.error) {
         Some(msg) if more => Err(std::io::Error::new(std::io::ErrorKind::InvalidData, msg)),
         _ => Ok(more),
     }
@@ -110,7 +112,7 @@ type Piece = (Arc<Pooled>, std::ops::Range<usize>);
 
 /// Parse whole lines given as pieces: one piece as it is, several (a line
 /// split between buffers) joined in `line` first.
-fn parse_pieces(pieces: &[Piece], line: &mut Vec<u8>, spec: &RowSpec) -> Result<Rows> {
+fn parse_pieces(pieces: &[Piece], line: &mut Vec<u8>, spec: &RowSpec) -> Result<Vec<Rows>> {
     match pieces {
         [(text, range)] => parse_rows(&text[range.clone()], spec),
         _ => {
@@ -147,7 +149,7 @@ struct Cut {
     lines: bool,
     /// The whole lines between the first and last line end, parsed, if
     /// there are any.
-    rows: Option<Result<Rows>>,
+    rows: Option<Result<Vec<Rows>>>,
     /// After the last line end: the start of a line the next piece ends.
     tail: Option<Piece>,
 }
@@ -155,7 +157,7 @@ struct Cut {
 /// What a worker or the feeder hands back.
 enum Done {
     Cut(usize, Result<Cut>),
-    Joined(usize, Result<Rows>),
+    Joined(usize, Result<Vec<Rows>>),
     /// The number of pieces, once the last one is queued.
     End(usize),
 }
@@ -370,7 +372,7 @@ fn work(jobs: &Jobs, done: &Sender<Done>, recycle: &Arc<Recycle>, spec: &RowSpec
 
 impl Cut {
     /// Whole lines, parsed: nothing to join with the pieces around them.
-    fn whole(rows: Result<Rows>) -> Cut {
+    fn whole(rows: Result<Vec<Rows>>) -> Cut {
         Cut {
             head: None,
             lines: true,
@@ -407,12 +409,9 @@ fn cut(text: Vec<u8>, start: usize, recycle: &Arc<Recycle>, spec: &RowSpec) -> C
 }
 
 /// What to merge next, in file order: rows at hand (or the error the input
-/// ends in), or a joined line still being parsed. One per block, a few in
-/// flight: its size does not matter, and a box would allocate per block on
-/// the merger's thread.
-#[allow(clippy::large_enum_variant)]
+/// ends in), or a joined line still being parsed.
 enum Next {
-    Rows(Result<Rows>),
+    Rows(Result<Vec<Rows>>),
     Joined(usize),
 }
 
@@ -423,7 +422,7 @@ struct InOrder<'a> {
     /// Cut pieces not yet in order, by sequence number.
     cuts: BTreeMap<usize, Result<Cut>>,
     /// Joined lines parsed, by join number.
-    joined: BTreeMap<usize, Result<Rows>>,
+    joined: BTreeMap<usize, Result<Vec<Rows>>>,
     order: VecDeque<Next>,
     /// The pieces of the line the last piece in order began.
     joint: Vec<Piece>,
@@ -503,7 +502,7 @@ impl<'a> InOrder<'a> {
     }
 
     /// The next rows in order, if they are at hand.
-    fn pop_ready(&mut self) -> Option<Result<Rows>> {
+    fn pop_ready(&mut self) -> Option<Result<Vec<Rows>>> {
         if let Next::Joined(k) = *self.order.front()? {
             let rows = self.joined.remove(&k)?;
             self.order.pop_front();
@@ -517,7 +516,7 @@ impl<'a> InOrder<'a> {
 
     /// Merge what is ready, in order; false once all that was selected is
     /// read.
-    fn merge_ready(&mut self, merge: &mut Merger) -> Result<bool> {
+    fn merge_ready(&mut self, merge: &mut Mergers) -> Result<bool> {
         while let Some(rows) = self.pop_ready() {
             if !merge_rows(merge, rows?)? {
                 return Ok(false);

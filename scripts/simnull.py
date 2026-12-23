@@ -27,6 +27,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 import time
 
@@ -355,6 +356,19 @@ def parser(long: bool = False) -> argparse.ArgumentParser:
              "compares the settings of both sides afterwards and warns where they differ, and "
              "the median raw measure of both sides, warning where the null's haplotypes are "
              "far shorter than your panel's")
+    opt(g, "--population", metavar="NAME",
+        short="the population of a --pops run to read in --scan-output",
+        full="the population whose files and settings records are read in --scan-output, by "
+             "the name a houki --pops run gave it. Needed where the directory holds the scans "
+             "of several populations, which are never read as parts of one scan. Separate "
+             "runs with their own --pop files have no such name and need one directory each. "
+             "Without --pop the population's samples are those the --pops file gives it")
+    opt(g, "--pops", metavar="FILE",
+        short="samples and their populations [default: as your scan read them]",
+        full="the file that maps samples to populations, as given to houki --pops: a sample "
+             "and its population per line. With --population the population's samples are "
+             "read from it, listed in --out and used as --pop is [default: the file your "
+             "scan's settings record names]")
     opt(g, "--houki", metavar="PATH", default="houki",
         short="the houki binary [default: %(default)s]",
         full="the houki binary [default: %(default)s, from PATH]")
@@ -511,7 +525,7 @@ def parser(long: bool = False) -> argparse.ArgumentParser:
 SAVED = ("vcf", "pop", "ref_pop", "chrom", "houki_args", "demes", "stdpopsim", "profile", "deme",
          "mu", "rec", "map", "replicates", "length", "model", "seed", "samples", "error_rate",
          "missing_rows", "thin", "mu_factor", "stats", "pilot_seconds",
-         "scans_use_map", "norm_args")
+         "scans_use_map", "norm_args", "population", "pops")
 
 
 def given_options(argv: list[str]) -> set:
@@ -530,6 +544,11 @@ def from_params(args: argparse.Namespace, argv: list[str]) -> argparse.Namespace
     given = given_options(argv)
     # What is given also rules out the saved settings that exclude it.
     skip = set(given)
+    # A list of your own and the pops file exclude each other.
+    if "pop" in given:
+        skip.add("pops")
+    if "pops" in given:
+        skip.add("pop")
     if "rec" in given:
         skip |= {"map", "scans_use_map"}
     if "map" in given:
@@ -549,6 +568,12 @@ def from_params(args: argparse.Namespace, argv: list[str]) -> argparse.Namespace
                    "which this script no longer does. Phase and impute your data beforehand, "
                    "then remove \"phaser\" from the file")
     settings = saved.get("settings", {})
+    # A population chooses among the files of --scan-output, which is not
+    # saved, so without one it is restored only for its samples in --pops.
+    samples_from_pops = "pops" in given or ("pop" not in given and bool(settings.get("pops")))
+    if "scan_output" not in given and not samples_from_pops:
+        skip.add("population")
+    args.population_saved = "population" not in skip and bool(settings.get("population"))
     # Where the file's mutation rate came from. A settings.json does not say.
     chosen = saved.get("chosen")
     source = chosen.get("mu") if isinstance(chosen, dict) else None
@@ -818,6 +843,47 @@ def pop_size(path: str | None, samples: list[str]) -> int:
     if not known:
         raise Fail(f"none of the {len(names)} samples of {path} is in the VCF")
     return len(known)
+
+
+def pops_samples(path: str, population: str) -> list[str]:
+    """The samples a --pops file gives a population, in the file's order: a
+    sample and its population per line, as houki reads it."""
+    samples, names = [], []
+    for number, line in enumerate(pathlib.Path(path).read_text().splitlines(), 1):
+        words = line.split()
+        if not words or line.startswith("#"):
+            continue
+        if len(words) < 2:
+            raise Fail(f"--pops {path}, line {number}: a sample without a population")
+        names.append(words[1])
+        if words[1] == population:
+            samples.append(words[0])
+    if not samples:
+        raise Fail(f"--pops {path}: no population {population}; it has "
+                   + (", ".join(sorted(set(names))) or "none"))
+    return samples
+
+
+def population_samples(args: argparse.Namespace, records: list) -> list[str]:
+    """The samples of --population where no --pop lists them, from --pops or
+    else from the file the newest record of that population names, which
+    args.pops is then set to."""
+    population = args.population
+    if args.pops is None:
+        args.pops = next((inp["pops"] for inp in (rec.get("input") or {} for _, rec in records)
+                          if inp.get("population") == population and inp.get("pops")), None)
+        ask = "give --pops FILE or --pop FILE with the samples"
+        if args.pops is None:
+            raise Fail(f"--population {population}: no settings record names a --pops file; "
+                       + ask)
+        if not pathlib.Path(args.pops).is_file():
+            raise Fail(f"--population {population}: the --pops file of your scan, {args.pops}, "
+                       f"is not there; {ask}")
+    samples = pops_samples(args.pops, population)
+    if not set(samples) & set(vcf_samples(args.vcf)):
+        raise Fail(f"--pops {args.pops}: none of the samples of population {population} is in "
+                   "the VCF")
+    return samples
 
 
 # --- the demography and the recombination -------------------------------------
@@ -1489,7 +1555,94 @@ def scan_inputs(records: list, stat: str) -> dict:
     return data
 
 
-def scan_parts(root: str, stat: str) -> dict:
+# What a scan record's `input` says of the samples it read. A --pops run
+# writes a record per population, with `pops` and `population`.
+SAMPLE_KEYS = ("pop", "ref_pop", "pops", "population")
+
+
+def output_samples(records: list) -> dict:
+    """The samples behind each scan output, by the output's name, as a tuple
+    of SAMPLE_KEYS. `houki norm` records none, so a normalised file is known
+    by the output it was made from."""
+    samples: dict = {}
+    for _, rec in records:
+        if rec.get("command") != "scan":
+            continue
+        of = tuple((rec.get("input") or {}).get(k) for k in SAMPLE_KEYS)
+        for entry in rec["statistics"].values():
+            for f in entry.get("files", []):
+                if f.get("out"):
+                    samples.setdefault(pathlib.Path(f["out"]).name, of)
+    return samples
+
+
+def check_population(root, population: str, samples: dict) -> None:
+    """Fail where no record in `root` is of the population asked for."""
+    names = sorted({of[3] for of in samples.values() if of[3]})
+    if population in names:
+        return
+    others = sorted({sample_label(of) for of in samples.values()})
+    found = ("the populations " + ", ".join(names) if names else
+             "no population names, only " + (", ".join(others) or "files without a record"))
+    how = (". --population cannot choose among runs with their own sample lists: give one "
+           "directory per run" if not names and len(others) > 1 else "")
+    raise Fail(f"--population {population}: no scan of that population in {root}, which "
+               f"holds {found}{how}")
+
+
+def sample_label(of: tuple) -> str:
+    """A sample set in a message: its population, else its sample lists."""
+    pop, ref_pop, _, population = of
+    if population:
+        return population
+    said = " ".join(f"{option} {pathlib.Path(path).name}" for option, path in
+                    (("--pop", pop), ("--ref-pop", ref_pop)) if path)
+    return said or "all samples"
+
+
+def sample_records(d: pathlib.Path, stat: str, population: str | None) -> list:
+    """The records of `d` to read for a statistic. Runs that read different
+    samples are not parts of one scan, so where the statistic's files come
+    from several sample sets, only the files of --population are kept."""
+    records = scan_records(d)
+    samples = output_samples(records)
+    if population is not None:
+        check_population(d, population, samples)
+
+    def of(f: dict):
+        return samples.get(pathlib.Path(f.get("out") or "").name)
+
+    sets = set()
+    for _, rec in records:
+        for name, _, _ in record_parts(d, rec, stat):
+            if name in samples:
+                sets.add(samples[name])
+    if population is not None and not any(s[3] == population for s in sets):
+        found = ", ".join(sorted({sample_label(s) for s in sets})) or "none"
+        raise Fail(f"--population {population}: no {stat} scan of that population in {d}; "
+                   f"those found are of: {found}")
+    if len(sets) < 2:
+        return records
+    if population is None:
+        labels = ", ".join(sorted({sample_label(s) for s in sets}))
+        how = ("Give --population NAME for a --pops run, or one directory per population"
+               if any(s[3] for s in sets) else
+               "--population cannot choose among them: give one directory per run")
+        raise Fail(f"--scan-output {d} holds {stat} scans of several populations: {labels}. "
+                   f"{how}")
+    kept = []
+    for path, rec in records:
+        entry = rec["statistics"].get(stat)
+        if not entry:
+            continue
+        files = [f for f in entry.get("files", []) if (of(f) or ("",) * 4)[3] == population]
+        if files:
+            kept.append((path, {**rec, "statistics": {**rec["statistics"],
+                                                      stat: {**entry, "files": files}}}))
+    return kept
+
+
+def scan_parts(root: str, stat: str, population: str | None = None) -> dict:
     """Your own scan of one statistic, found in `root`: `parts` as (.norm,
     .windows) each, `outs`, the name of the output behind each part,
     `left_out`, the outputs that were not read, and `runs`, the number of
@@ -1503,12 +1656,13 @@ def scan_parts(root: str, stat: str) -> dict:
     under two names, counts once, by its newest. An output scored with other
     settings is left out and returned by name, unless a part already read
     covers it: its own output after a second normalisation, or its data
-    after a second scan. Without a record, the first file of the kind."""
+    after a second scan. Without a record, the first file of the kind.
+    Only files of one sample set are read (sample_records)."""
     d = pathlib.Path(root)
     if not d.is_dir():
         raise Fail(f"--scan-output {root} is not a directory; give the directory your own "
                    "houki scan wrote")
-    records = scan_records(d)
+    records = sample_records(d, stat, population)
     data = scan_inputs(records, stat)
     lead, parts, other, runs = None, [], [], 0
     seen, read = set(), set()  # the outputs read, and the data behind them
@@ -1552,10 +1706,10 @@ def scan_parts(root: str, stat: str) -> dict:
     return {"parts": [(None, outs[0])], "outs": [], "left_out": [], "runs": 1}
 
 
-def scan_files(root: str, stat: str) -> list:
+def scan_files(root: str, stat: str, population: str | None = None) -> list:
     """(.norm, .windows) of every part of your own scan of a statistic. A
     statistic that is not normalised has (None, its output)."""
-    return scan_parts(root, stat)["parts"]
+    return scan_parts(root, stat, population)["parts"]
 
 
 # --- houki's settings records --------------------------------------------------
@@ -1592,15 +1746,15 @@ def scan_records(root) -> list:
     return sorted(out, key=lambda pr: pr[0].stat().st_mtime, reverse=True)
 
 
-def record_entry(root, stat: str):
+def record_entry(root, stat: str, population: str | None = None):
     """The settings of one statistic of your own scan: its entry in the record
     that names the file this script reads for it, the normalised file or, for a
     statistic without one, the output. None where no record names that file.
     A scan in parts is spoken for by its first, since the parts read have the
     same settings."""
-    norm, other = scan_files(root, stat)[0]
+    norm, other = scan_files(root, stat, population)[0]
     kind, name = ("norm", norm.name) if norm else ("out", other.name)
-    for _, rec in scan_records(root):
+    for _, rec in sample_records(pathlib.Path(root), stat, population):
         entry = rec["statistics"].get(stat)
         if entry and any(pathlib.Path(f.get(kind) or "").name == name
                          for f in entry.get("files", [])):
@@ -1700,12 +1854,12 @@ def normalised_apart(cfg: dict, st: str):
     """What to say where the parts of your own scan were normalised by more
     than one run, or None. The simulated regions are normalised together, so
     such a scan is not read as they are, although every setting agrees."""
-    found = scan_parts(cfg["scan_output"], st)
+    found = scan_parts(cfg["scan_output"], st, cfg.get("population"))
     if not STATS[st]["norm"] or found["runs"] < 2:
         return None
     root = pathlib.Path(cfg["scan_output"])
     outs = [root / name for name in found["outs"]]
-    entry = record_entry(cfg["scan_output"], st) or {}
+    entry = record_entry(cfg["scan_output"], st, cfg.get("population")) or {}
     if all(f.exists() for f in outs):
         houki = cfg.get("houki") or "houki"
         how = ("normalise the parts together, then run this script again, which keeps "
@@ -1731,7 +1885,7 @@ def compare_settings(cfg: dict, prefixes: list, log) -> None:
         if apart:
             log(apart)
             quiet = False
-        mine = record_entry(cfg["scan_output"], st)
+        mine = record_entry(cfg["scan_output"], st, cfg.get("population"))
         theirs = sim_entry(prefixes, st)
         if mine is None or theirs is None:
             whose = (f"your own {st} file in {cfg['scan_output']}" if mine is None
@@ -1813,7 +1967,8 @@ def compare_fit(cfg: dict, prefixes: list, log) -> None:
         return
     for st in cfg["stats"]:
         _, measure, cancels = RAW[st]
-        mine = [norm or wins for norm, wins in scan_files(cfg["scan_output"], st)]
+        files_read = scan_files(cfg["scan_output"], st, cfg.get("population"))
+        mine = [norm or wins for norm, wins in files_read]
         files = []
         for p in prefixes:
             out = pathlib.Path(f"{p}.{st}.out")
@@ -1854,7 +2009,8 @@ def write_windows(path: pathlib.Path, cfg: dict, scores: dict, log) -> None:
                  "# correlated, so p is not corrected for multiple testing.\n")
         fh.write("statistic\tchr\tstart\tend\tn_snps\tmeasure\tvalue\tp\n")
         for st in cfg["stats"]:
-            wins = [w for _, w in scan_files(cfg["scan_output"], st) if w is not None]
+            files_read = scan_files(cfg["scan_output"], st, cfg.get("population"))
+            wins = [w for _, w in files_read if w is not None]
             if not wins:
                 log(f"  {st}: no window file in --scan-output, skipped")
                 continue
@@ -1892,8 +2048,24 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
     # Your own scan's settings records, where --scan-output holds them: they
     # name the statistics and give every option, so nothing is typed twice.
     records = scan_records(args.scan_output) if args.scan_output else []
+    population = args.population
+    if args.pops is not None and args.pop is None and population is None:
+        raise Fail("--pops is read for one of its populations, so it needs --population NAME")
+    if args.pops is not None and args.pop is not None:
+        raise Fail("--pops and --pop both name samples: give one of them")
+    if (population is not None and not args.scan_output
+            and not getattr(args, "population_saved", False)):
+        raise Fail("--population chooses among the files of your own scan, so it needs "
+                   "--scan-output DIR")
     if not args.stats and records:
-        args.stats = [s for s in STATS if any(s in rec["statistics"] for _, rec in records)]
+        samples = output_samples(records)
+        if population is not None:
+            check_population(args.scan_output, population, samples)
+        args.stats = [s for s in STATS if any(
+            s in rec["statistics"] and (population is None or any(
+                samples.get(pathlib.Path(f.get("out") or "").name, ("",) * 4)[3] == population
+                for f in rec["statistics"][s].get("files", [])))
+            for _, rec in records)]
     if not args.stats:
         raise Fail("--stats is missing: name the statistics to calibrate, comma separated ("
                    + ", ".join(STATS) + "), or give --scan-output DIR, the directory of your "
@@ -1916,7 +2088,8 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
                    "--map FILE. With --rec the regions are scanned in base pairs, which is what "
                    "to compare a cutoff with if your own scan had no --map")
     for option, path in (("--vcf", args.vcf), ("--map", args.map), ("--demes", args.demes),
-                         ("--pop", args.pop), ("--ref-pop", args.ref_pop)):
+                         ("--pop", args.pop), ("--ref-pop", args.ref_pop),
+                         ("--pops", args.pops)):
         if path is not None:
             existing(option, path)
     if not 1 <= args.length < math.inf:
@@ -1941,7 +2114,7 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
     from_record: list = []
     norm_by_stat = dict(getattr(args, "norm_args", None) or {})
     if records:
-        entries = {s: record_entry(args.scan_output, s) for s in stats}
+        entries = {s: record_entry(args.scan_output, s, population) for s in stats}
         given: list = []
         for s, e in entries.items():
             if e and e.get("scan") is not None and e.get("scan_args") not in [None] + given:
@@ -1971,10 +2144,25 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
     chosen["chromosome"] = ("--chrom" if args.chrom else
                             f"the first chromosome of the VCF that has rows ({chrom})")
     maf = scan_maf(args.houki_args)
-    facts = vcf_facts(args.vcf, args.pop, chrom, maf=maf)
-    n = pop_size(args.pop, facts["samples"])
+    listed = None
+    if population is not None and args.pop is None:
+        if args.scan_output:
+            check_population(args.scan_output, population, output_samples(records))
+        listed = population_samples(args, records)
+    # bcftools reads the samples from a file. The copy in --out is written
+    # with the run's other output, so that a dry run writes nothing.
+    with tempfile.TemporaryDirectory() as tmp:
+        pop_file = args.pop
+        if listed is not None:
+            pop_file = os.path.join(tmp, "samples.txt")
+            pathlib.Path(pop_file).write_text("".join(f"{s}\n" for s in listed))
+        facts = vcf_facts(args.vcf, pop_file, chrom, maf=maf)
+        n = pop_size(pop_file, facts["samples"])
     cfg = {k: getattr(args, k, None) for k in SAVED}
     cfg["maf"] = maf
+    cfg["pop_samples"] = listed
+    if listed is not None:
+        chosen["population"] = f"{n} samples of population {population} in {args.pops}"
     cfg.update(chrom=chrom, out=str(args.out), scan_output=args.scan_output, houki=args.houki,
                pilot_seconds=float(args.pilot_seconds),
                keep_vcf=args.keep_vcf, threads=max(1, args.threads), stats=stats,
@@ -1992,6 +2180,7 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
     else:
         counts = [n] * len(sampled)
         chosen["samples"] = (f"the {n} samples of --pop" if args.pop
+                             else f"the {n} samples of population {population}" if listed
                              else f"the VCF's {n} samples")
         if len(sampled) == 2 and args.ref_pop:
             counts[1] = pop_size(args.ref_pop, facts["samples"])
@@ -2064,12 +2253,13 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
                          f"{(bp[-1] - bp[0]) / 1e6:.1f} Mb, {flat:.1%} of it without a crossover")
         cfg["map_flat"] = flat
     if cfg.get("scan_output"):
-        read = {st: scan_parts(cfg["scan_output"], st) for st in stats}
+        read = {st: scan_parts(cfg["scan_output"], st, population) for st in stats}
         found = sum(1 for r in read.values() for part in r["parts"] for f in part if f)
         split = [f"{st} in {len(r['parts'])} parts" for st, r in read.items()
                  if len(r["parts"]) > 1]
         chosen["scan_output"] = (f"--scan-output {cfg['scan_output']}: {found} files of "
-                                 "your own scan" + "".join(", " + s for s in split))
+                                 "your own scan" + "".join(", " + s for s in split)
+                                 + (f", population {population}" if population else ""))
         cfg["scan_left_out"] = {st: r["left_out"] for st, r in read.items() if r["left_out"]}
     cfg["houki_args_list"], cfg["norm_args_list"] = split_args(args.houki, cfg["houki_args"])
     cfg["norm_args"], cfg["norm_takes"] = norm_by_stat, norm_takes
@@ -2120,6 +2310,8 @@ def describe(cfg: dict, chosen: dict) -> list[str]:
             "density and missing calls vary along a chromosome. Index the VCF "
             "(`bcftools index`) and the same rows are read from stretches spread along it "
             "instead.")
+    if chosen.get("population"):
+        lines.append(f"  population     {chosen['population']}")
     if chosen.get("scan_output"):
         lines.append(f"  your own scan  {chosen['scan_output']}")
     for st, left in (cfg.get("scan_left_out") or {}).items():
@@ -2242,7 +2434,8 @@ def pilot(cfg: dict, log) -> float:
 # Settings that decide the regions and their scans. --scan-output only adds
 # the comparison afterwards, so a run may be reused with or without it, and
 # the output directory is not a setting of the regions.
-REGION_SETTINGS = tuple(k for k in SAVED if k not in ("pilot_seconds", "norm_args"))
+REGION_SETTINGS = tuple(k for k in SAVED
+                        if k not in ("pilot_seconds", "norm_args", "population"))
 
 
 def written_settings(cfg: dict) -> dict:
@@ -2251,7 +2444,7 @@ def written_settings(cfg: dict) -> dict:
 
 # The settings that name a file the regions depend on. The VCF can be many GB,
 # so it is compared by its path alone.
-INPUT_FILES = ("demes", "map", "pop", "ref_pop")
+INPUT_FILES = ("demes", "map", "pop", "ref_pop", "pops")
 
 
 def fingerprints(cfg: dict) -> dict:
@@ -2265,6 +2458,10 @@ def fingerprints(cfg: dict) -> dict:
                 while chunk := f.read(1 << 20):
                     digest.update(chunk)
             out[key] = digest.hexdigest()
+    # Another population of the same pops file is another set of samples.
+    listed = cfg.get("pop_samples")
+    if listed:
+        out["population_samples"] = hashlib.sha256("\n".join(listed).encode()).hexdigest()
     r = subprocess.run([cfg["houki"], "--version"], capture_output=True, text=True)
     out["houki"] = (r.stdout.strip().splitlines() or [""])[0]
     return out
@@ -2304,6 +2501,9 @@ def reusable(out: pathlib.Path, cfg: dict, log) -> bool:
             said.append("simulated with another " + " and ".join(files) + ": "
                         + ("the file has" if len(files) == 1 else "the files have")
                         + " changed since")
+        if "population_samples" in changed:
+            said.append("simulated for other samples: the list this run takes from the pops "
+                        "file has changed since")
         if "houki" in changed:
             said.append(f"scanned with {old['houki']}, and this is {new['houki']}")
         if said:
@@ -2354,6 +2554,10 @@ def main(argv: list[str]) -> int:
         log("--dry-run: nothing simulated")
         return 0
     out.mkdir(parents=True, exist_ok=True)
+    if cfg.get("pop_samples"):
+        name = cfg["population"].replace(os.sep, "_")
+        (out / f"population.{name}.txt").write_text(
+            "".join(f"{s}\n" for s in cfg["pop_samples"]))
     (out / "settings.json").write_text(json.dumps(
         {"simnull": VERSION, "settings": written_settings(cfg), "inputs": cfg["inputs"],
          "finished": False}, indent=1) + "\n")

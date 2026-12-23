@@ -121,6 +121,43 @@ houki --ihs --xpehh all.vcf.gz --pop YRI.txt --ref-pop CEU.txt --out yri
 # yri.xpehh.out: YRI against CEU
 ```
 
+### Several populations in one run
+
+`--pops FILE` scans every population of a VCF in one run. The file names
+a sample and its population on each line.
+
+```
+# pops.txt
+NA18486  YRI
+NA18488  YRI
+NA12878  CEU
+```
+
+Blank lines and lines starting with `#` are skipped, and words after the
+second are not read. A sample can be listed once. Samples of the VCF that
+the file does not list are not read.
+
+```sh
+houki --ihs --nsl all.vcf.gz --pops pops.txt --out scan/all
+# scan/all.YRI.ihs.out, scan/all.YRI.nsl.out and their normalised files
+# scan/all.CEU.ihs.out, scan/all.CEU.nsl.out and their normalised files
+# scan/all.log
+```
+
+The VCF is read once. Each population is then filtered, scanned and
+normalised on its own, so its files are byte for byte those of a run with
+`--pop`, that population's samples and `--out <PREFIX>.<POP>`. The
+populations are scanned in the order in which the file first names them,
+and `--only YRI,CEU` scans some of them.
+
+A population's name becomes part of file names. It cannot contain `/` or
+`\`, start with a dot or end in `.out` or `.gz`, and two names cannot
+differ only in case.
+
+`--pops` takes the statistics of one population. `--xpehh`, `--xpnsl` and
+`--rsb` need `--pop` and `--ref-pop`. The panels of all populations are
+held in memory from the load until each one has been scanned.
+
 ## Options
 
 ### Input and filters
@@ -134,6 +171,10 @@ at them.
 
 **`--pop <FILE>`** and **`--ref-pop <FILE>`** choose the populations (see
 above). By default, all samples are used.
+
+**`--pops <FILE>`** scans each population of the file in the same run, and
+**`--only <NAME,...>`** some of them (see
+[above](#several-populations-in-one-run)).
 
 **`--ancestral`** takes the derived allele from `INFO/AA` (see above).
 
@@ -643,6 +684,12 @@ The log adds the command line, every parameter, per-chromosome counts,
 the normalisation bins and finer timings. It is written as the run goes,
 so a run that stops on an error still leaves a log that says why.
 
+A run with `--pops` prints one Input table with a row for each population
+and one Results table for each statistic. The Input block of each
+population, its most extreme windows and its scan times are in the log.
+A warning or hint that several populations raise with the same text
+appears once. It names those populations, unless all of them raised it.
+
 ### The settings record
 
 Every run that finishes also writes `<PREFIX>.settings.json`, the run's
@@ -685,7 +732,12 @@ The example leaves out most keys. A real record names every setting.
 - **`houki norm` carries the scan's settings over** from the record beside
   each input, so a normalised file has one complete record however it was
   made. Where an input has no record, `scan` is `null`. Inputs that were
-  scanned with different settings are reported under Check.
+  scanned with different settings or on different samples are reported
+  under Check.
+- **A run with `--pops` writes one record for each population**,
+  `<PREFIX>.<POP>.settings.json`. Under `input` it has `pops`, the file,
+  and `population`, the name, and `pop` is `null`. Its `output.out` is
+  `<PREFIX>.<POP>`.
 - **`files`** names the files the run wrote. A file it did not write is
   `null`, for example the output of a statistic with no sites to score.
 - **`format`** is the version of this layout. It goes up only when a program

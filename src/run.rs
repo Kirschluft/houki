@@ -2,7 +2,7 @@
 //! options are checked. The command line (src/main.rs) only builds the specs.
 
 use crate::garud::GarudParams;
-use crate::input::{GeneticMap, VcfFilter, read_vcf};
+use crate::input::{FloorReport, GeneticMap, Vcf, VcfFilter, read_vcf, read_vcf_many};
 use crate::integrate::ihh12::Ihh12Params;
 use crate::integrate::ihs::IhsNsl;
 use crate::integrate::ihs::Params;
@@ -213,6 +213,9 @@ pub struct ReadSpec {
     /// Sites below this MAF are read but not scored (`Panel::core_maf`,
     /// `--keep-low-freq`); 0 scores every site read.
     pub core_maf: f64,
+    /// The population of a --pops read, which the report names; None for any
+    /// other read.
+    pub name: Option<String>,
 }
 
 impl ScanSpec {
@@ -373,6 +376,10 @@ struct Scanned<'a> {
 /// scans two statistics carries its chunks and times on the first.
 #[derive(Default)]
 struct Pass {
+    /// The statistic's `Stat::name`.
+    stat: &'static str,
+    /// The read's population (`ReadSpec::name`).
+    population: Option<String>,
     /// The statistics scanned together, for the Time section: "iHS + nSL".
     label: String,
     chunks: usize,
@@ -388,6 +395,8 @@ struct Pass {
 struct Outcome {
     /// For people: "iHS", "nSL (unphased)".
     name: String,
+    /// The read's population (`ReadSpec::name`).
+    population: Option<String>,
     /// Loci scored; None for H12, which writes windows.
     scored: Option<usize>,
     written: usize,
@@ -424,41 +433,29 @@ struct WindowsOutcome {
 pub fn scan(spec: &ScanSpec, log: &mut RunLog) -> Result<(), String> {
     let t0 = Instant::now();
     let mut t_load = 0.0;
+    let mut map = None;
     let mut passes = Vec::new();
-    for read in &spec.reads {
-        let t_read = Instant::now();
-        let (mut panels, mut input) = load(spec, read, log)?;
-        if let Some(path) = &spec.map {
-            let map = GeneticMap::read(path).map_err(|e| e.to_string())?;
-            let (map, floor) = match spec.map_floor {
-                Some(f) => {
-                    let (map, floor) = map.floored(f);
-                    (map, Some(floor))
-                }
-                None => (map, None),
-            };
-            let mut placed = map
-                .place_all(&mut panels)
-                .map_err(|e| format!("{path}: {e}"))?;
-            placed.floor = floor;
-            placed.rows(&mut input);
-            log.report(&placed);
+    if spec.reads.iter().any(|r| r.name.is_some()) {
+        passes = scan_populations(spec, &mut map, &mut t_load, log)?;
+    } else {
+        for read in &spec.reads {
+            let t_read = Instant::now();
+            let v = read_vcf(&spec.vcf, &read.filter, spec.threads)
+                .map_err(|e| format!("{}: {e}", spec.vcf))?;
+            t_load += t_read.elapsed().as_secs_f64();
+            let loaded = load_read(spec, read, v, &mut map, &mut t_load, log)?;
+            log.section(if spec.reads.len() > 1 {
+                let names: Vec<String> = read.stats.iter().map(|st| st.stat.display()).collect();
+                format!("Input for {}", names.join(", "))
+            } else {
+                "Input".to_string()
+            });
+            log.block(&loaded.input);
+            if !scorable(spec, read, &loaded.panels, log) {
+                continue;
+            }
+            passes.extend(scan_read(spec, read, &loaded.panels, log)?);
         }
-        t_load += t_read.elapsed().as_secs_f64();
-        let gap = spacing(read, &panels, &mut input);
-        nsl_reach_hint(spec, read, gap, log);
-        unphased_maf_warning(spec, read, &panels, log);
-        log.section(if spec.reads.len() > 1 {
-            let names: Vec<String> = read.stats.iter().map(|st| st.stat.display()).collect();
-            format!("Input for {}", names.join(", "))
-        } else {
-            "Input".to_string()
-        });
-        log.block(&input);
-        if !scorable(spec, read, &panels, log) {
-            continue;
-        }
-        passes.extend(scan_read(spec, read, &panels, log)?);
     }
     if passes.is_empty() {
         log.checks();
@@ -466,6 +463,128 @@ pub fn scan(spec: &ScanSpec, log: &mut RunLog) -> Result<(), String> {
     }
     finish_run(spec, &passes, t0, t_load, log);
     Ok(())
+}
+
+/// The genetic map of a run, read once, and what --map-floor did to it.
+type Map = Option<(GeneticMap, Option<FloorReport>)>;
+
+/// One read's panels, its Input rows and the rows of the file it dropped.
+struct Loaded {
+    panels: Vec<Panel>,
+    input: Block,
+    dropped: u64,
+}
+
+/// One read's parsed panels described and placed on the map, with the
+/// warnings and hints its data raise.
+fn load_read(
+    spec: &ScanSpec,
+    read: &ReadSpec,
+    v: Vcf,
+    map: &mut Map,
+    t_load: &mut f64,
+    log: &mut RunLog,
+) -> Result<Loaded, String> {
+    let t_read = Instant::now();
+    let (mut panels, mut input, dropped) = load(read, v, log);
+    if let Some(path) = &spec.map {
+        if map.is_none() {
+            let read = GeneticMap::read(path).map_err(|e| e.to_string())?;
+            *map = Some(match spec.map_floor {
+                Some(f) => {
+                    let (read, floor) = read.floored(f);
+                    (read, Some(floor))
+                }
+                None => (read, None),
+            });
+        }
+        let (map, floor) = map.as_ref().expect("read above");
+        let mut placed = map
+            .place_all(&mut panels)
+            .map_err(|e| format!("{path}: {e}"))?;
+        placed.floor = floor.as_ref().map(|f| FloorReport {
+            factor: f.factor,
+            chroms: f.chroms.clone(),
+            skipped: f.skipped.clone(),
+        });
+        placed.rows(&mut input);
+        log.report(&placed);
+    }
+    *t_load += t_read.elapsed().as_secs_f64();
+    let gap = spacing(read, &panels, &mut input);
+    nsl_reach_hint(spec, read, gap, log);
+    unphased_maf_warning(spec, read, &panels, log);
+    Ok(Loaded {
+        panels,
+        input,
+        dropped,
+    })
+}
+
+/// The reads of --pops: every population loaded, one Input table of them all,
+/// then each scanned and its panels dropped.
+fn scan_populations(
+    spec: &ScanSpec,
+    map: &mut Map,
+    t_load: &mut f64,
+    log: &mut RunLog,
+) -> Result<Vec<Pass>, String> {
+    let name = |read: &ReadSpec| read.name.clone().unwrap_or_default();
+    log.set_populations(spec.reads.iter().map(name).collect());
+    // One parse of the file fills every population's panels.
+    let t_read = Instant::now();
+    let filters: Vec<VcfFilter> = spec.reads.iter().map(|r| r.filter.clone()).collect();
+    let parsed = read_vcf_many(&spec.vcf, &filters, spec.threads)
+        .map_err(|e| format!("{}: {e}", spec.vcf))?;
+    *t_load += t_read.elapsed().as_secs_f64();
+    let mut loaded = Vec::new();
+    for (read, v) in spec.reads.iter().zip(parsed) {
+        log.set_scope(read.name.as_deref());
+        loaded.push(load_read(spec, read, v, map, t_load, log)?);
+        log.set_scope(None);
+    }
+    log.section("Input");
+    log.grid(&input_grid(&spec.reads, &loaded));
+    for (read, l) in spec.reads.iter().zip(&loaded) {
+        log.detail_section(format!("Input for {}", name(read)));
+        log.detail_block(&l.input);
+    }
+    let mut passes = Vec::new();
+    for (read, l) in spec.reads.iter().zip(loaded) {
+        log.set_scope(read.name.as_deref());
+        if scorable(spec, read, &l.panels, log) {
+            passes.extend(scan_read(spec, read, &l.panels, log)?);
+        }
+        log.set_scope(None);
+    }
+    Ok(passes)
+}
+
+/// The Input section of --pops: a row per population, from its block's rows.
+fn input_grid(reads: &[ReadSpec], loaded: &[Loaded]) -> Grid {
+    let mut g = Grid::new(&[
+        "",
+        "samples",
+        "rows read",
+        "dropped",
+        "loci kept",
+        "chromosomes",
+        "median spacing",
+    ]);
+    for (read, l) in reads.iter().zip(loaded) {
+        let value = |label: &str| l.input.value(label).unwrap_or("-").to_string();
+        g.row(vec![
+            read.name.clone().unwrap_or_default(),
+            // "8 of 20"
+            value("samples"),
+            value("rows read"),
+            thousands(l.dropped),
+            value("loci kept"),
+            thousands(l.panels.len() as u64),
+            value("spacing"),
+        ]);
+    }
+    g
 }
 
 /// The passes over one read's panels: iHS and nSL in one, and XP-EHH,
@@ -477,6 +596,7 @@ fn scan_read(
     log: &mut RunLog,
 ) -> Result<Vec<Pass>, String> {
     let mut passes = Vec::new();
+    let population = read.name.as_deref();
     // iHH12 counts its own families (`IncrementalTop`) and window
     // statistics read the PBWT only: passes of their own, after the others
     // (their order in the run).
@@ -493,6 +613,7 @@ fn scan_read(
             };
             passes.extend(run_pass(
                 spec,
+                population,
                 &[*a, *b, *c],
                 &XpJointRsb { xpehh, xpnsl, rsb },
                 panels,
@@ -504,7 +625,14 @@ fn scan_read(
             let (Stat::XpEhh(xp) | Stat::XpNsl(xp), Stat::Rsb(rsb)) = (a.stat, b.stat) else {
                 unreachable!("XP statistics come in the order XP-EHH, XP-nSL, Rsb");
             };
-            passes.extend(run_pass(spec, &[*a, *b], &XpRsb { xp, rsb }, panels, log)?);
+            passes.extend(run_pass(
+                spec,
+                population,
+                &[*a, *b],
+                &XpRsb { xp, rsb },
+                panels,
+                log,
+            )?);
         }
         // Both from one PBWT and one engine per direction (docs/algorithm.md,
         // "Several statistics in one pass"), unless asked to scan them apart.
@@ -514,6 +642,7 @@ fn scan_read(
             };
             passes.extend(run_pass(
                 spec,
+                population,
                 &[*a, *b],
                 &IhsNsl { ihs, nsl },
                 panels,
@@ -527,6 +656,7 @@ fn scan_read(
             };
             passes.extend(run_pass(
                 spec,
+                population,
                 &[*a, *b],
                 &XpJoint { xpehh, xpnsl },
                 panels,
@@ -536,13 +666,13 @@ fn scan_read(
         stats => {
             for stat in stats {
                 passes.extend(match stat.stat {
-                    Stat::Ihs(prm) => run_pass(spec, &[*stat], &prm, panels, log)?,
-                    Stat::Nsl(prm) => run_pass(spec, &[*stat], &prm, panels, log)?,
+                    Stat::Ihs(prm) => run_pass(spec, population, &[*stat], &prm, panels, log)?,
+                    Stat::Nsl(prm) => run_pass(spec, population, &[*stat], &prm, panels, log)?,
                     Stat::XpEhh(prm) | Stat::XpNsl(prm) => {
-                        run_pass(spec, &[*stat], &prm, panels, log)?
+                        run_pass(spec, population, &[*stat], &prm, panels, log)?
                     }
-                    Stat::Unphased(prm) => run_pass(spec, &[*stat], &prm, panels, log)?,
-                    Stat::Rsb(prm) => run_pass(spec, &[*stat], &prm, panels, log)?,
+                    Stat::Unphased(prm) => run_pass(spec, population, &[*stat], &prm, panels, log)?,
+                    Stat::Rsb(prm) => run_pass(spec, population, &[*stat], &prm, panels, log)?,
                     Stat::Ihh12(_) | Stat::H12(_) => unreachable!("scanned apart"),
                 });
             }
@@ -550,8 +680,10 @@ fn scan_read(
     }
     for st in own {
         match st.stat {
-            Stat::Ihh12(prm) => passes.extend(run_pass(spec, &[st], &prm, panels, log)?),
-            Stat::H12(prm) => passes.push(garud_pass(spec, st, &prm, panels, log)?),
+            Stat::Ihh12(prm) => {
+                passes.extend(run_pass(spec, population, &[st], &prm, panels, log)?)
+            }
+            Stat::H12(prm) => passes.push(garud_pass(spec, population, st, &prm, panels, log)?),
             _ => unreachable!("only iHH12 and H12 are scanned apart"),
         }
     }
@@ -561,6 +693,7 @@ fn scan_read(
 /// H1, H12, H123 and H2/H1 in windows of every panel, written in order.
 fn garud_pass(
     spec: &ScanSpec,
+    population: Option<&str>,
     st: &StatSpec,
     prm: &GarudParams,
     panels: &[Panel],
@@ -593,12 +726,15 @@ fn garud_pass(
         ));
     }
     Ok(Pass {
+        stat: st.stat.name(),
+        population: population.map(String::from),
         label: "H12".into(),
         chunks,
         scan: t_scan,
         write: t_write_start.elapsed().as_secs_f64(),
         outcome: Outcome {
             name: "H12".into(),
+            population: population.map(String::from),
             written,
             h12: Some(format!("windows of {} sites, every {}", prm.size, prm.step)),
             ..Outcome::default()
@@ -614,12 +750,12 @@ fn finish_run(spec: &ScanSpec, passes: &[Pass], t0: Instant, t_load: f64, log: &
     let total = t0.elapsed().as_secs_f64();
     let sum = |f: fn(&Pass) -> f64| passes.iter().map(f).sum::<f64>();
     let (t_scan, t_write) = (sum(|p| p.scan), sum(|p| p.write));
-    for (stat, p) in spec.stats().zip(passes) {
+    for p in passes {
         log.detail(format!(
             "\ntimings{}: load {t_load:.3}s, scan {:.3}s (planning {:.3}s), \
              write {:.3}s, norm {:.3}s, total {total:.3}s",
-            if nstats > 1 {
-                format!(" ({})", stat.stat.name())
+            if nstats > 1 || p.population.is_some() {
+                format!(" ({})", named(p.population.as_deref(), p.stat))
             } else {
                 String::new()
             },
@@ -644,32 +780,52 @@ fn finish_run(spec: &ScanSpec, passes: &[Pass], t0: Instant, t_load: f64, log: &
             say!("COUNTERS {}", fields.join(" "));
         }
     }
-    results(passes.iter().map(|p| &p.outcome), log);
-    if spec.map.is_some() && spec.map_floor.is_none() {
-        for hint in zero_integral_hints(passes.iter().map(|p| &p.outcome)) {
-            log.hint(hint);
-        }
+    let outcomes = passes.iter().map(|p| &p.outcome);
+    if spec.reads.iter().any(|r| r.name.is_some()) {
+        results_by_statistic(outcomes.clone(), log);
+    } else {
+        results(outcomes.clone(), log);
     }
-    for hint in gap_hints(passes.iter().map(|p| &p.outcome)) {
+    let mut hints = Vec::new();
+    if spec.map.is_some() && spec.map_floor.is_none() {
+        hints = zero_integral_hints(outcomes.clone());
+    }
+    hints.extend(gap_hints(outcomes));
+    for (population, hint) in hints {
+        log.set_scope(population.as_deref());
         log.hint(hint);
     }
+    log.set_scope(None);
     log.checks();
 
     log.section("Time and memory");
     let mut b = Block::new();
     b.row("load", seconds(t_load), "");
-    for p in passes.iter().filter(|p| !p.label.is_empty()) {
-        let chunks = format!(
-            "{} chunk{}",
-            thousands(p.chunks as u64),
-            if p.chunks == 1 { "" } else { "s" }
-        );
-        let what = if p.label.contains('+') {
-            format!("{} in one pass, {chunks}", p.label)
-        } else {
-            format!("{}, {chunks}", p.label)
-        };
-        b.row("scan", seconds(p.scan + p.write), what);
+    let scans = passes.iter().filter(|p| !p.label.is_empty());
+    let per_population = spec.reads.iter().any(|r| r.name.is_some());
+    if per_population {
+        // One row per pass over all the populations that had it.
+        let mut labels: Vec<&str> = Vec::new();
+        for p in scans.clone() {
+            if !labels.contains(&p.label.as_str()) {
+                labels.push(&p.label);
+            }
+        }
+        for label in labels {
+            let of = scans.clone().filter(|p| p.label == label);
+            let n = of.clone().count();
+            let what = format!(
+                "{}, {n} population{}, {}",
+                in_one_pass(label, label),
+                if n == 1 { "" } else { "s" },
+                chunk_count(of.clone().map(|p| p.chunks).sum())
+            );
+            b.row("scan", seconds(of.map(|p| p.scan + p.write).sum()), what);
+        }
+    } else {
+        for p in scans.clone() {
+            b.row("scan", seconds(p.scan + p.write), scan_row(p));
+        }
     }
     let t_norm = sum(|p| p.norm);
     if passes.iter().any(|p| p.outcome.norm.is_some()) {
@@ -684,6 +840,14 @@ fn finish_run(spec: &ScanSpec, passes: &[Pass], t0: Instant, t_load: f64, log: &
         b.row("peak memory", human_bytes(bytes), "");
     }
     log.block(&b);
+    if per_population {
+        let mut b = Block::new();
+        for p in scans {
+            b.row("scan", seconds(p.scan + p.write), scan_row(p));
+        }
+        log.detail_section("Scan time by population");
+        log.detail_block(&b);
+    }
 
     let names: Vec<&str> = spec.stats().map(|s| s.stat.name()).collect();
     log.footer(sign_note(&names));
@@ -694,26 +858,99 @@ fn finish_run(spec: &ScanSpec, passes: &[Pass], t0: Instant, t_load: f64, log: &
 /// where that is not plain, and the most extreme window of each.
 fn results<'a>(outcomes: impl Iterator<Item = &'a Outcome> + Clone, log: &mut RunLog) {
     log.section("Results");
-    log.grid(&results_grid(outcomes.clone()));
-    let best: Vec<(String, String)> = outcomes
-        .clone()
+    log.grid(&results_grid("", outcomes.clone(), |o| o.name.clone()));
+    notes_and_best(
+        log,
+        results_notes(outcomes.clone()),
+        &best_windows(outcomes),
+    );
+}
+
+/// The Results section of --pops: a table per statistic with a row per
+/// population, the notes once, and the most extreme windows in the log.
+fn results_by_statistic<'a>(outcomes: impl Iterator<Item = &'a Outcome> + Clone, log: &mut RunLog) {
+    log.section("Results");
+    let mut names: Vec<&str> = Vec::new();
+    for o in outcomes.clone() {
+        if !names.contains(&o.name.as_str()) {
+            names.push(&o.name);
+        }
+    }
+    for (i, name) in names.into_iter().enumerate() {
+        if i > 0 {
+            log.blank();
+        }
+        let of = outcomes.clone().filter(|o| o.name == name);
+        log.grid(&results_grid(name, of, |o| {
+            o.population.clone().unwrap_or_default()
+        }));
+    }
+    notes_and_best(log, results_notes(outcomes.clone()), &[]);
+    let best = best_windows(outcomes);
+    if !best.is_empty() {
+        log.detail("\n  most extreme window");
+        log.detail_block(&best_block(&best));
+    }
+}
+
+/// The most extreme window of each statistic that has one: its name, with
+/// the population, and the line.
+fn best_windows<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<(String, String)> {
+    outcomes
         .filter_map(|o| {
             let w = o.windows.as_ref()?;
-            Some((o.name.clone(), w.best.clone()?))
+            Some((o.full_name(), w.best.clone()?))
         })
-        .collect();
-    notes_and_best(log, results_notes(outcomes), &best);
+        .collect()
+}
+
+impl Outcome {
+    /// The statistic's name, after the population of a --pops read.
+    fn full_name(&self) -> String {
+        named(self.population.as_deref(), &self.name)
+    }
+}
+
+/// A count of chunks, in words.
+fn chunk_count(n: usize) -> String {
+    format!(
+        "{} chunk{}",
+        thousands(n as u64),
+        if n == 1 { "" } else { "s" }
+    )
+}
+
+/// `shown` for the statistics of a pass, labelled `label`: a population's
+/// name may hold a +, so it is `label` that is asked.
+fn in_one_pass(label: &str, shown: &str) -> String {
+    if label.contains('+') {
+        format!("{shown} in one pass")
+    } else {
+        shown.to_string()
+    }
+}
+
+/// The Time section's words for one pass.
+fn scan_row(p: &Pass) -> String {
+    let shown = named(p.population.as_deref(), &p.label);
+    format!(
+        "{}, {}",
+        in_one_pass(&p.label, &shown),
+        chunk_count(p.chunks)
+    )
 }
 
 /// On a genetic map, a curve that lies in intervals without genetic distance
 /// has an iHH of 0 and its locus is not written. One hint for each statistic
 /// that loses more than 1% of its loci this way: `--map-floor` scores them.
-fn zero_integral_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<String> {
+fn zero_integral_hints<'a>(
+    outcomes: impl Iterator<Item = &'a Outcome>,
+) -> Vec<(Option<String>, String)> {
     outcomes
         .filter_map(|o| {
             let (scored, zero) = (o.scored?, o.unwritten.1);
             (100 * zero > scored).then(|| {
-                format!(
+                let text = format!(
                     "{} of {} {} loci {} because an iHH came out 0 on the map.\n\
                      --map-floor gives every interval of the map some genetic distance, \
                      so such loci are scored (for example --map-floor 0.05).",
@@ -721,7 +958,8 @@ fn zero_integral_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<S
                     thousands(scored as u64),
                     o.name,
                     was_not(zero, "written")
-                )
+                );
+                (o.population.clone(), text)
             })
         })
         .collect()
@@ -732,12 +970,12 @@ fn zero_integral_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<S
 /// written, and a scan can lose a region's whole signal that way. One hint
 /// for each statistic that does not write more than GAP_SHARE of its loci
 /// with such a gap within reach.
-fn gap_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<String> {
+fn gap_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<(Option<String>, String)> {
     outcomes
         .filter_map(|o| {
             let scored = o.scored?;
             (o.at_gap as f64 > GAP_SHARE * scored as f64).then(|| {
-                format!(
+                let text = format!(
                     "{} of {} {} loci next to a gap over --max-gap {}.\n\
                      A curve that crosses such a gap ends there, and a sweep can leave \
                      one. --max-gap 0 integrates across them instead.",
@@ -745,7 +983,8 @@ fn gap_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<String> {
                     thousands(scored as u64),
                     o.name,
                     was_not(o.at_gap, "written")
-                )
+                );
+                (o.population.clone(), text)
             })
         })
         .collect()
@@ -758,10 +997,14 @@ const GAP_SHARE: f64 = 0.01;
 
 /// The Results grid: one row per statistic, with the normalisation and
 /// windows columns where any statistic has them.
-fn results_grid<'a>(outcomes: impl Iterator<Item = &'a Outcome> + Clone) -> Grid {
+fn results_grid<'a>(
+    title: &str,
+    outcomes: impl Iterator<Item = &'a Outcome> + Clone,
+    name: impl Fn(&Outcome) -> String,
+) -> Grid {
     let any_norm = outcomes.clone().any(|o| o.norm.is_some());
     let any_windows = outcomes.clone().any(|o| o.windows.is_some());
-    let mut header = vec!["", "scored", "written", "not written"];
+    let mut header = vec![title, "scored", "written", "not written"];
     if any_norm {
         header.extend(["normalised", "extreme"]);
     }
@@ -772,7 +1015,7 @@ fn results_grid<'a>(outcomes: impl Iterator<Item = &'a Outcome> + Clone) -> Grid
     let t = |n: usize| thousands(n as u64);
     let dash = || "-".to_string();
     for o in outcomes {
-        let mut row = vec![o.name.clone()];
+        let mut row = vec![name(o)];
         match o.scored {
             Some(scored) => row.extend([t(scored), t(o.written), t(o.unwritten.0 + o.unwritten.1)]),
             None => row.extend([dash(), format!("{} windows", t(o.written)), dash()]),
@@ -828,12 +1071,18 @@ fn results_notes<'a>(outcomes: impl Iterator<Item = &'a Outcome> + Clone) -> Vec
     }) {
         notes.push(format!("top 1% windows: {w}"));
     }
+    // Once for each statistic, not once for each population.
+    let mut add = |note: String| {
+        if !notes.contains(&note) {
+            notes.push(note);
+        }
+    };
     for o in outcomes {
         if let Some(h) = &o.h12 {
-            notes.push(format!("{}: {h}", o.name));
+            add(format!("{}: {h}", o.name));
         }
         if let Some(w) = o.norm.as_ref().and_then(|n| n.density) {
-            notes.push(format!(
+            add(format!(
                 "{}: standardised as iHH12 x sqrt(loci within {} bp on each side) \
                  (--density-norm)",
                 o.name,
@@ -846,17 +1095,28 @@ fn results_notes<'a>(outcomes: impl Iterator<Item = &'a Outcome> + Clone) -> Vec
 
 /// `f` of every outcome that has it: the value alone where all agree,
 /// else each value with the statistics that share it: "A for iHS and nSL,
-/// and B for iHH12".
+/// and B for iHH12". With --pops a statistic is named once where its
+/// populations agree, else with each population: "A for CEU iHS".
 fn grouped<'a>(
-    outcomes: impl Iterator<Item = &'a Outcome>,
+    outcomes: impl Iterator<Item = &'a Outcome> + Clone,
     f: impl Fn(&Outcome) -> Option<String>,
 ) -> Option<String> {
     let mut seen: Vec<(String, Vec<String>)> = Vec::new();
-    for o in outcomes {
+    for o in outcomes.clone() {
         if let Some(v) = f(o) {
+            let agreed = outcomes
+                .clone()
+                .filter(|x| x.name == o.name)
+                .all(|x| f(x).is_none_or(|w| w == v));
+            let name = if agreed {
+                o.name.clone()
+            } else {
+                o.full_name()
+            };
             match seen.iter_mut().find(|(k, _)| *k == v) {
-                Some((_, names)) => names.push(o.name.clone()),
-                None => seen.push((v, vec![o.name.clone()])),
+                Some((_, names)) if names.contains(&name) => {}
+                Some((_, names)) => names.push(name),
+                None => seen.push((v, vec![name])),
             }
         }
     }
@@ -881,17 +1141,33 @@ fn notes_and_best(log: &mut RunLog, notes: Vec<String>, best: &[(String, String)
     if !best.is_empty() {
         log.blank();
         log.say("most extreme window");
-        let mut b = Block::new();
-        for (name, line) in best {
-            b.row(format!("  {name}"), "", line.clone());
-        }
-        log.block(&b);
+        log.block(&best_block(best));
     }
 }
 
-/// Named only when a run has more than one statistic (lines of the log).
-fn label(spec: &ScanSpec, name: &str) -> String {
-    if spec.stats().count() > 1 {
+/// The rows of the most extreme windows.
+fn best_block(best: &[(String, String)]) -> Block {
+    let mut b = Block::new();
+    for (name, line) in best {
+        b.row(format!("  {name}"), "", line.clone());
+    }
+    b
+}
+
+/// `name` with the population of a --pops read before it: "CEU iHS".
+fn named(population: Option<&str>, name: &str) -> String {
+    match population {
+        Some(p) => format!("{p} {name}"),
+        None => name.to_string(),
+    }
+}
+
+/// Named only when a run has more than one statistic or a population (lines
+/// of the log).
+fn label(spec: &ScanSpec, population: Option<&str>, name: &str) -> String {
+    if let Some(p) = population {
+        format!("{p} {name}: ")
+    } else if spec.stats().count() > 1 {
         format!("{name}: ")
     } else {
         String::new()
@@ -929,6 +1205,7 @@ fn writer_cap(threads: usize) -> usize {
 /// chunks counted on the first.
 fn run_pass<S>(
     spec: &ScanSpec,
+    population: Option<&str>,
     stats: &[&StatSpec],
     s: &S,
     panels: &[Panel],
@@ -941,9 +1218,9 @@ where
     debug_assert_eq!(stats.len(), <S::Out as Outputs>::N);
     let names: Vec<&str> = stats.iter().map(|st| st.stat.name()).collect();
     let label = if stats.len() > 1 {
-        format!("{}: ", names.join("+"))
+        format!("{}: ", named(population, &names.join("+")))
     } else {
-        label(spec, names[0])
+        label(spec, population, names[0])
     };
     // Chromosomes are independent: positions restart on each, and no decay
     // curve crosses from one to the next. Their chunks share one queue.
@@ -1004,7 +1281,7 @@ where
 
     let mut passes = Vec::new();
     for (st, keep) in stats.iter().zip(keep) {
-        let mut pass = finish_stat(spec, st, panels, keep, log)?;
+        let mut pass = finish_stat(spec, population, st, panels, keep, log)?;
         if passes.is_empty() {
             pass.label = stats
                 .iter()
@@ -1294,18 +1571,20 @@ impl<'a> Rows<'a> {
 /// normalisation and windows from the kept totals.
 fn finish_stat(
     spec: &ScanSpec,
+    population: Option<&str>,
     stat: &StatSpec,
     panels: &[Panel],
     keep: Keep,
     log: &mut RunLog,
 ) -> Result<Pass, String> {
-    let label = label(spec, stat.stat.name());
+    let label = label(spec, population, stat.stat.name());
     let counts: Vec<[usize; 4]> = keep
         .counts
         .into_iter()
         .map(|m| m.into_inner().unwrap())
         .collect();
     let mut outcome = unwritten(stat, panels, &counts, &label, log);
+    outcome.population = population.map(String::from);
 
     let t_norm_start = Instant::now();
     let mut stages = Stages::new();
@@ -1343,6 +1622,8 @@ fn finish_stat(
         log.detail(format!("{label}norm stages: {}", stages.line()));
     }
     Ok(Pass {
+        stat: stat.stat.name(),
+        population: population.map(String::from),
         norm: t_norm,
         outcome,
         ..Pass::default()
@@ -1380,11 +1661,10 @@ fn unwritten(
     }
 }
 
-/// Read the VCF with `read`'s filter; the Input section's rows say what
-/// the filters did.
-fn load(spec: &ScanSpec, read: &ReadSpec, log: &mut RunLog) -> Result<(Vec<Panel>, Block), String> {
+/// A read's panels from its parsed VCF, and the Input section's rows, which
+/// say what the filters did.
+fn load(read: &ReadSpec, v: Vcf, log: &mut RunLog) -> (Vec<Panel>, Block, u64) {
     let filter = &read.filter;
-    let v = read_vcf(&spec.vcf, filter, spec.threads).map_err(|e| format!("{}: {e}", spec.vcf))?;
     let mut panels = v.panels;
     for p in &mut panels {
         p.core_maf = read.core_maf;
@@ -1397,7 +1677,9 @@ fn load(spec: &ScanSpec, read: &ReadSpec, log: &mut RunLog) -> Result<(Vec<Panel
         b.row(
             "samples",
             format!("{kept} of {}", v.samples_in_file),
-            if pops.ref_pop.is_empty() {
+            if read.name.is_some() {
+                "read (--pops)".to_string()
+            } else if pops.ref_pop.is_empty() {
                 "read (--pop)".to_string()
             } else {
                 format!(
@@ -1439,7 +1721,8 @@ fn load(spec: &ScanSpec, read: &ReadSpec, log: &mut RunLog) -> Result<(Vec<Panel
             thousands(t.rows)
         ));
     }
-    Ok((panels, b))
+    let dropped = t.rows.saturating_sub(t.kept);
+    (panels, b, dropped)
 }
 
 /// How the loci are spaced, against the bounds this read's statistics count

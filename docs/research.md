@@ -516,6 +516,11 @@ they use.*
   p-values from a simulated null. Data: the neutral
   sets and the simulated human genomes of Section 3.34, YRI and CEU on
   the 22 autosomes, and the chicken panel.
+- **3.45.** Whether a run of several populations (`--pops`) writes for
+  each what a run of its own writes, and what the shared parse costs a
+  run of one population in instructions. Data: chromosome 19 of the 1000
+  Genomes high-coverage panel with all 3,202 individuals in 26
+  populations, and a simulated panel of 50 individuals.
 
 ## 3. Results
 
@@ -5094,6 +5099,74 @@ each condition (their range). All genomes are those of Table 122.*
   size was not measured. The chicken panel has no simulated twin on a
   map, and the line has four sets.
 
+### 3.45 Several populations in one run
+
+`--pops` scans every population of a VCF in one run and fills the panels
+of all of them from one parse of the file. This experiment checked that
+each population's files equal those of a run of its own with `--pop`, on
+real data and for each way the file is read, and counted what the shared
+parse costs a run of one population. It used houki 1.3.0. No time was
+measured.
+
+The data are the biallelic SNPs of chromosome 19 of the 1000 Genomes
+high-coverage phased panel with all 3,202 individuals, 1,380,923 rows in a
+bgzip-compressed VCF with an index, and the panel's 26 populations, of 74
+to 179 individuals. At the default MAF of 0.05 a population keeps 125,305
+(JPT) to 206,031 (MSL) loci.
+
+Each comparison is one run with `--pops` against one run per population
+with `--pop <its samples> --out <PREFIX>.<POP>`, at the defaults and 24
+threads. For each statistic the output, the normalised file and the
+windows file were compared byte for byte. The log and the settings
+records name the run and were not compared.
+
+*Table 125. Files of a `--pops` run against those of one `--pop` run per
+population. In the second row nSL has no bound in base pairs, so the
+whole chromosome is read from its first row. In the third the read starts
+within the chromosome, and each population is given about 140,000 of the
+rows.*
+
+| read | statistics | populations | files | identical |
+|---|---|---|---|---|
+| the whole file | iHS, nSL, iHH12 | 26 | 234 | 234 |
+| chr19:20–24 Mb, by the index | iHS, nSL | CEU, CHB, YRI | 18 | 18 |
+| chr19:20–24 Mb, by the index | iHS | CEU, CHB, FIN, YRI | 12 | 12 |
+
+The parse that serves several populations is also the parse of every
+other run, as the case of one. Its cost there was counted in instructions
+with callgrind, at one thread, on a simulated panel of 50 individuals and
+23,649 rows, against the same source without the change.
+
+*Table 126. Instructions of a run before and after the change to the
+parse. The first row is an ordinary run. The others score almost nothing
+(`--ihs --max-extend 1 --no-norm`), so that the load is most of the run.
+`GT:DP` is the same panel with a second FORMAT field in every genotype.*
+
+| run | before | after | change |
+|---|---|---|---|
+| `--ihs --nsl`, every sample | 1,026,735,170 | 1,027,576,720 | +0.08% |
+| load: every sample | 290,252,600 | 291,654,020 | +0.48% |
+| load: `--region`, 4 of 10 Mb | 124,522,237 | 125,205,809 | +0.55% |
+| load: `--pop`, 25 samples | 231,392,563 | 229,362,910 | −0.88% |
+| load: `GT:DP`, every sample | 385,386,141 | 378,759,367 | −1.72% |
+| load: `GT:DP`, `--pop` | 310,776,739 | 305,473,142 | −1.71% |
+
+- **Every file is identical.** All 264 files of the three comparisons
+  equal those of the separate runs, with the file read from its start and
+  through the index.
+- **A run of one population costs about as much as before.** An ordinary
+  run takes 0.08% more instructions. The load alone takes about 0.5% more
+  when every sample is read and 0.9% to 1.7% fewer with a sample list or a
+  second FORMAT field. Two counts of the same run differ by about 0.001%.
+- **Memory is the sum of the populations' panels.** At 24 threads the
+  run of 26 populations peaked at 276 MiB, and the runs of one population
+  at 58 to 84 MiB.
+- **What was not run.** No time was measured. The test suite compares a
+  `--pops` run with separate runs on two small simulated files, at one and
+  four threads, with `--gzip`, `--keep-low-freq`, a region, unphased
+  genotypes and standard input. On real data there was no file with
+  several chromosomes, no unphased file and no `--ancestral`.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.** In most
@@ -5359,6 +5432,16 @@ and its run time at 64 parallel jobs unless stated.*
   --files <outputs>` (iHH12: `right`) and `tails real <label> <the .norm
   files>`. The scans take a minute at four jobs of eight threads and the
   normalisations eight minutes.
+- **3.45.** Table 125: `houki --ihs --nsl --ihh12 <chr19 VCF> --pops
+  <samples and populations> --out multi/m`, per population `houki --ihs
+  --nsl --ihh12 <chr19 VCF> --pop <its samples> --out sep/m.<POP>`, and
+  `cmp` of every file but the logs and the settings records. The region
+  rows add `--region chr19:20000000-24000000` and `--only`. The input is
+  the pooled chromosome 19 of `bench/scenarios.py prepare`. The 26
+  separate runs take about five minutes at 24 threads on a busy machine.
+  Table 126: `valgrind --tool=callgrind houki <panel> --ihs --max-extend 1
+  --threads 1 --no-norm --out /dev/null` with the options of each row, on
+  `data/bench/small.vcf`, for a build of each source.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.

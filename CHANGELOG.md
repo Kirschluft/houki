@@ -6,6 +6,16 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [1.3.0] - 2026-12-26
 
+### Populations
+
+- `--pops FILE` scans every population of a VCF in one run. The file names
+  a sample and its population on each line, and the VCF is read once. Each
+  population gets the files a run with `--pop` and `--out <PREFIX>.<POP>`
+  writes, byte for byte, and its own settings record. `--only NAME,...`
+  scans some of the populations.
+- `houki norm` warns when the files it normalises together were scanned
+  on different samples.
+
 ### Fixed
 
 - `houki norm` stops when the rows of a chromosome are not sorted by
@@ -68,6 +78,8 @@ follow [Semantic Versioning](https://semver.org/).
   largest absolute score, which is another one in many windows. The column
   is part of `--layout detail`, the default, so the windows files of an
   iHH12 scan differ from 1.2.0's in that column.
+- The log's `timings` lines name the statistic they time. Before, a
+  statistic that could not be scored shifted the names of those after it.
 
 ### Reports
 
@@ -94,6 +106,10 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Tools
 
+- `scripts/simnull.py` reads the files of one population and stops where
+  `--scan-output` holds the scans of several, which it used to read as
+  parts of one scan. `--population NAME` picks one population of a
+  `--pops` run and takes its samples from the `--pops` file.
 - `scripts/simnull.py` reads a scan that was split into parts, by chromosome
   or by region, as one scan. Every part's windows get a `p` in
   `windows.tsv`, and the check of the null's scale uses the loci of all

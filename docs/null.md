@@ -88,6 +88,10 @@ cannot give stays with you.
 | `--map` | `--map`. The simulated regions are then scanned on that map too |
 | the statistics, the options, the normalisation | from `--scan-output` |
 
+`--population NAME` picks one population where the `--scan-output` directory
+holds the scans of several, as a `--pops` run writes them. The population's
+samples are then read from the `--pops` file, so no `--pop` is needed.
+
 `--stats` picks among the statistics of your scan, and `--houki-args "..."`
 adds options to the record's or replaces them. Without `--scan-output`, or
 for output of a houki that wrote no record, name both yourself:

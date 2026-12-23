@@ -239,6 +239,9 @@ None of these changes the output of a run that does not use them.
   run per chromosome, then `selscan norm --files`.
 - **Samples (`--pop`).** Only the listed samples are used. With selscan,
   cut the VCF with `bcftools view -S`, which gives byte-identical output.
+- **Several populations (`--pops`).** Every population of a file is
+  scanned in one run, each as with `--pop`. With selscan, this takes one
+  cut VCF and one run per population.
 - **Regions (`--region`).** A region is scored exactly as in a
   whole-chromosome run. With selscan, you would cut the VCF with
   `bcftools view -r`, which changes the loci near the cut. With an index,

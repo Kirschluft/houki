@@ -1611,6 +1611,280 @@ def a_null_whose_haplotypes_do_not_fit_the_panel_is_named(binary):
         assert len(warn) == 1 and "ihh12" in warn[0], said
 
 
+def scan_of(d: pathlib.Path, prefix: str, stats=("ihs",), norm_apart=False, **input) -> None:
+    """The files and the settings record of one scan, written by hand: what
+    houki writes, as far as the script reads it. With norm_apart the scan did
+    not normalise, and `houki norm` wrote a record of its own, which says
+    nothing about the samples."""
+    scan: dict = {}
+    for st in stats:
+        out = f"{prefix}.{st}.out"
+        norm = f"{out}.100bins.norm"
+        ihs_norm(d / norm, 0.001, n=5)
+        (d / out).write_text("")
+        scan[st] = {"files": [{"out": out, "norm": None if norm_apart else norm}],
+                    "scan": {"maf": 0.05}, "norm": {"bins": 100}}
+        if norm_apart:
+            (d / f"{norm}.settings.json").write_text(json.dumps(
+                {"format": 1, "command": "norm", "input": {"files": [out]},
+                 "statistics": {st: {"files": [{"out": out, "norm": norm}],
+                                     "scan": {"maf": 0.05}, "norm": {"bins": 100}}}}))
+    (d / f"{prefix}.settings.json").write_text(json.dumps(
+        {"format": 1, "command": "scan", "input": {"vcf": "panel.vcf", **input},
+         "statistics": scan}))
+
+
+def parts_of(d: pathlib.Path, population=None) -> list:
+    return [n.name for n, _ in S.scan_parts(str(d), "ihs", population)["parts"]]
+
+
+def refused(call, *said) -> None:
+    try:
+        call()
+    except S.Fail as e:
+        for word in said:
+            assert word in str(e), (word, str(e))
+    else:
+        raise AssertionError(f"no Fail, expected one saying {said}")
+
+
+def scans_of_several_sample_sets_are_not_pooled():
+    """Runs that read different samples are not parts of one scan, whether
+    they were given different --pop files or were one --pops run."""
+    def names(*prefixes):
+        return [f"{p}.ihs.out.100bins.norm" for p in prefixes]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = pathlib.Path(tmp)
+        # Two --pop runs: no population to choose by.
+        d = tmp / "pop"
+        d.mkdir()
+        scan_of(d, "a", pop="lists/yri.txt")
+        scan_of(d, "b", pop="lists/ceu.txt")
+        refused(lambda: S.scan_parts(str(d), "ihs"), "several populations", "yri.txt",
+                "ceu.txt", "one directory per run")
+        refused(lambda: parts_of(d, "YRI"), "YRI", "one directory per run")
+
+        # A --pops run of three populations.
+        for norm_apart in (False, True):
+            d = tmp / f"pops{int(norm_apart)}"
+            d.mkdir()
+            for name in ("YRI", "CEU", "CHB"):
+                scan_of(d, f"run.{name}", norm_apart=norm_apart, pop=None, pops="pops.tsv",
+                        population=name)
+            refused(lambda: S.scan_parts(str(d), "ihs"), "several populations", "YRI", "CEU",
+                    "CHB", "--population NAME")
+            assert parts_of(d, "CEU") == names("run.CEU"), parts_of(d, "CEU")
+            assert S.record_entry(str(d), "ihs", "CEU")["files"][0]["out"] == "run.CEU.ihs.out"
+            refused(lambda: parts_of(d, "GBR"), "GBR", "YRI", "CEU", "CHB")
+
+        # One population split by chromosome pools as before, and takes its
+        # own name only.
+        d = tmp / "split"
+        d.mkdir()
+        for c in "12":
+            scan_of(d, f"chr{c}.YRI", pop=None, pops="pops.tsv", population="YRI",
+                    vcf=f"chr{c}.vcf")
+        both = names("chr1.YRI", "chr2.YRI")
+        assert parts_of(d) == both and parts_of(d, "YRI") == both, parts_of(d)
+        refused(lambda: parts_of(d, "CEU"), "CEU", "YRI")
+        d = tmp / "plain"
+        d.mkdir()
+        for c in "12":
+            scan_of(d, f"chr{c}", pop="yri.txt", vcf=f"chr{c}.vcf")
+        assert parts_of(d) == names("chr1", "chr2"), parts_of(d)
+        refused(lambda: parts_of(d, "YRI"), "YRI", "yri.txt")
+
+        # Populations and chromosomes: the chosen population's parts only.
+        d = tmp / "both"
+        d.mkdir()
+        for c in "12":
+            for name in ("YRI", "CEU", "CHB"):
+                scan_of(d, f"chr{c}.{name}", pop=None, pops="pops.tsv", population=name,
+                        vcf=f"chr{c}.vcf")
+        assert parts_of(d, "CHB") == names("chr1.CHB", "chr2.CHB"), parts_of(d, "CHB")
+
+
+def one_population_of_your_scan_is_chosen(binary):
+    """--population picks the scans of one population of a --pops run, is
+    shown in the summary and comes back with --params."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, rows=600, missing=0.0, gq=(99,))
+        (d / "const.yaml").write_text(CONST)
+        (d / "pops.tsv").write_text("".join(f"s{i} {'AB'[i % 2]}\n" for i in range(12)))
+        scan = d / "scan"
+        scan.mkdir()
+        for name, stat, maf in (("A", "--ihs", "0.1"), ("B", "--nsl", "0.05")):
+            houki_run(binary, str(vcf), stat, "--maf", maf, "--out", str(scan / f"run.{name}"))
+            path = scan / f"run.{name}.settings.json"
+            rec = json.loads(path.read_text())
+            rec["input"].update(pops=str(d / "pops.tsv"), population=name)
+            path.write_text(json.dumps(rec))
+        base = ["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                "--rec", "1e-8", "--houki", binary, "--length", "200000", "--replicates", "1"]
+        out = d / "null"
+        r = run([*base, "--out", str(out), "--scan-output", str(scan), "--population", "A"])
+        assert r.returncode == 0, r.stderr
+        # Statistics, options and files are population A's.
+        assert "neutral null for ihs\n" in r.stderr, r.stderr
+        assert "--maf 0.1" in r.stderr and "population A" in r.stderr, r.stderr
+        saved = json.loads((out / "params.json").read_text())["settings"]
+        assert saved["population"] == "A", saved
+        again = ["--params", str(out / "params.json"), "--out", str(out), "--houki", binary]
+        r = run([*again, "--scan-output", str(scan)])
+        assert r.returncode == 0 and "population A" in r.stderr, r.stderr
+        # Without your scan there is nothing to choose from, and the saved
+        # name does not stop the run.
+        r = run([*again, "--dry-run"])
+        assert r.returncode == 0, r.stderr
+        r = run([*base, "--out", str(d / "x"), "--stats", "ihs", "--population", "A"])
+        assert r.returncode == 2 and "--scan-output" in r.stderr, r.stderr
+        r = run([*base, "--out", str(d / "x"), "--scan-output", str(scan), "--population", "C"])
+        assert r.returncode == 2 and "A, B" in r.stderr, r.stderr
+        assert "Traceback" not in r.stderr, r.stderr
+
+
+def the_samples_of_a_population_come_from_the_pops_file(binary):
+    """With --population the script needs no --pop file: the population's
+    samples are read from --pops, or from the file the scan's record names."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, rows=600, missing=0.0, gq=(99,))
+        (d / "const.yaml").write_text(CONST)
+        lines = ["# sample population", "s7 A", "s0 B", "", "s1 A north", "s2 B",
+                 "# s4 A", "s3\tA\tsouth extra"]
+        pops = d / "pops.tsv"
+        pops.write_text("\n".join(lines) + "\n")
+        a = ["s7", "s1", "s3"]
+
+        def scan_dir(name: str, recorded) -> pathlib.Path:
+            where = d / name
+            where.mkdir()
+            (d / "a.txt").write_text("\n".join(a) + "\n")
+            houki_run(binary, str(vcf), "--ihs", "--pop", str(d / "a.txt"), "--out",
+                      str(where / "run.A"))
+            path = where / "run.A.settings.json"
+            rec = json.loads(path.read_text())
+            rec["input"].update(pop=None, pops=recorded, population="A")
+            path.write_text(json.dumps(rec))
+            return where
+
+        scan = scan_dir("scan", str(pops))
+        lost = scan_dir("lost", str(d / "gone.tsv"))
+        base = ["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                "--rec", "1e-8", "--houki", binary, "--length", "200000", "--replicates", "1"]
+
+        def go(out, *args, where=scan):
+            return run([*base, "--out", str(d / out), "--scan-output", str(where), *args])
+
+        def listed(out):
+            return (d / out / "population.A.txt").read_text().split("\n")[:-1]
+
+        # The record's file, and a dry run that writes nothing.
+        r = go("dry", "--population", "A", "--dry-run")
+        assert r.returncode == 0, r.stderr
+        assert not (d / "dry").exists()
+        assert "3 samples of population A" in r.stderr and str(pops) in r.stderr, r.stderr
+        r = go("null", "--population", "A")
+        assert r.returncode == 0, r.stderr
+        assert listed("null") == a, listed("null")
+        assert "A (3 individuals)" in r.stderr, r.stderr
+        saved = json.loads((d / "null/params.json").read_text())["settings"]
+        assert saved["pops"] == str(pops) and saved["pop"] is None, saved
+
+        # --params takes the same samples, with your scan or without it.
+        again = ["--params", str(d / "null/params.json"), "--out", str(d / "null"),
+                 "--houki", binary]
+        for more in (["--scan-output", str(scan)], []):
+            r = run([*again, *more])
+            assert r.returncode == 0 and "reusing the 1 regions" in r.stderr, r.stderr
+            assert "3 samples of population A" in r.stderr, r.stderr
+        # A user's own list wins over the saved pops file.
+        r = run([*again, "--pop", str(d / "a.txt"), "--dry-run"])
+        assert r.returncode == 2 and "other settings" in r.stderr, r.stderr
+        assert "--pops" not in r.stderr.split("other settings")[0], r.stderr
+
+        # --pops names another file, and stands for a record's missing one.
+        other = d / "other.tsv"
+        other.write_text("s5 A\ns4 A\n")
+        r = go("other", "--population", "A", "--pops", str(other), where=lost)
+        assert r.returncode == 0, r.stderr
+        assert listed("other") == ["s5", "s4"], listed("other")
+
+        # The file edited since, or another population's samples: no reuse.
+        kept = pops.read_text()
+        pops.write_text("s7 A\ns1 A\ns5 A\n")
+        r = go("null", "--population", "A")
+        assert r.returncode == 2 and "changed" in r.stderr, r.stderr
+        pops.write_text(kept)
+
+        def refused(said, *args, where=scan):
+            r = go("x", *args, where=where)
+            assert r.returncode == 2 and "Traceback" not in r.stderr, r.stderr
+            assert len(r.stderr.strip().splitlines()) == 1, r.stderr
+            for word in said:
+                assert word in r.stderr, (word, r.stderr)
+
+        refused(["gone.tsv", "--pops FILE", "--pop FILE"], "--population", "A", where=lost)
+        nameless = scan_dir("nameless", None)
+        refused(["--pops FILE", "--pop FILE"], "--population", "A", where=nameless)
+        other.write_text("s5 C\ns4 D\n")
+        refused(["no population A", "C, D"], "--population", "A", "--pops", str(other))
+        other.write_text("# x\ns5 A\n\ns4\n")
+        refused([f"{other}", "line 4"], "--population", "A", "--pops", str(other))
+        other.write_text("t1 A\n")
+        refused(["VCF", "population A"], "--population", "A", "--pops", str(other))
+        refused(["--pops", "--population"], "--pops", str(pops))
+        refused(["--pops", "--pop "], "--population", "A", "--pops", str(pops), "--pop",
+                str(d / "a.txt"))
+        refused(["--pops", "no such file"], "--population", "A", "--pops", str(d / "no"))
+
+        # With --pop the user's list wins and no pops file is needed.
+        (d / "two.txt").write_text("s8\ns9\n")
+        r = go("own", "--population", "A", "--pop", str(d / "two.txt"), where=lost)
+        assert r.returncode == 0, r.stderr
+        assert "2 samples of --pop" in r.stderr, r.stderr
+        assert not (d / "own/population.A.txt").exists()
+
+
+def a_pops_scan_of_houki_is_read_by_population(binary):
+    """What houki --pops writes is what --population reads: a record for each
+    population, which names the pops file, and that file's samples."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, rows=600, missing=0.0, gq=(99,))
+        (d / "const.yaml").write_text(CONST)
+        a, b = ["s9", "s0", "s4", "s2", "s6", "s11"], ["s1", "s3", "s5", "s7", "s8", "s10"]
+        pops = d / "pops.tsv"
+        pops.write_text("# sample population\n"
+                        + "".join(f"{x}\tA\n{y}\tB extra\n" for x, y in zip(a, b)))
+        scan = d / "scan"
+        scan.mkdir()
+        houki_run(binary, str(vcf), "--ihs", "--maf", "0.1", "--pops", str(pops), "--out",
+                  str(scan / "run"))
+        for name in ("A", "B"):
+            rec = json.loads((scan / f"run.{name}.settings.json").read_text())
+            assert rec["input"]["population"] == name and rec["input"]["pop"] is None, rec
+            assert rec["input"]["pops"] == str(pops), rec["input"]
+        base = ["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                "--rec", "1e-8", "--houki", binary, "--length", "200000", "--replicates", "1",
+                "--scan-output", str(scan)]
+        r = run([*base, "--out", str(d / "x")])
+        assert r.returncode == 2 and "several populations: A, B" in r.stderr, r.stderr
+        r = run([*base, "--out", str(d / "null"), "--population", "B"])
+        assert r.returncode == 0, r.stderr
+        assert "6 samples of population B" in r.stderr and "--maf 0.1" in r.stderr, r.stderr
+        assert (d / "null/population.B.txt").read_text().split() == b
+        # The simulated regions are scanned with the scan's options and not
+        # with its populations.
+        used = json.loads((d / "null/params.json").read_text())["settings"]
+        assert "--pops" not in str(used["houki_args"]), used
+
+
 def main():
     binary = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / "target/release/houki")
     tests = [
@@ -1649,6 +1923,10 @@ def main():
         lambda: options_at_their_defaults_are_left_out(binary),
         lambda: a_scan_in_parts_is_read_whole(binary),
         lambda: a_null_whose_haplotypes_do_not_fit_the_panel_is_named(binary),
+        scans_of_several_sample_sets_are_not_pooled,
+        lambda: one_population_of_your_scan_is_chosen(binary),
+        lambda: the_samples_of_a_population_come_from_the_pops_file(binary),
+        lambda: a_pops_scan_of_houki_is_read_by_population(binary),
     ]
     for t in tests:
         t()

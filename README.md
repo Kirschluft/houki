@@ -172,12 +172,13 @@ Sign: iHS above 0 means the derived allele (1) has the longer haplotypes. rehh
   and Voight et al. (2006) use the opposite sign
 ```
 
-One run can compute several statistics, and two populations can come from
-the same VCF.
+One run can compute several statistics, two populations can come from
+the same VCF, and `--pops` scans every population of a VCF in one run.
 
 ```sh
 houki --ihs --nsl --h12 genome.vcf.gz --out run
 houki --xpehh --xpnsl all.vcf.gz --pop YRI.txt --ref-pop CEU.txt --out yri_ceu
+houki --ihs --nsl all.vcf.gz --pops populations.txt --out all
 ```
 
 ## Statistics

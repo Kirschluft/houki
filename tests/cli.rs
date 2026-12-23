@@ -3455,3 +3455,484 @@ fn a_default_the_setup_guide_advises_against_is_hinted() {
     let (_, err) = run(&d, &[vcf.to_str().unwrap(), "--ihs", "--out", "c"]);
     assert!(!err.contains("nSL curves"), "{err}");
 }
+
+/// The sample names on a VCF's #CHROM line.
+fn samples_of(vcf: &str) -> Vec<String> {
+    let header = vcf.lines().find(|l| l.starts_with("#CHROM")).unwrap();
+    header.split('\t').skip(9).map(String::from).collect()
+}
+
+/// Populations A, B and C of 7, 9 and 3 samples, A's out of the VCF's column
+/// order, and the --pops file that interleaves their lines.
+fn three_populations(samples: &[String]) -> (Vec<(&'static str, Vec<String>)>, String) {
+    assert!(samples.len() >= 20);
+    let pick = |at: &[usize]| at.iter().map(|&i| samples[i].clone()).collect::<Vec<_>>();
+    let pops = vec![
+        ("A", pick(&[12, 3, 0, 7, 19, 5, 9])),
+        ("B", pick(&[1, 2, 4, 6, 8, 10, 11, 13, 14])),
+        ("C", pick(&[15, 16, 17])),
+    ];
+    let mut file = String::from("# sample population\n\n");
+    for i in 0..9 {
+        for (name, list) in &pops {
+            if let Some(s) = list.get(i) {
+                file += &format!("{s}\t{name} a further word\n");
+            }
+        }
+    }
+    (pops, file)
+}
+
+/// A --pops run of `args` on `vcf` writes, for each population, what a run of
+/// it alone with --pop writes.
+fn pops_matches_separate_runs(name: &str, vcf: &str, args: &[&str]) -> PathBuf {
+    let d = dir(name);
+    let (pops, file) = three_populations(&samples_of(vcf));
+    std::fs::write(d.join("in.vcf"), vcf).unwrap();
+    std::fs::write(d.join("pops.txt"), file).unwrap();
+    let all = [
+        &["in.vcf", "--pops", "pops.txt", "--out", "multi"][..],
+        args,
+    ]
+    .concat();
+    let (code, err) = run(&d, &all);
+    assert_eq!(code, Some(0), "{args:?}: {err}");
+    for (p, list) in &pops {
+        let pop = format!("{p}.txt");
+        std::fs::write(d.join(&pop), list.join("\n") + "\n").unwrap();
+        let out = format!("sep.{p}");
+        let one = [&["in.vcf", "--pop", &pop, "--out", &out][..], args].concat();
+        let (code, err) = run(&d, &one);
+        assert_eq!(code, Some(0), "{args:?} {p}: {err}");
+    }
+    let listed = files(&d);
+    assert!(listed.contains(&"multi.log".to_string()), "{listed:?}");
+    for (p, _) in &pops {
+        let of = |prefix: &str| -> Vec<String> {
+            listed
+                .iter()
+                .filter_map(|f| f.strip_prefix(&format!("{prefix}.{p}.")))
+                .filter(|f| *f != "log")
+                .map(String::from)
+                .collect()
+        };
+        let written = of("multi");
+        assert_eq!(written, of("sep"), "{args:?} {p}");
+        assert!(
+            written.iter().any(|f| f.contains(".windows")),
+            "{name} {args:?} {p}: {written:?}"
+        );
+        for f in &written {
+            if f == "settings.json" {
+                continue;
+            }
+            let read = |prefix: &str| std::fs::read(d.join(format!("{prefix}.{p}.{f}"))).unwrap();
+            assert!(read("multi") == read("sep"), "{args:?} {p} {f} differs");
+        }
+        let multi = record(&d.join(format!("multi.{p}.settings.json")));
+        let sep = record(&d.join(format!("sep.{p}.settings.json")));
+        let stats = |r: &Value| match r.get("statistics") {
+            Some(Value::Map(m)) => m.clone(),
+            _ => panic!("no statistics"),
+        };
+        let (a, b) = (stats(&multi), stats(&sep));
+        assert_eq!(a.len(), b.len());
+        for ((stat, x), (other, y)) in a.iter().zip(&b) {
+            assert_eq!(stat, other);
+            for key in ["scan", "norm", "windows", "norm_args"] {
+                assert!(x.get(key).is_some(), "{stat} {key}");
+                assert_eq!(x.get(key), y.get(key), "{args:?} {p} {stat} {key}");
+            }
+        }
+        let text = |path: &[&str]| multi.at(path).and_then(Value::as_str);
+        assert_eq!(text(&["input", "population"]), Some(*p));
+        assert_eq!(text(&["input", "pops"]), Some("pops.txt"));
+        assert_eq!(multi.at(&["input", "pop"]), Some(&Value::Null));
+        assert!(
+            text(&["output", "out"])
+                .unwrap()
+                .ends_with(&format!("multi.{p}"))
+        );
+    }
+    d
+}
+
+#[test]
+fn pops_writes_what_a_run_of_each_population_writes() {
+    let stats = ["--ihs", "--nsl", "--ihh12", "--h12"];
+    let window = ["--h12-window", "50", "--h12-step", "10"];
+    for (name, chrom) in [("tiny", "1"), ("twochrom", "chrA")] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/{name}.vcf"));
+        let vcf = std::fs::read_to_string(path).unwrap();
+        let base = [&stats[..], &window].concat();
+        for threads in ["1", "4"] {
+            for gzip in [&[][..], &["--gzip"]] {
+                let args = [&base[..], &["--threads", threads], gzip].concat();
+                let case = format!("pops_{name}_{threads}_{}", gzip.len());
+                pops_matches_separate_runs(&case, &vcf, &args);
+            }
+        }
+        let keep = [&base[..], &["--keep-low-freq"]].concat();
+        pops_matches_separate_runs(&format!("pops_{name}_keep"), &vcf, &keep);
+        let span = format!("{chrom}:200000-1200000");
+        let region = [&base[..], &["--region", &span]].concat();
+        pops_matches_separate_runs(&format!("pops_{name}_region"), &vcf, &region);
+        // The same genotypes, unphased: only the data lines have a tab before
+        // each of them.
+        let unphased: String = vcf
+            .lines()
+            .map(|l| {
+                if l.starts_with('#') {
+                    format!("{l}\n")
+                } else {
+                    format!("{}\n", l.replace('|', "/"))
+                }
+            })
+            .collect();
+        let args = ["--unphased", "--ihs", "--nsl"];
+        pops_matches_separate_runs(&format!("pops_{name}_unphased"), &unphased, &args);
+    }
+}
+
+#[test]
+fn pops_reads_the_vcf_once_so_from_standard_input_too() {
+    // Every population's panels come from one parse of the file: standard
+    // input gives the outputs a file gives.
+    use std::io::Write;
+    use std::process::Stdio;
+    let d = dir("pops_stdin");
+    let vcf = std::fs::read(fixture()).unwrap();
+    let (_, file) = three_populations(&samples_of(&String::from_utf8_lossy(&vcf)));
+    std::fs::write(d.join("pops.txt"), file).unwrap();
+    let args = ["--ihs", "--nsl", "--pops", "pops.txt", "--threads", "4"];
+    houki(&d, &[&args[..], &["--out", "file"]].concat());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_houki"))
+        .current_dir(&d)
+        .args(["-", "--out", "piped"])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&vcf).unwrap();
+    let out = child.wait_with_output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let listed = files(&d);
+    let mut compared = 0;
+    for f in listed.iter().filter_map(|f| f.strip_prefix("file.")) {
+        if f == "log" || f.ends_with("settings.json") {
+            continue;
+        }
+        let read = |prefix: &str| std::fs::read(d.join(format!("{prefix}.{f}"))).unwrap();
+        assert!(read("file") == read("piped"), "{f} differs");
+        compared += 1;
+    }
+    // Three populations, two statistics: output, normalised, windows.
+    assert_eq!(compared, 18, "{listed:?}");
+}
+
+#[test]
+fn pops_names_its_report_lines_and_records() {
+    let d = dir("pops_report");
+    let vcf = std::fs::read_to_string(fixture()).unwrap();
+    let (_, file) = three_populations(&samples_of(&vcf));
+    std::fs::write(d.join("pops.txt"), &file).unwrap();
+    let args = ["--ihs", "--nsl", "--pops", "pops.txt", "--out", "multi"];
+    houki(&d, &args);
+    let log = squash(&std::fs::read_to_string(d.join("multi.log")).unwrap());
+    for says in [
+        "populations A, B, C",
+        "populations: A, B, C",
+        "as JSON in multi.<POP>.settings.json",
+        "Input for A",
+        "Input for C",
+        "A iHS + nSL",
+        "timings (A ihs)",
+        "timings (C nsl)",
+    ] {
+        assert!(log.contains(says), "{says}: {log}");
+    }
+    assert!(!d.join("multi.settings.json").exists());
+    // houki norm finds a population's record beside its output.
+    let (code, err) = run(&d, &["norm", "--ihs", "--files", "multi.A.ihs.out"]);
+    assert_eq!(code, Some(0), "{err}");
+    let scan = |f: &str| {
+        record(&d.join(f))
+            .at(&["statistics", "ihs", "scan"])
+            .cloned()
+    };
+    assert_eq!(
+        scan("multi.A.ihs.out.100bins.norm.settings.json"),
+        scan("multi.A.settings.json")
+    );
+    // --only keeps the named populations, in the file's order.
+    let d = dir("pops_only");
+    std::fs::write(d.join("pops.txt"), &file).unwrap();
+    houki(&d, &[&args[..], &["--only", "B,B"]].concat());
+    let listed = files(&d);
+    assert!(listed.contains(&"multi.B.settings.json".to_string()));
+    assert!(
+        listed
+            .iter()
+            .all(|f| f.starts_with("multi.B.") || f == "multi.log" || f == "pops.txt"),
+        "{listed:?}"
+    );
+    houki(&d, &[&args[..], &["--only", "C", "--only", "A"]].concat());
+    let log = std::fs::read_to_string(d.join("multi.log")).unwrap();
+    assert!(log.contains("populations: A, C"), "{log}");
+    // A run without --pops has no record of populations.
+    houki(&d, &["--ihs", "--out", "plain"]);
+    let plain = record(&d.join("plain.settings.json"));
+    assert!(plain.at(&["input", "pops"]).is_none());
+    assert!(plain.at(&["input", "population"]).is_none());
+}
+
+#[test]
+fn pops_goes_on_past_a_population_it_cannot_score() {
+    // tsk_18 made homozygous for the reference everywhere: no site to score.
+    let d = dir("pops_unscorable");
+    let vcf: String = std::fs::read_to_string(fixture())
+        .unwrap()
+        .lines()
+        .map(|l| {
+            if l.starts_with('#') {
+                return format!("{l}\n");
+            }
+            let mut f: Vec<&str> = l.split('\t').collect();
+            f[9 + 18] = "0|0";
+            format!("{}\n", f.join("\t"))
+        })
+        .collect();
+    std::fs::write(d.join("in.vcf"), &vcf).unwrap();
+    let (_, file) = three_populations(&samples_of(&vcf));
+    std::fs::write(d.join("pops.txt"), format!("tsk_18 Z\n{file}")).unwrap();
+    let args = [
+        "in.vcf", "--ihs", "--nsl", "--pops", "pops.txt", "--out", "m",
+    ];
+    let (code, err) = run(&d, &args);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(squash(&err).contains("no sites to score"), "{err}");
+    let log = std::fs::read_to_string(d.join("m.log")).unwrap();
+    assert!(log.contains("timings (A ihs)"), "{log}");
+    assert!(!log.contains("timings (Z"), "{log}");
+    assert!(d.join("m.C.ihs.out").exists());
+    let z = record(&d.join("m.Z.settings.json"));
+    let out = z.at(&["statistics", "ihs", "files"]).unwrap().as_list();
+    assert_eq!(out.unwrap()[0].get("out"), Some(&Value::Null));
+
+    // A run that fails at a later population removes the records of those it
+    // had already written over, and leaves the others.
+    std::fs::remove_file(d.join("m.B.ihs.out")).unwrap();
+    std::fs::create_dir(d.join("m.B.ihs.out")).unwrap();
+    let (code, err) = run(&d, &args);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("m.A.settings.json was removed"), "{err}");
+    assert!(!d.join("m.A.settings.json").exists());
+    assert!(d.join("m.B.settings.json").exists());
+    assert!(d.join("m.C.settings.json").exists());
+}
+
+#[test]
+fn pops_refuses_what_it_cannot_run() {
+    let d = dir("pops_rules");
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    std::fs::write(d.join("pops.txt"), "tsk_0 A\ntsk_1 A\ntsk_2 B\ntsk_3 B\n").unwrap();
+    std::fs::write(d.join("a.txt"), "tsk_0\ntsk_1\n").unwrap();
+    let pops = ["--pops", "pops.txt"];
+    for (args, says) in [
+        (&["--ihs", "--pop", "a.txt"][..], "--pop <FILE>"),
+        (&["--ihs", "--ref-pop", "a.txt"], "--ref-pop <FILE>"),
+        (&["--ihs", "--trace-chunks", "t.tsv"], "--trace-chunks"),
+        (&["--xpehh"], "--ref-pop"),
+        (&["--xpnsl"], "--ref-pop"),
+        (&["--rsb"], "--ref-pop"),
+        (&["--ihs", "--out", "x.out"], "prefix"),
+        (&["--ihs", "--nsl", "--out", "x.out.gz"], "prefix"),
+        (&["--ihs", "--only", "D"], "A, B"),
+    ] {
+        let (code, err) = run(&d, &[&[vcf][..], &pops, args].concat());
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(err.contains(says), "{args:?} should say {says}: {err}");
+    }
+    let (code, err) = run(&d, &[vcf, "--ihs", "--only", "A"]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("--pops"), "{err}");
+    for (text, says) in [
+        ("tsk_0 A\ntsk_1\n", "line 2"),
+        ("tsk_0 A\ntsk_0 A\n", "tsk_0 is listed twice"),
+        ("tsk_0 A\ntsk_0 B\n", "tsk_0 is listed twice"),
+        ("# nothing\n\n", "lists no populations"),
+        ("tsk_0 a/b\n", "a/b"),
+        ("tsk_0 a\\b\n", "a\\b"),
+        ("tsk_0 .a\n", ".a"),
+        ("tsk_0 A.gz\n", "A.gz"),
+        ("tsk_0 Ab\ntsk_1 aB\n", "Ab and aB"),
+    ] {
+        std::fs::write(d.join("bad.txt"), text).unwrap();
+        let (code, err) = run(&d, &[vcf, "--ihs", "--pops", "bad.txt"]);
+        assert_eq!(code, Some(2), "{text:?}: {err}");
+        assert!(err.contains(says), "{text:?} should say {says}: {err}");
+    }
+    let (code, err) = run(&d, &[vcf, "--ihs", "--pops", "missing.txt"]);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("missing.txt"), "{err}");
+    assert_eq!(files(&d), ["a.txt", "bad.txt", "pops.txt"]);
+    // A sample the VCF does not have is named with its population.
+    std::fs::write(d.join("more.txt"), "tsk_0 A\ntsk_1 A\nnobody B\n").unwrap();
+    let (code, err) = run(&d, &[vcf, "--ihs", "--pops", "more.txt"]);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(
+        err.contains("1 sample of population B of --pops is not in the VCF's header"),
+        "{err}"
+    );
+}
+
+#[test]
+fn houki_norm_warns_of_files_of_different_samples() {
+    let d = dir("norm_samples");
+    let vcf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/twochrom.vcf");
+    let vcf = std::fs::read_to_string(vcf).unwrap();
+    let (_, file) = three_populations(&samples_of(&vcf));
+    std::fs::write(d.join("in.vcf"), &vcf).unwrap();
+    std::fs::write(d.join("pops.txt"), file).unwrap();
+    let base = ["in.vcf", "--ihs", "--pops", "pops.txt"];
+    let ok = |args: &[&str]| {
+        let (code, err) = run(&d, args);
+        assert_eq!(code, Some(0), "{args:?}: {err}");
+        squash(&err)
+    };
+    ok(&[&base[..], &["--out", "multi"]].concat());
+    let err = ok(&[
+        "norm",
+        "--ihs",
+        "--files",
+        "multi.A.ihs.out",
+        "multi.B.ihs.out",
+    ]);
+    assert!(
+        err.contains(
+            "multi.A.ihs.out was scanned on population A of pops.txt and \
+             multi.B.ihs.out on population B of pops.txt"
+        ),
+        "{err}"
+    );
+    assert!(err.contains("They are normalised together anyway"), "{err}");
+    // One population, split by chromosome.
+    for chrom in ["chrA", "chrB"] {
+        let split = ["--only", "A", "--chrom", chrom, "--out", chrom];
+        ok(&[&base[..], &split].concat());
+    }
+    let err = ok(&[
+        "norm",
+        "--ihs",
+        "--files",
+        "chrA.A.ihs.out",
+        "chrB.A.ihs.out",
+    ]);
+    assert!(!err.contains("normalised together"), "{err}");
+}
+
+#[test]
+fn pops_report_has_one_table_per_statistic() {
+    let d = dir("pops_tables");
+    let vcf = std::fs::read_to_string(fixture()).unwrap();
+    let (_, file) = three_populations(&samples_of(&vcf));
+    std::fs::write(d.join("in.vcf"), &vcf).unwrap();
+    std::fs::write(d.join("pops.txt"), file).unwrap();
+    // The region's warning is the same in every population, and the hint on
+    // nSL's reach differs with each population's spacing.
+    let args = [
+        "in.vcf",
+        "--ihs",
+        "--nsl",
+        "--ihh12",
+        "--region",
+        "1:1-2000000",
+        "--pops",
+        "pops.txt",
+        "--out",
+        "m",
+    ];
+    let (code, err) = run(&d, &args);
+    assert_eq!(code, Some(0), "{err}");
+    let log = std::fs::read_to_string(d.join("m.log")).unwrap();
+    // The lines of a section of stderr, down to the next one.
+    let section = |title: &str| -> Vec<String> {
+        err.lines()
+            .skip_while(|l| *l != title)
+            .skip(1)
+            .take_while(|l| l.is_empty() || l.starts_with(' '))
+            .map(squash)
+            .collect()
+    };
+    let first_words = |lines: &[String]| -> Vec<String> {
+        lines
+            .iter()
+            .filter(|l| !l.is_empty())
+            .filter_map(|l| l.split(' ').next())
+            .map(String::from)
+            .collect()
+    };
+
+    assert_eq!(err.lines().filter(|l| *l == "Input").count(), 1, "{err}");
+    assert!(!err.contains("Input for"), "{err}");
+    let input = section("Input");
+    assert_eq!(
+        input[0],
+        "samples rows read dropped loci kept chromosomes median spacing"
+    );
+    assert_eq!(first_words(&input[1..]), ["A", "B", "C"], "{err}");
+    assert!(input[1].starts_with("A 7 of 20 3,570 "), "{err}");
+    for p in ["A", "B", "C"] {
+        let at = log.find(&format!("\nInput for {p}\n")).expect(p);
+        let block = squash(&log[at..]);
+        assert!(block.contains("loci kept"), "{p}: {log}");
+    }
+
+    let results = section("Results");
+    for stat in ["iHS", "nSL", "iHH12"] {
+        let at = results
+            .iter()
+            .position(|l| l.starts_with(&format!("{stat} scored written")))
+            .unwrap_or_else(|| panic!("no table of {stat}: {err}"));
+        assert_eq!(first_words(&results[at + 1..at + 4]), ["A", "B", "C"]);
+    }
+    for note in ["not written:", "normalised:", "extreme:", "top 1% windows:"] {
+        let n = results.iter().filter(|l| l.starts_with(note)).count();
+        assert_eq!(n, 1, "{note}: {err}");
+    }
+    // Where the populations of a statistic agree, it is named once.
+    let words = results.join(" ");
+    assert!(
+        words.contains("for iHS and nSL, and one genome-wide bin for iHH12."),
+        "{err}"
+    );
+    assert!(!err.contains("most extreme window"), "{err}");
+    let log_words = squash(&log);
+    assert!(log_words.contains("most extreme window A iHS 1:"), "{log}");
+    assert!(log_words.contains("C iHH12 1:"), "{log}");
+
+    let time = section("Time and memory");
+    let scans: Vec<&String> = time.iter().filter(|l| l.starts_with("scan ")).collect();
+    assert_eq!(scans.len(), 2, "{err}");
+    assert!(
+        scans[0].contains("iHS + nSL in one pass, 3 populations, "),
+        "{err}"
+    );
+    assert!(scans[1].contains("iHH12, 3 populations, "), "{err}");
+    assert!(log_words.contains("A iHS + nSL in one pass, "), "{log}");
+
+    let check = section("Check");
+    let same: Vec<&String> = check
+        .iter()
+        .filter(|l| l.contains("normalising within"))
+        .collect();
+    assert_eq!(same.len(), 1, "{err}");
+    assert!(same[0].starts_with("! normalising within"), "{err}");
+    for p in ["A", "B", "C"] {
+        let hint = format!("· {p}: nSL curves stop at 100 sites");
+        assert!(check.iter().any(|l| l.starts_with(&hint)), "{p}: {err}");
+    }
+}

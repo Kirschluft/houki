@@ -82,6 +82,22 @@ struct Input {
     /// here. Its samples must not be in --pop.
     #[arg(long, value_name = "FILE", requires = "reference")]
     ref_pop: Option<String>,
+    /// Several populations, each scanned as with --pop: a file of samples and populations
+    ///
+    /// One sample and its population per line, with no header. Blank lines and
+    /// lines starting with # are skipped, and words after the second are not
+    /// read. For each population P, in order of first appearance, the run
+    /// writes what --pop with P's samples and --out <PREFIX>.P would, and its
+    /// settings to <PREFIX>.P.settings.json. There is one log, <PREFIX>.log.
+    /// The VCF is read once, for all of them. Not with XP-EHH, XP-nSL or
+    /// Rsb, which compare two populations (--pop and --ref-pop).
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["pop", "ref_pop", "trace_chunks"])]
+    pops: Option<String>,
+    /// Of the populations of --pops, scan only these
+    ///
+    /// NAME,NAME,... or repeated. They are scanned in the file's order.
+    #[arg(long, value_name = "NAME", value_delimiter = ',', requires = "pops")]
+    only: Vec<String>,
     /// Minimum minor allele frequency, for iHS, nSL, iHH12 and H12 [default: 0.05]
     ///
     /// Sites below it are removed from the panel, after rows at duplicate
@@ -460,6 +476,8 @@ const NOT_REPEATED: &[&str] = &[
     "vcf",
     "pop",
     "ref_pop",
+    "pops",
+    "only",
     "map",
     "ancestral",
     "strict",
@@ -1256,9 +1274,133 @@ impl Input {
         }
         Ok(names)
     }
+
+    /// The populations of a --pops file, each with its samples, in order of
+    /// first appearance.
+    fn populations(path: &str) -> Result<Vec<(String, Vec<String>)>, StartError> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| StartError::File(format!("--pops {path}: {e}")))?;
+        let bad = |what: String| StartError::Usage(format!("--pops {path}{what}"));
+        let mut populations: Vec<(String, Vec<String>)> = Vec::new();
+        let mut index = std::collections::HashMap::new();
+        let mut samples = std::collections::HashSet::new();
+        for (i, line) in text.lines().enumerate() {
+            let mut words = line.split_whitespace();
+            let Some(sample) = words.next().filter(|w| !w.starts_with('#')) else {
+                continue;
+            };
+            let line = i + 1;
+            let Some(name) = words.next() else {
+                return Err(bad(format!(
+                    ", line {line}: {sample} has no population. Give a sample and its \
+                     population on each line"
+                )));
+            };
+            if !samples.insert(sample) {
+                return Err(bad(format!(
+                    ", line {line}: sample {sample} is listed twice"
+                )));
+            }
+            let at = match index.get(name) {
+                Some(&at) => at,
+                None => {
+                    check_population_name(name, &populations)
+                        .map_err(|why| bad(format!(", line {line}: {why}")))?;
+                    index.insert(name, populations.len());
+                    populations.push((name.to_string(), Vec::new()));
+                    populations.len() - 1
+                }
+            };
+            populations[at].1.push(sample.to_string());
+        }
+        if populations.is_empty() {
+            return Err(bad(" lists no populations".to_string()));
+        }
+        Ok(populations)
+    }
+
+    /// The populations of --pops that the run scans: all of them, or those
+    /// --only names.
+    fn chosen(&self, path: &str) -> Result<Vec<(String, Vec<String>)>, StartError> {
+        let mut all = Input::populations(path)?;
+        if self.only.is_empty() {
+            return Ok(all);
+        }
+        if let Some(name) = self.only.iter().find(|n| all.iter().all(|(p, _)| p != *n)) {
+            let names: Vec<&str> = all.iter().map(|(p, _)| p.as_str()).collect();
+            return Err(StartError::Usage(format!(
+                "--only {name}: --pops {path} has no such population. It has {}",
+                names.join(", ")
+            )));
+        }
+        all.retain(|(p, _)| self.only.contains(p));
+        Ok(all)
+    }
+}
+
+/// A population's name goes into file names, beside those of `seen`.
+fn check_population_name(name: &str, seen: &[(String, Vec<String>)]) -> Result<(), String> {
+    if name.contains(['/', '\\']) {
+        return Err(format!(
+            "population {name} goes into file names, so it cannot contain / or \\"
+        ));
+    }
+    if name.starts_with('.') {
+        return Err(format!(
+            "population {name} goes into file names, so it cannot start with a dot"
+        ));
+    }
+    // --out reads these endings, so two populations could share a record.
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".out") || lower.ends_with(".gz") {
+        return Err(format!(
+            "population {name} goes into file names, so it cannot end in .out or .gz"
+        ));
+    }
+    if let Some((other, _)) = seen.iter().find(|(p, _)| p.eq_ignore_ascii_case(name)) {
+        return Err(format!(
+            "populations {other} and {name} differ only in case, and their files would \
+             be the same where names ignore it. Rename one"
+        ));
+    }
+    Ok(())
 }
 
 impl Args {
+    /// The output prefix of the run, or of one population of --pops. A
+    /// special file takes every output, whatever the population.
+    fn prefix(&self, population: Option<&str>) -> String {
+        let out = &self.output.out;
+        match population {
+            Some(p) if !houki::textio::is_special(out) => format!("{out}.{p}"),
+            _ => out.clone(),
+        }
+    }
+
+    /// What --pops cannot be combined with, beyond what clap checks.
+    fn check_pops(&self) -> Result<(), StartError> {
+        let (input, stats) = (&self.input, &self.statistics);
+        if input.pops.is_none() {
+            return Ok(());
+        }
+        if stats.xpehh || stats.xpnsl || stats.rsb {
+            return Err(
+                "--pops scans each population on its own, and --xpehh, --xpnsl and \
+                        --rsb compare two. Run those with --pop and --ref-pop"
+                    .into(),
+            );
+        }
+        let out = &self.output.out;
+        if out.ends_with(".out") || out.ends_with(".out.gz") {
+            return Err(StartError::Usage(format!(
+                "--out {out} names one file, but --pops writes files for each population. \
+                 Give a prefix, e.g. --out {}",
+                out.trim_end_matches(".gz").trim_end_matches(".out")
+            )));
+        }
+        Ok(())
+    }
+
     /// The statistics asked for, as --recommended keys them, in output order.
     fn keys(&self) -> Vec<Key> {
         let (s, unphased) = (&self.statistics, self.input.unphased);
@@ -1373,6 +1515,7 @@ impl Args {
     /// The run's spec: its reads, statistics and outputs; an error is a
     /// usage error.
     fn scan_spec(&self, threads: usize) -> Result<ScanSpec, StartError> {
+        self.check_pops()?;
         let (input, stats) = (&self.input, &self.statistics);
         let regions = input.regions()?;
         let (bins, crit) = self.norm.options.parse()?;
@@ -1430,80 +1573,101 @@ impl Args {
 
         let mut reads = Vec::new();
         // iHS and nSL: the population studied (or every sample), MAF.
+        // With --pops, one such read for each population.
         if stats.ihs || stats.nsl || stats.ihh12 || stats.h12 {
-            let mut list = Vec::new();
-            let maf = input.maf.unwrap_or(DEFAULT_MAF);
-            let (ihs, nsl) = if input.unphased {
-                (
-                    Stat::Unphased(self.ehh(Key::UnphasedIhs).unphased(false, maf)),
-                    Stat::Unphased(self.ehh(Key::UnphasedNsl).unphased(true, maf)),
-                )
-            } else {
-                (
-                    Stat::Ihs(self.ehh(Key::Ihs).ihs()),
-                    Stat::Nsl(self.ehh(Key::Nsl).nsl()),
-                )
+            let studied = match &input.pops {
+                Some(path) => input
+                    .chosen(path)?
+                    .into_iter()
+                    .map(|(name, samples)| (Some(name), Some(samples)))
+                    .collect(),
+                None => vec![(None, pop.clone())],
             };
-            let density = self.density();
-            for (on, stat) in [
-                (stats.ihs, ihs),
-                (stats.nsl, nsl),
-                (stats.ihh12, Stat::Ihh12(self.ehh(Key::Ihh12).ihh12())),
-            ] {
-                if on {
-                    // iHH12 in one genome-wide bin, as selscan norm --ihh12.
-                    let single = matches!(stat, Stat::Ihh12(_));
+            for (name, samples) in studied {
+                if let Some(p) = &name {
+                    let prefix = self.prefix(Some(p));
+                    files = output_paths(&prefix, &names, self.output.gzip)?.into_iter();
+                }
+                let mut list = Vec::new();
+                let maf = input.maf.unwrap_or(DEFAULT_MAF);
+                let (ihs, nsl) = if input.unphased {
+                    (
+                        Stat::Unphased(self.ehh(Key::UnphasedIhs).unphased(false, maf)),
+                        Stat::Unphased(self.ehh(Key::UnphasedNsl).unphased(true, maf)),
+                    )
+                } else {
+                    (
+                        Stat::Ihs(self.ehh(Key::Ihs).ihs()),
+                        Stat::Nsl(self.ehh(Key::Nsl).nsl()),
+                    )
+                };
+                let density = self.density();
+                for (on, stat) in [
+                    (stats.ihs, ihs),
+                    (stats.nsl, nsl),
+                    (stats.ihh12, Stat::Ihh12(self.ehh(Key::Ihh12).ihh12())),
+                ] {
+                    if on {
+                        // iHH12 in one genome-wide bin, as selscan norm --ihh12.
+                        let single = matches!(stat, Stat::Ihh12(_));
+                        list.push(StatSpec {
+                            stat,
+                            output: output(
+                                files.next().unwrap(),
+                                single,
+                                density.filter(|_| single),
+                            ),
+                        });
+                    }
+                }
+                if stats.h12 {
+                    let file = files.next().unwrap();
                     list.push(StatSpec {
-                        stat,
-                        output: output(files.next().unwrap(), single, density.filter(|_| single)),
+                        stat: Stat::H12(GarudParams {
+                            size: stats.h12_window as usize,
+                            step: stats.h12_step as usize,
+                        }),
+                        output: OutputSpec {
+                            encoding: if is_gzip_name(&file, self.output.gzip) {
+                                Encoding::Bgzf
+                            } else {
+                                Encoding::Plain
+                            },
+                            file,
+                            layout: self.output.layout.into(),
+                            norm: None,
+                        },
                     });
                 }
-            }
-            if stats.h12 {
-                let file = files.next().unwrap();
-                list.push(StatSpec {
-                    stat: Stat::H12(GarudParams {
-                        size: stats.h12_window as usize,
-                        step: stats.h12_step as usize,
-                    }),
-                    output: OutputSpec {
-                        encoding: if is_gzip_name(&file, self.output.gzip) {
-                            Encoding::Bgzf
-                        } else {
-                            Encoding::Plain
-                        },
-                        file,
-                        layout: self.output.layout.into(),
-                        norm: None,
-                    },
+                let populations = samples.map(|pop| Populations {
+                    pop,
+                    ref_pop: Vec::new(),
+                    named: name.as_ref().map(|p| format!("population {p} of --pops")),
+                });
+                let maf = input.maf.unwrap_or(DEFAULT_MAF);
+                let (sites, core_maf) = if input.keep_low_freq {
+                    (Sites::Maf(0.0), maf)
+                } else {
+                    (Sites::Maf(maf), 0.0)
+                };
+                // A window reaches no further than its own sites.
+                let keys: Vec<Key> = self
+                    .keys()
+                    .into_iter()
+                    .filter(|k| !matches!(k, Key::XpEhh | Key::XpNsl | Key::Rsb))
+                    .collect();
+                let flank = if !keys.is_empty() {
+                    self.flank_bp(&keys)
+                } else {
+                    Some(0)
+                };
+                reads.push(ReadSpec {
+                    filter: filter(sites, populations, flank),
+                    stats: list,
+                    core_maf,
+                    name,
                 });
             }
-            let populations = pop.clone().map(|pop| Populations {
-                pop,
-                ref_pop: Vec::new(),
-            });
-            let maf = input.maf.unwrap_or(DEFAULT_MAF);
-            let (sites, core_maf) = if input.keep_low_freq {
-                (Sites::Maf(0.0), maf)
-            } else {
-                (Sites::Maf(maf), 0.0)
-            };
-            // A window reaches no further than its own sites.
-            let keys: Vec<Key> = self
-                .keys()
-                .into_iter()
-                .filter(|k| !matches!(k, Key::XpEhh | Key::XpNsl | Key::Rsb))
-                .collect();
-            let flank = if !keys.is_empty() {
-                self.flank_bp(&keys)
-            } else {
-                Some(0)
-            };
-            reads.push(ReadSpec {
-                filter: filter(sites, populations, flank),
-                stats: list,
-                core_maf,
-            });
         }
         // XP-EHH, XP-nSL and Rsb: both populations, their polymorphic sites.
         if stats.xpehh || stats.xpnsl || stats.rsb {
@@ -1513,6 +1677,7 @@ impl Args {
             let populations = Populations {
                 pop,
                 ref_pop: Input::names("--ref-pop", path)?,
+                named: None,
             };
             // Unphased, a population's EHH is over pairs of individuals:
             // one individual has none, and every score would be 0 / 0.
@@ -1571,11 +1736,12 @@ impl Args {
                 filter: filter(Sites::Polymorphic, Some(populations), flank),
                 stats: list,
                 core_maf: 0.0,
+                name: None,
             });
         }
         let vcf = input.vcf.clone().expect("clap requires the VCF");
         // Each read opens the input anew, which standard input cannot be.
-        if vcf == "-" && reads.len() > 1 {
+        if vcf == "-" && input.pops.is_none() && reads.len() > 1 {
             return Err(StartError::Usage(
                 "standard input can be read once, and these statistics need two reads: \
                  XP-EHH, XP-nSL and Rsb read both populations' sites, the others one \
@@ -1589,6 +1755,7 @@ impl Args {
             input.map.as_ref(),
             input.pop.as_ref(),
             input.ref_pop.as_ref(),
+            input.pops.as_ref(),
             self.norm.options.norm_groups.as_ref(),
         ];
         let mut outputs: Vec<&str> = Vec::new();
@@ -1596,11 +1763,16 @@ impl Args {
             outputs.push(&st.output.file);
             outputs.extend(st.output.norm.as_ref().map(|n| n.file.as_str()));
         }
-        let (log, record) = (
-            log_path(&self.output.out),
-            settings::settings_path(&self.output.out),
-        );
-        outputs.extend([log.as_deref(), record.as_deref()].into_iter().flatten());
+        let log = log_path(&self.output.out);
+        let records: Vec<String> = reads
+            .iter()
+            .filter(|r| r.name.is_some())
+            .map(|r| r.name.as_deref())
+            .chain(input.pops.is_none().then_some(None))
+            .filter_map(|p| settings::settings_path(&self.prefix(p)))
+            .collect();
+        outputs.extend(log.as_deref());
+        outputs.extend(records.iter().map(String::as_str));
         for i in inputs.into_iter().flatten() {
             if let Some(o) = outputs.iter().find(|o| same_file(o, i)) {
                 return Err(StartError::Usage(format!(
@@ -1622,13 +1794,64 @@ impl Args {
         })
     }
 
-    /// The run's settings record (src/settings.rs): every setting as used,
-    /// defaults and --recommended applied, each statistic's own.
-    fn record(&self, spec: &ScanSpec) -> Value {
+    /// The run's settings records: one, or with --pops one for each
+    /// population.
+    fn records(&self, spec: &ScanSpec) -> Vec<Record> {
+        if self.input.pops.is_none() {
+            return vec![Record {
+                path: settings::settings_path(&self.output.out),
+                value: self.record(spec, None),
+                files: None,
+            }];
+        }
+        spec.reads
+            .iter()
+            .map(|read| Record {
+                path: settings::settings_path(&self.prefix(read.name.as_deref())),
+                value: self.record(spec, Some(read)),
+                files: Some(
+                    read.stats
+                        .iter()
+                        .flat_map(|st| {
+                            let norm = st.output.norm.as_ref().map(|n| n.file.clone());
+                            std::iter::once(st.output.file.clone()).chain(norm)
+                        })
+                        .collect(),
+                ),
+            })
+            .collect()
+    }
+
+    /// The log's parameter block: the run's record, or with --pops the first
+    /// population's and the names of them all.
+    fn parameters(&self, spec: &ScanSpec, records: &[Record]) -> String {
+        let Some(first) = records.first() else {
+            return String::new();
+        };
+        if self.input.pops.is_none() {
+            return settings::text(&first.value, first.path.as_deref());
+        }
+        let pattern = settings::settings_path(&self.prefix(Some("<POP>")));
+        format!(
+            "{}populations: {}\n",
+            settings::text(&first.value, pattern.as_deref()),
+            population_names(spec)
+        )
+    }
+
+    /// A settings record (src/settings.rs): every setting as used, defaults
+    /// and --recommended applied, each statistic's own. Of the whole run, or
+    /// of one population's read of --pops.
+    fn record(&self, spec: &ScanSpec, read: Option<&ReadSpec>) -> Value {
         let (input, stats) = (&self.input, &self.statistics);
         let regions: Vec<String> = spec.regions().iter().map(|r| r.to_string()).collect();
         let mut statistics = Vec::new();
-        for st in spec.stats() {
+        let population = read.and_then(|r| r.name.as_deref());
+        let scanned: Vec<&StatSpec> = match read {
+            Some(r) => r.stats.iter().collect(),
+            None => spec.stats().collect(),
+        };
+        for st in scanned {
             let out = &st.output;
             let normalisation = out.norm.as_ref().map(|n| {
                 (
@@ -1667,25 +1890,27 @@ impl Args {
                 ]),
             ));
         }
+        let mut of_input = settings::map([
+            ("vcf", spec.vcf.as_str().into()),
+            ("pop", input.pop.clone().into()),
+            ("ref_pop", input.ref_pop.clone().into()),
+            ("map", input.map.clone().into()),
+            ("regions", regions.into()),
+            ("ancestral", input.ancestral.into()),
+            ("strict", input.strict.into()),
+            ("no_index", input.no_index.into()),
+        ]);
+        if let Some(p) = population {
+            of_input.set("pops", input.pops.clone().into());
+            of_input.set("population", p.into());
+        }
         let mut record = settings::head("scan");
         record.extend([
-            (
-                "input".to_string(),
-                settings::map([
-                    ("vcf", spec.vcf.as_str().into()),
-                    ("pop", input.pop.clone().into()),
-                    ("ref_pop", input.ref_pop.clone().into()),
-                    ("map", input.map.clone().into()),
-                    ("regions", regions.into()),
-                    ("ancestral", input.ancestral.into()),
-                    ("strict", input.strict.into()),
-                    ("no_index", input.no_index.into()),
-                ]),
-            ),
+            ("input".to_string(), of_input),
             (
                 "output".to_string(),
                 settings::map([
-                    ("out", self.output.out.as_str().into()),
+                    ("out", self.prefix(population).into()),
                     ("gzip", self.output.gzip.into()),
                     (
                         "layout",
@@ -1829,7 +2054,7 @@ pub(crate) fn dry_start(argv: &[String], found: &Cores) -> &'static str {
     };
     match start(&matches, found) {
         Ok(Start::Scan(s)) => {
-            settings::text(&s.args.record(&s.spec), None);
+            s.args.parameters(&s.spec, &s.args.records(&s.spec));
             if s.args.given.recommended {
                 s.args.recommended();
             }
@@ -1876,8 +2101,16 @@ fn main() {
     };
     log.title(format!("houki {}", env!("CARGO_PKG_VERSION")));
     let mut head = Block::new();
-    let names: Vec<String> = spec.stats().map(|s| s.stat.display()).collect();
+    // With --pops every population's read has the same statistics.
+    let each = match args.input.pops {
+        Some(_) => spec.reads.first().map_or(0, |r| r.stats.len()),
+        None => spec.stats().count(),
+    };
+    let names: Vec<String> = spec.stats().take(each).map(|s| s.stat.display()).collect();
     head.row("statistics", "", names.join(", "));
+    if args.input.pops.is_some() {
+        head.row("populations", "", population_names(&spec));
+    }
     head.row("input", "", spec.vcf.clone());
     let out = &args.output.out;
     head.row(
@@ -1920,28 +2153,56 @@ fn main() {
     if args.statistics.nsl && args.input.map.is_some() {
         log.hint("nSL counts sites, so --map does not change it.");
     }
-    let mut record = args.record(&spec);
-    let record_file = settings::settings_path(&args.output.out);
-    log.detail(settings::text(&record, record_file.as_deref()));
+    let mut records = args.records(&spec);
+    log.detail(args.parameters(&spec, &records));
     if let Err(e) = run::scan(&spec, &mut log) {
         log.error(e);
         // Outputs of this run now lie beside the record of an earlier one,
         // which no longer describes them: it goes. A run that failed before
         // it wrote anything leaves the earlier run as it was.
-        if let Some(path) = record_file.as_deref()
-            && !houki::textio::created().is_empty()
-            && std::fs::remove_file(path).is_ok()
-        {
-            say!(
-                "  {path} was removed: it described an earlier run, whose outputs this \
-                 run has partly replaced"
-            );
+        let created = houki::textio::created();
+        for record in &records {
+            let wrote = match &record.files {
+                Some(files) => files.iter().any(|f| created.contains(f)),
+                None => !created.is_empty(),
+            };
+            if let Some(path) = record.path.as_deref()
+                && wrote
+                && std::fs::remove_file(path).is_ok()
+            {
+                say!(
+                    "  {path} was removed: it described an earlier run, whose outputs this \
+                     run has partly replaced"
+                );
+            }
         }
         std::process::exit(1);
     }
-    // The record lists what this run wrote, not every file it could have.
-    settings::keep_written(&mut record, &houki::textio::created());
-    write_record(record_file.as_deref(), &record);
+    // A record lists what this run wrote, not every file it could have.
+    let created = houki::textio::created();
+    for record in &mut records {
+        settings::keep_written(&mut record.value, &created);
+        write_record(record.path.as_deref(), &record.value);
+    }
+}
+
+/// A settings record of a scan and where it goes.
+struct Record {
+    path: Option<String>,
+    value: Value,
+    /// The output files of this record's population, of --pops; None for the
+    /// one record of a run, which describes every file the run writes.
+    files: Option<Vec<String>>,
+}
+
+/// The populations of a --pops run, for a line of the report.
+fn population_names(spec: &ScanSpec) -> String {
+    let names: Vec<&str> = spec
+        .reads
+        .iter()
+        .filter_map(|r| r.name.as_deref())
+        .collect();
+    names.join(", ")
 }
 
 /// Write a run's settings record once the run has succeeded. A record that
@@ -2142,6 +2403,12 @@ fn norm_files(spec: NormFilesSpec) -> i32 {
             "{first} was scanned with {setting} {a} and {other} with {setting} {b}, so \
              their scores are not measured alike.\n\
              Scan them with the same settings before normalising them together."
+        ));
+    }
+    if let Some((first, a, other, b)) = &carried.samples {
+        log.warn(format!(
+            "{first} was scanned on {a} and {other} on {b}.\n\
+             They are normalised together anyway."
         ));
     }
     match run::norm_files(&spec, &mut log) {

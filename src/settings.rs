@@ -569,6 +569,30 @@ pub struct Carried {
     /// The first setting two inputs were scanned differently in: the two
     /// files, the setting, and each file's value.
     pub differ: Option<(String, String, String, String, String)>,
+    /// The first two inputs that were scanned on different samples: each
+    /// file and its samples, in words.
+    pub samples: Option<(String, String, String, String)>,
+}
+
+/// The keys of a record's `input` that say which samples a scan read; a key
+/// a record lacks counts as null.
+const SAMPLE_KEYS: [&str; 4] = ["pop", "ref_pop", "pops", "population"];
+
+/// The values of [`SAMPLE_KEYS`] in a record.
+fn sample_set(record: &Value) -> [Value; 4] {
+    SAMPLE_KEYS.map(|k| record.at(&["input", k]).cloned().unwrap_or(Value::Null))
+}
+
+/// A record's samples in words: its population of --pops, or else its
+/// population files.
+fn samples_named(record: &Value) -> String {
+    let [pop, ref_pop, pops, population] = sample_set(record);
+    match (population.as_str(), pop.as_str(), ref_pop.as_str()) {
+        (Some(p), ..) => format!("population {p} of {}", plain(&pops)),
+        (None, Some(a), Some(b)) => format!("--pop {a} and --ref-pop {b}"),
+        (None, Some(a), None) => format!("--pop {a}"),
+        (None, None, _) => "every sample".to_string(),
+    }
 }
 
 /// The file name of a path.
@@ -637,6 +661,7 @@ pub fn carried(files: &[String], stat: &str) -> Carried {
             scan: Value::Null,
             scan_args: Value::Null,
             differ: None,
+            samples: None,
         };
     };
     let first = part(&all[0], "scan");
@@ -644,10 +669,24 @@ pub fn carried(files: &[String], stat: &str) -> Carried {
         let (path, a, b) = diff(&first, &part(r, "scan")).into_iter().next()?;
         Some((files[0].clone(), files[i].clone(), path, a, b))
     });
+    let samples = all
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, r)| sample_set(r) != sample_set(&all[0]))
+        .map(|(i, r)| {
+            (
+                files[0].clone(),
+                samples_named(&all[0]),
+                files[i].clone(),
+                samples_named(r),
+            )
+        });
     Carried {
         scan_args: part(&all[0], "scan_args"),
         scan: first,
         differ,
+        samples,
     }
 }
 

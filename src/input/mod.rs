@@ -12,4 +12,7 @@ mod vcf;
 pub use map::{FloorCounts, FloorReport, GeneticMap, MapReport, Placement};
 pub use region::Region;
 pub use report::{ChromCounts, FilterReport, IndexUse, Issue};
-pub use vcf::{Populations, Sites, Vcf, VcfFilter, parse_vcf, parse_vcf_parallel, read_vcf};
+pub use vcf::{
+    Populations, Sites, Vcf, VcfFilter, parse_vcf, parse_vcf_many, parse_vcf_parallel, read_vcf,
+    read_vcf_many,
+};
