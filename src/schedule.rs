@@ -26,9 +26,12 @@ pub fn extend_bounds(p: &Panel, start: usize, end: usize, reach: Reach) -> (usiz
     let span = match reach {
         Reach::Bp(bp) => bp,
         Reach::Sites(k) => {
+            // A reach of usize::MAX sites is given for "all of them": k + 1
+            // must not wrap to 0.
+            let k = k.saturating_add(1);
             return (
-                start.saturating_sub(k + 1),
-                end.saturating_add(k + 1).min(p.nsites()),
+                start.saturating_sub(k),
+                end.saturating_add(k).min(p.nsites()),
             );
         }
         Reach::Both(bp, k) => {

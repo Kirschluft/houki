@@ -52,6 +52,8 @@ pub struct Window {
     /// The locus with the largest |norm_ihs|, and that value.
     pub peak_pos: u64,
     pub peak_abs: f64,
+    /// The locus with the value `max`, for the report on a one-sided score.
+    max_pos: u64,
     /// Percentile rank (1, 5, 100; -1 unranked) of the extreme, positive and
     /// negative fractions, filled by `rank`.
     pub perc: [i32; 3],
@@ -74,6 +76,7 @@ impl Window {
             max: f64::NEG_INFINITY,
             peak_pos: 0,
             peak_abs: f64::NEG_INFINITY,
+            max_pos: 0,
             perc: [-1; 3],
         }
     }
@@ -88,8 +91,11 @@ impl Window {
         self.sum_sq += z * z;
         self.sum_abs += z.abs();
         self.min = self.min.min(z);
-        self.max = self.max.max(z);
         // The first locus wins a tie, as selscan's strict `>`.
+        if z > self.max {
+            self.max = z;
+            self.max_pos = pos;
+        }
         if z.abs() > self.peak_abs {
             self.peak_abs = z.abs();
             self.peak_pos = pos;
@@ -332,23 +338,32 @@ impl WindowsReport {
         let n = windows.clone().count();
         let ranked = windows.clone().filter(|w| w.perc[0] >= 0).count();
         let top = |k: usize| windows.clone().filter(|w| w.perc[k] == 1).count();
+        // iHH12 is extreme only above: its peak is its highest score.
+        let one_sided = super::norm::is_one_sided(stat);
+        let peak = |w: &Window| {
+            if one_sided {
+                (w.max, w.max_pos)
+            } else {
+                (w.peak_abs, w.peak_pos)
+            }
+        };
         let best = windows.clone().filter(|w| w.perc[0] >= 0).max_by(|a, b| {
             let (fa, fb) = (a.fractions().unwrap()[0], b.fractions().unwrap()[0]);
-            fa.total_cmp(&fb).then(a.peak_abs.total_cmp(&b.peak_abs))
+            fa.total_cmp(&fb).then(peak(a).0.total_cmp(&peak(b).0))
         });
         let step = if spec.step == spec.size {
             String::new()
         } else {
-            format!(" every {} kb", spec.step / 1000)
+            let (x, unit) = length(spec.step);
+            format!(" every {x} {unit}")
         };
         let t = crate::runlog::thousands;
-        // iHH12 is extreme only above: its highest score.
-        let one_sided = super::norm::is_one_sided(stat);
         let best = best.map(|w| {
-            let (peak, word) = if one_sided {
-                (w.max, "above the cutoff")
+            let (peak, pos) = peak(w);
+            let word = if one_sided {
+                "above the cutoff"
             } else {
-                (w.peak_abs, "beyond the cutoffs")
+                "beyond the cutoffs"
             };
             format!(
                 "{}:{}-{}, {} of {} loci {word}, peak {peak:.2} at {}",
@@ -357,16 +372,16 @@ impl WindowsReport {
                 t(w.end),
                 w.n_extreme,
                 w.n,
-                t(w.peak_pos)
+                t(pos)
             )
         });
+        let (size, unit) = length(spec.size);
         WindowsReport {
             n,
             ranked,
             top: [top(0), top(1), top(2)],
             what: format!(
-                "{} kb windows{step}, ranked with at least {} loci",
-                spec.size / 1000,
+                "{size} {unit} windows{step}, ranked with at least {} loci",
                 spec.min_snps
             ),
             best,
@@ -399,7 +414,8 @@ pub fn format_window(w: &Window, detail: bool) -> String {
 
 /// One window's cells, as `format_window` describes; the row stays open.
 /// The score is the largest |norm|, or with `top` (iHH12, whose loci are
-/// extreme only above, as selscan's) the largest norm.
+/// extreme only above, as selscan's) the largest norm. `peak_pos` is the
+/// position of the locus with that score.
 fn write_window(c: &mut Cells, w: &Window, detail: bool, top: bool) {
     let f = w.fractions();
     // Fraction k, or -1 for an empty window; a float only when there are
@@ -433,8 +449,9 @@ fn write_window(c: &mut Cells, w: &Window, detail: bool, top: bool) {
         float_or_na(c, some, w.mean_abs());
         float_or_na(c, some, w.min);
         float_or_na(c, some, w.max);
+        // The peak is the locus the score column reports.
         if some {
-            c.int(w.peak_pos);
+            c.int(if top { w.max_pos } else { w.peak_pos });
         } else {
             c.text("NA");
         }
@@ -532,8 +549,10 @@ pub fn write_windows(
 
 /// The windows file of a normalised output, as selscan names it:
 /// `<norm file>.<size/1000>kb.windows`; with overlapping windows
-/// `<...>.<size/1000>kb.<step/1000>kbstep.windows`. `.gz` stays last. A
-/// special file such as `/dev/null` takes the windows too.
+/// `<...>.<size/1000>kb.<step/1000>kbstep.windows`. A length that is not
+/// whole kb is given in bp (`.500bp.`, `.1500bp.`), since it would
+/// otherwise read `0kb` or lose its remainder. `.gz` stays last. A special
+/// file such as `/dev/null` takes the windows too.
 pub fn windows_path(norm_file: &str, spec: &WindowSpec) -> String {
     if crate::textio::is_special(norm_file) {
         return norm_file.to_string();
@@ -545,9 +564,20 @@ pub fn windows_path(norm_file: &str, spec: &WindowSpec) -> String {
     let step = if spec.step == spec.size {
         String::new()
     } else {
-        format!(".{}kbstep", spec.step / 1000)
+        let (x, unit) = length(spec.step);
+        format!(".{x}{unit}step")
     };
-    format!("{stem}.{}kb{step}.windows{gz}", spec.size / 1000)
+    let (size, unit) = length(spec.size);
+    format!("{stem}.{size}{unit}{step}.windows{gz}")
+}
+
+/// A window length's number and unit: kb when it is whole kb, else bp.
+fn length(bp: u64) -> (u64, &'static str) {
+    if bp.is_multiple_of(1000) {
+        (bp / 1000, "kb")
+    } else {
+        (bp, "bp")
+    }
 }
 
 #[cfg(test)]
@@ -598,6 +628,28 @@ mod tests {
         );
         assert_eq!(a.sd(), 8f64.sqrt());
         assert_eq!(w[1].fractions(), None);
+    }
+
+    #[test]
+    fn the_peak_position_is_the_locus_of_the_score() {
+        // A window whose lowest score is larger in size than its highest:
+        // two-sided, score and peak are the lowest; one-sided (iHH12), both
+        // are the highest.
+        let w = made(
+            spec(100, 100),
+            &[("1", 50, 1.0), ("1", 60, -3.0), ("1", 70, 1.0)],
+        );
+        let line = |top: bool| {
+            let mut c = Cells::new(160, FloatFormat::Fixed6);
+            write_window(&mut c, &w[0], true, top);
+            String::from_utf8(c.into_bytes()).unwrap()
+        };
+        let cells = |s: &str| -> (String, String) {
+            let f: Vec<&str> = s.trim_end().split('\t').collect();
+            (f[6].to_string(), f[f.len() - 1].to_string())
+        };
+        assert_eq!(cells(&line(false)), ("3.000000".into(), "60".into()));
+        assert_eq!(cells(&line(true)), ("1.000000".into(), "50".into()));
     }
 
     #[test]
@@ -669,6 +721,50 @@ mod tests {
     }
 
     #[test]
+    fn the_best_window_of_a_one_sided_score_is_its_highest() {
+        // No locus is extreme, so the peaks decide: -1.8 is the largest in
+        // absolute value, 0.9 the highest. The second window's largest
+        // absolute value is at another locus than its highest score.
+        let s = spec(100, 100);
+        let w = made(
+            s,
+            &[
+                ("1", 10, -1.8),
+                ("1", 20, 0.1),
+                ("1", 110, -1.0),
+                ("1", 150, 0.9),
+            ],
+        );
+        let best = |stat| {
+            WindowsReport::new(w.iter(), &s, Table::new(&["n"]), stat)
+                .best
+                .unwrap()
+        };
+        assert_eq!(
+            best("ihh12"),
+            "1:101-200, 0 of 2 loci above the cutoff, peak 0.90 at 150"
+        );
+        assert_eq!(
+            best("ihs"),
+            "1:1-100, 0 of 2 loci beyond the cutoffs, peak 1.80 at 10"
+        );
+    }
+
+    #[test]
+    fn lengths_in_the_report() {
+        for (size, step, want) in [
+            (100_000, 100_000, "100 kb windows"),
+            (100_000, 50_000, "100 kb windows every 50 kb"),
+            (500, 500, "500 bp windows"),
+            (1500, 1000, "1500 bp windows every 1 kb"),
+        ] {
+            let s = spec(size, step);
+            let r = WindowsReport::new([].iter(), &s, Table::new(&["n"]), "ihs");
+            assert_eq!(r.what, format!("{want}, ranked with at least 2 loci"));
+        }
+    }
+
+    #[test]
     fn names() {
         let s = spec(100_000, 100_000);
         assert_eq!(
@@ -682,5 +778,14 @@ mod tests {
         );
         #[cfg(unix)]
         assert_eq!(windows_path("/dev/null", &s), "/dev/null");
+        // Not whole kb: in bp, so that 500 is not 0kb and 1500 not 1kb.
+        assert_eq!(
+            windows_path("p.norm", &spec(500, 500)),
+            "p.norm.500bp.windows"
+        );
+        assert_eq!(
+            windows_path("p.norm", &spec(1500, 1000)),
+            "p.norm.1500bp.1kbstep.windows"
+        );
     }
 }

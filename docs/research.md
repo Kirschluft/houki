@@ -2794,14 +2794,18 @@ nulls. Unphased nSL: at most 0.10.)
 - **Unphased iHS and nSL have almost no power in this history.** Their
   neutral scores have a heavy tail at loci whose minor allele has fewer
   than about 20 copies, at 100 and 200 haplotypes alike (Table 69), so a
-  region's largest score is 10–12 against 4 for phased iHS. Power stays
-  at or below 0.20 at 200 haplotypes. At 100 it reaches 0.47–0.52 on
+  region's largest score is 10–12 against 4 for phased iHS. Section 3.42
+  found on more nulls that this count does not carry over between panel
+  sizes: the tail ends at a number of expected minor homozygotes, and at
+  200 haplotypes the median unphased 99.99% quantile is still 1.35 (iHS)
+  and 1.24 (nSL) times the phased one at 20–29 copies (Table 106). Power
+  stays at or below 0.20 at 200 haplotypes. At 100 it reaches 0.47–0.52 on
   some hard and partial msprime sweeps. houki's unphased scores equal
   selscan 3.1.0's on these data (a village null, 11,335 loci, largest
   difference 5 × 10⁻⁶). Dropping loci below 20 copies (MAF 0.1 at 200
   haplotypes) gives unphased iHS 0.75 and nSL 0.88 on a young sweep (2Ns
-  2,000 arisen 3,000 generations ago, r/μ 11; phased iHS 0.99), and
-  costs phased iHS power on old sweeps.
+  2,000 arisen 3,000 generations ago, r/μ 11; phased iHS 0.99), and costs
+  phased iHS power on old sweeps.
 
 **Two populations.**
 
@@ -2890,6 +2894,10 @@ lengthens a sweep by 3–7% and leaves its footprint. For a weak sweep (2Ns
 the final frequency is 0.05 lower at q 10 (Mann–Whitney p 0.03). SMC′ in
 place of the full coalescent for a line's older history leaves its null
 unchanged at a twentieth of the cost (Table 75).
+
+**Replicates.** The line results rest on 200 null replicates. With the 500
+of Section 3.41, the default's power in the 24 cells of the lines at s 0.2
+is lower than here in 20, by 0.056 on average and at most 0.19 (Table 104).
 
 ### 3.36 Sweeps in a small closed flock, and its genome against a simulated null
 
@@ -5088,16 +5096,20 @@ each condition (their range). All genomes are those of Table 122.*
 
 ## 4. Limitations
 
-- **Simulations favour statistics without an allele contrast.**
-  Recombination was uniform, and every neutral set had the true
-  demography. On real genomes, regions of low recombination or few
-  markers also produce long haplotypes. iHS's allele ratio cancels this,
-  but iHH12 and H12 do not (Tables 22 and 27). For iHH12, the marker
-  density can be corrected (Table 25), but the recombination rate cannot
-  be corrected in this way (Table 27), and no correction tested removed
-  its effect at every scale (Table 29). Only Sections 3.14, 3.15, 3.26,
-  3.37 and 3.38 varied the recombination rate, and every other experiment
-  used a uniform rate.
+- **Simulations favour statistics without an allele contrast.** In most
+  experiments, recombination was uniform and every neutral set had the true
+  demography. Wrong nulls were tested on purpose in Sections 3.34 to 3.36
+  (Tables 64, 66, 74 and 79). On real genomes, regions of low recombination
+  or few markers also produce long haplotypes. iHS's allele ratio cancels
+  this, but iHH12 and H12 do not (Tables 22 and 27). For iHH12, the marker
+  density can be corrected (Table 25), but the recombination rate cannot be
+  corrected in this way (Table 27), and no correction tested removed its
+  effect at every scale (Table 29). Rates that vary along a region were
+  simulated only in Sections 3.13 (one set with a hotspot), 3.14, 3.15,
+  3.17, 3.26, 3.34 (the human twin), 3.37 to 3.40 and 3.44 (the twins of
+  Section 3.34). Elsewhere the rate was uniform within a region, with
+  several rates in Sections 3.34 to 3.36, 3.40 to 3.42 and 3.44 (the
+  chicken sets).
 - **The region score was chosen on the same simulations.** Absolute power
   is therefore slightly optimistic. Comparisons between statistics are not
   affected.
@@ -5108,18 +5120,21 @@ each condition (their range). All genomes are those of Table 122.*
 - **The cutoff study used constant size and two bottlenecks.** The recent
   one (SLiM) has no flanks (Table 17), and the one with flanks (msprime,
   Table 18) is older than every sweep. Errors were not tested with it.
+  Section 3.41 also tried cutoffs of 0.02 and 0.1 under the chicken
+  histories of the lines, the flock and the village.
 - **The error model is simple.** Real errors cluster. Missing genotypes
   were counted only in imputed data, which has none (Table 59).
 - **Real data are limited.** They are one chicken breed and two human
   populations, without ancestral alleles. The human map is from
   parent–offspring pairs at 10 kb. The chicken linkage map is too sparse
   below about 1 Mb and was lifted from an older assembly.
-- **Two real datasets were compared with a simulated null.** Section 3.34
-  used the human panels, Sections 3.36 and 3.37 the chicken panel. The
-  chicken panel's demography was fitted to a few summaries. Its maps are
-  a linkage map of broilers with 500 kb bins and the shape of a red
-  junglefowl map estimated from linkage disequilibrium. Its genotype
-  errors were modelled as uniform, at one rate fitted to iHH12 and H12.
+- **Two real datasets were compared with a simulated null.** Sections 3.34
+  and 3.44 used the human panels, Sections 3.36 and 3.37 the chicken panel,
+  and Section 3.40 both. The demography of the flock's null (Sections 3.36
+  and 3.37) was fitted to a few summaries. Its maps are a linkage map of
+  broilers with 500 kb bins and the shape of a red junglefowl map estimated
+  from linkage disequilibrium. Its genotype errors were modelled as
+  uniform, at one rate fitted to iHH12 and H12.
 - **Two chicken demographies were simulated.** Section 3.35 used one model
   (Wang et al. 2021) and one breed history behind its lines (300
   individuals for 200 generations), with selection only from a line's

@@ -1,9 +1,11 @@
 # Cutoffs from a simulated null
 
-houki normalises a genome's scores against the genome itself, so its window
-summary always puts about 1% of windows in the top 1%, whatever the data
-holds. That ranking is enough to pick candidates. What it cannot say is how
-often a window that extreme turns up without selection.
+houki normalises a genome's scores against the genome itself, and its window
+summary marks the most extreme windows among those with a similar number of
+loci, about 1% of them on a whole genome. That ranking is enough to pick
+candidates. But it is relative to the genome, so it marks windows even where
+there is no selection, and it cannot say how often a window that extreme
+turns up without it.
 
 `scripts/simnull.py` gives a reference for that. It simulates neutral regions
 with msprime under a demography you give it, scans and normalises them with
@@ -231,7 +233,10 @@ A later call into the same output directory costs no simulation as long as
 the scoring options are the same. It reuses the regions already there,
 normalises them as your scan is normalised now and writes the comparison
 again, so you can change the bins or the windows of your own scan and
-repeat only this step:
+repeat only this step. The call stops instead when the demography file, the
+map or a sample list has changed since the regions were simulated, or when
+houki is another version, because the regions would no longer be the ones
+the settings describe.
 
 ```sh
 simnull.py --params null/params.json --out null/ --scan-output scan/

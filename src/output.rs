@@ -95,6 +95,12 @@ pub fn output_paths(out: &str, stats: &[&str], gzip: bool) -> Result<Vec<String>
     if is_special(out) {
         return Ok(vec![out.to_string(); stats.len()]);
     }
+    // A prefix without a name gives hidden files, .ihs.out in the directory.
+    if out.is_empty() || out.ends_with(['/', std::path::MAIN_SEPARATOR]) {
+        return Err(format!(
+            "--out {out:?} has no file name. Give a prefix, e.g. --out {out}houki"
+        ));
+    }
     if out.ends_with(".out") || out.ends_with(".out.gz") {
         return match stats {
             [_] => Ok(vec![out.to_string()]),
@@ -320,6 +326,10 @@ where
 /// writes; `pace` holds a worker back while more than `cap` bytes wait.
 /// Chunks are taken in sequence order, so the chunk the writer waits for is
 /// always already being scanned, and a worker held back never blocks it.
+///
+/// The writer runs until `close`. Hold a `CloseOnDrop` while chunks are
+/// produced, so that it is closed when a producer panics too: otherwise the
+/// writer, and whoever waits for it, would wait for ever.
 pub struct Ordered {
     state: std::sync::Mutex<Waiting>,
     /// The writer waits here for the next chunk.
@@ -327,6 +337,15 @@ pub struct Ordered {
     /// Workers wait here for the buffer to drain.
     drained: std::sync::Condvar,
     cap: usize,
+}
+
+/// Closes an `Ordered` when dropped, on unwinding too.
+pub struct CloseOnDrop<'a>(pub &'a Ordered);
+
+impl Drop for CloseOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.close();
+    }
 }
 
 #[derive(Default)]
@@ -367,9 +386,13 @@ impl Ordered {
         !st.failed
     }
 
-    /// No more chunks will come.
+    /// No more chunks will come. Also after a worker panicked with the
+    /// state locked: the writer must still be told.
     pub fn close(&self) {
-        self.state.lock().unwrap().closed = true;
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .closed = true;
         self.arrived.notify_all();
     }
 

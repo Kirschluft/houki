@@ -256,7 +256,7 @@ Chromosomes are independent. Each is split into chunks, and each chunk
 into two tasks, one per direction, because a core's rightward and leftward
 curves share nothing until its locus is joined. The tasks of all
 chromosomes share one queue in output order
-([`scan_panels`](../src/schedule.rs#L704)), so a thread moves on to another
+([`scan_panels`](../src/schedule.rs#L707)), so a thread moves on to another
 chromosome instead of waiting behind a short one. Of a chunk's two
 directions, the longer is taken first.
 
@@ -267,7 +267,7 @@ Large chunks come first and small ones fill the end, and since each chunk
 re-reads its overlap, a few large chunks cost least. No chunk is larger
 than an equal share of all sites, or smaller than half its overlap, unless
 the input is too short to give every thread a task at that size
-([`plan_panels`](../src/schedule.rs#L147)).
+([`plan_panels`](../src/schedule.rs#L150)).
 
 A chunk must also read the sites its cores' curves can reach beyond its
 edges. A finite `--max-extend` bounds that reach, so the overlap is
@@ -283,11 +283,11 @@ bound and runs on one thread.
 
 A task works on about 20 bytes per haplotype, for the PBWT's columns and
 the prefix counts. No more tasks run at once than the last-level cache
-holds ([`Schedule`](../src/schedule.rs#L287)). Beyond that, they compete
+holds ([`Schedule`](../src/schedule.rs#L290)). Beyond that, they compete
 for memory bandwidth, and more threads would be slower. When this, or a
 short input, leaves at least a team's worth or half of the threads idle,
 and there are at least 100,000 haplotypes, a team of threads shares one
-task instead ([`choose_teams`](../src/schedule.rs#L528)). On 8 threads and
+task instead ([`choose_teams`](../src/schedule.rs#L531)). On 8 threads and
 a 36 MB cache, which holds one task of 1,000,000 haplotypes, that is one
 team of 8. The team splits the PBWT order into blocks, one per thread
 ([`team.rs`](../src/team.rs)), and at each site every thread does three
@@ -314,12 +314,12 @@ The output is byte-identical at any thread count. Pair counts are
 integers, so the order in which threads find them does not matter, and the
 output is written in order. Each thread formats its chunk's rows in pieces
 of 4,096 sites ([`PIECE`](../src/output.rs#L80)), and one writer thread
-([`Ordered`](../src/output.rs#L323)) writes the pieces of every output in
+([`Ordered`](../src/output.rs#L333)) writes the pieces of every output in
 order as they become available. Pieces waiting for an earlier one are
 capped at 64 MiB + 4 MiB per thread. Above the cap, a thread waits before
 taking its next chunk. A run keeps no per-site results except what
 normalisation and windows need, which is two totals per site, 16 bytes
-([`Ihh`](../src/scan/mod.rs#L154)).
+([`Ihh`](../src/scan/mod.rs#L155)).
 
 Reading is parallel too. A bgzip-compressed VCF is cut into batches of
 whole BGZF blocks and a plain one into byte ranges, and each thread

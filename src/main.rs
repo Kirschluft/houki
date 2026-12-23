@@ -21,6 +21,7 @@ use houki::{
     UNLIMITED, UnphasedParams, VcfFilter, XpParams, density_norm_path, is_gzip_name, norm_path,
     output_paths, xp_norm_path,
 };
+use houki::{say, say_part};
 
 /// PBWT-accelerated haplotype statistics: iHS, nSL, XP-EHH, XP-nSL, Rsb, iHH12, H12
 ///
@@ -601,7 +602,7 @@ struct EhhOptions {
     ///
     /// A gap of g bp between neighbouring sites counts as this many bp when
     /// g is larger. For nSL, a step over it counts gap_scale / g of a site.
-    #[arg(long, value_name = "BP", default_value_t = DEFAULT_GAP_SCALE_BP)]
+    #[arg(long, value_name = "BP", default_value_t = DEFAULT_GAP_SCALE_BP, value_parser = gap_scale_value)]
     gap_scale: f64,
     /// Max nSL and XP-nSL extension, in sites (0 = unlimited)
     ///
@@ -806,7 +807,7 @@ struct NormChoice {
 #[command(next_help_heading = "Normalisation")]
 struct NormOptions {
     /// Frequency bins in [0, 1] for normalisation
-    #[arg(long, value_name = "N", default_value_t = 100)]
+    #[arg(long, value_name = "N", default_value_t = 100, value_parser = count_value)]
     bins: usize,
     /// Bins this wide instead of --bins (rehh: 0.025)
     ///
@@ -822,7 +823,7 @@ struct NormOptions {
     #[arg(long, value_enum, value_name = "MODE", default_value_t = BinModeArg::Width, conflicts_with = "bin_width")]
     bin_mode: BinModeArg,
     /// Mark normalised scores at least this far from 0 in the crit column
-    #[arg(long, value_name = "X", default_value_t = 2.0)]
+    #[arg(long, value_name = "X", default_value_t = 2.0, value_parser = above_zero)]
     crit_val: f64,
     /// Mark the most extreme fraction P instead (two tails, 0 < P < 1)
     ///
@@ -965,8 +966,9 @@ impl NormOptions {
     /// The bins and the crit rule; an error names the bad option.
     fn parse(&self) -> Result<(BinSpec, Crit), String> {
         let bins = match self.bin_width {
-            Some(w) if w > 0.0 && w <= 1.0 => BinSpec::Width(w),
-            Some(w) => return Err(format!("--bin-width {w} is not in (0, 1]")),
+            // Not below one millionth: the bins are held in memory.
+            Some(w) if (1e-6..=1.0).contains(&w) => BinSpec::Width(w),
+            Some(w) => return Err(format!("--bin-width {w} is not between 0.000001 and 1")),
             None if self.bins == 0 => return Err("--bins must be at least 1".into()),
             None if self.bin_mode == BinModeArg::Count => BinSpec::Quantile(self.bins),
             None => BinSpec::Count(self.bins),
@@ -1006,13 +1008,13 @@ struct WindowOptions {
     #[arg(long, value_name = "N", default_value_t = 10)]
     min_snps: usize,
     /// Rank windows within this many bins of locus count
-    #[arg(long, value_name = "N", default_value_t = 10)]
+    #[arg(long, value_name = "N", default_value_t = 10, value_parser = count_value)]
     qbins: usize,
     /// In windows, a locus is extreme at a normalised score X from 0 [default: the crit cutoffs]
     ///
     /// Positive at a score >= X, negative at <= -X. Without it, the cutoffs
     /// of --crit-val or --crit-percent.
-    #[arg(long, value_name = "X")]
+    #[arg(long, value_name = "X", value_parser = above_zero)]
     win_crit: Option<f64>,
 }
 
@@ -1141,6 +1143,41 @@ fn floor_value(s: &str) -> Result<f64, String> {
     }
 }
 
+/// A number of bins: at least 1, and no more than can be held (--bins,
+/// --qbins).
+fn count_value(s: &str) -> Result<usize, String> {
+    let n: usize = s
+        .parse()
+        .map_err(|_| format!("{s:?} is not a whole number"))?;
+    if (1..=1_000_000).contains(&n) {
+        Ok(n)
+    } else {
+        Err(format!("{n} is not between 1 and 1000000"))
+    }
+}
+
+/// A cutoff on normalised scores: a number above 0 (--crit-val, --win-crit).
+/// NaN would mark nothing and a negative value everything.
+fn above_zero(s: &str) -> Result<f64, String> {
+    let x: f64 = s.parse().map_err(|_| format!("{s:?} is not a number"))?;
+    if x > 0.0 && x.is_finite() {
+        Ok(x)
+    } else {
+        Err(format!("{x} is not a number above 0"))
+    }
+}
+
+/// --gap-scale: 0 for off, or a length in bp. NaN and negative values
+/// would turn it off without a word.
+fn gap_scale_value(s: &str) -> Result<f64, String> {
+    let x: f64 = s.parse().map_err(|_| format!("{s:?} is not a number"))?;
+    if x >= 0.0 && x.is_finite() {
+        Ok(x)
+    } else {
+        Err(format!("{x} is not 0 or a positive number"))
+    }
+}
+
 fn cutoff_value(s: &str) -> Result<f64, String> {
     let c: f64 = s.parse().map_err(|_| format!("{s:?} is not a number"))?;
     if (0.0..1.0).contains(&c) {
@@ -1180,12 +1217,12 @@ fn start_error(e: StartError) -> ! {
         StartError::File(m) => (m, 1),
         StartError::Clap(e) => e.exit(),
         StartError::NoStatistic => {
-            eprintln!("error: choose at least one statistic\n");
-            eprint!("{}", Args::command().render_help());
+            say!("error: choose at least one statistic\n");
+            say_part!("{}", Args::command().render_help());
             std::process::exit(2);
         }
     };
-    eprintln!("error: {msg}");
+    say!("error: {msg}");
     std::process::exit(code);
 }
 
@@ -1477,6 +1514,22 @@ impl Args {
                 pop,
                 ref_pop: Input::names("--ref-pop", path)?,
             };
+            // Unphased, a population's EHH is over pairs of individuals:
+            // one individual has none, and every score would be 0 / 0.
+            if input.unphased {
+                for (flag, list) in [
+                    ("--pop", &populations.pop),
+                    ("--ref-pop", &populations.ref_pop),
+                ] {
+                    if list.len() < 2 {
+                        return Err(StartError::Usage(format!(
+                            "{flag} lists one sample. With --unphased, XP-EHH, XP-nSL and Rsb \
+                             compare pairs of individuals within each population, so each \
+                             needs at least two"
+                        )));
+                    }
+                }
+            }
             let mut list = Vec::new();
             let unphased = |x: XpParams| XpParams {
                 unphased: input.unphased,
@@ -1520,8 +1573,43 @@ impl Args {
                 core_maf: 0.0,
             });
         }
+        let vcf = input.vcf.clone().expect("clap requires the VCF");
+        // Each read opens the input anew, which standard input cannot be.
+        if vcf == "-" && reads.len() > 1 {
+            return Err(StartError::Usage(
+                "standard input can be read once, and these statistics need two reads: \
+                 XP-EHH, XP-nSL and Rsb read both populations' sites, the others one \
+                 population's. Give a file, or run them apart"
+                    .to_string(),
+            ));
+        }
+        // Nothing the run writes may be a file it reads.
+        let inputs = [
+            Some(&vcf),
+            input.map.as_ref(),
+            input.pop.as_ref(),
+            input.ref_pop.as_ref(),
+            self.norm.options.norm_groups.as_ref(),
+        ];
+        let mut outputs: Vec<&str> = Vec::new();
+        for st in reads.iter().flat_map(|r| &r.stats) {
+            outputs.push(&st.output.file);
+            outputs.extend(st.output.norm.as_ref().map(|n| n.file.as_str()));
+        }
+        let (log, record) = (
+            log_path(&self.output.out),
+            settings::settings_path(&self.output.out),
+        );
+        outputs.extend([log.as_deref(), record.as_deref()].into_iter().flatten());
+        for i in inputs.into_iter().flatten() {
+            if let Some(o) = outputs.iter().find(|o| same_file(o, i)) {
+                return Err(StartError::Usage(format!(
+                    "--out would write {o}, which is the input {i}"
+                )));
+            }
+        }
         Ok(ScanSpec {
-            vcf: input.vcf.clone().expect("clap requires the VCF"),
+            vcf,
             map: input.map.clone(),
             map_floor: input.map_floor,
             reads,
@@ -1756,6 +1844,14 @@ pub(crate) fn dry_start(argv: &[String], found: &Cores) -> &'static str {
 }
 
 fn main() {
+    // A panic on any thread ends the run with status 101 once its message
+    // is printed. Left to unwind, a panicking scan worker takes only its
+    // own thread down, and the rest can wait for it for ever.
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        report(info);
+        std::process::exit(101);
+    }));
     let matches = Args::command().get_matches();
     // The physical cores (src/cores.rs): hyperthreads add little to the scan.
     let found = Cores::detect();
@@ -1767,7 +1863,7 @@ fn main() {
     let (args, spec, threads, given, unbounded) = (s.args, s.spec, s.threads, s.given, s.unbounded);
 
     let mut log = RunLog::open(log_path(&args.output.out)).unwrap_or_else(|e| {
-        eprintln!(
+        say!(
             "error: cannot create the log for --out {}: {e}",
             args.output.out
         );
@@ -1824,13 +1920,27 @@ fn main() {
     if args.statistics.nsl && args.input.map.is_some() {
         log.hint("nSL counts sites, so --map does not change it.");
     }
-    let record = args.record(&spec);
+    let mut record = args.record(&spec);
     let record_file = settings::settings_path(&args.output.out);
     log.detail(settings::text(&record, record_file.as_deref()));
     if let Err(e) = run::scan(&spec, &mut log) {
         log.error(e);
+        // Outputs of this run now lie beside the record of an earlier one,
+        // which no longer describes them: it goes. A run that failed before
+        // it wrote anything leaves the earlier run as it was.
+        if let Some(path) = record_file.as_deref()
+            && !houki::textio::created().is_empty()
+            && std::fs::remove_file(path).is_ok()
+        {
+            say!(
+                "  {path} was removed: it described an earlier run, whose outputs this \
+                 run has partly replaced"
+            );
+        }
         std::process::exit(1);
     }
+    // The record lists what this run wrote, not every file it could have.
+    settings::keep_written(&mut record, &houki::textio::created());
     write_record(record_file.as_deref(), &record);
 }
 
@@ -1841,7 +1951,7 @@ fn write_record(path: Option<&str>, record: &Value) {
     if let Some(path) = path
         && let Err(e) = std::fs::write(path, record.write())
     {
-        eprintln!("warning: cannot write the settings to {path}: {e}");
+        say!("warning: cannot write the settings to {path}: {e}");
     }
 }
 
@@ -1875,6 +1985,7 @@ fn norm_spec(cmd: NormCommand, threads: usize) -> Result<NormFilesSpec, String> 
         .log
         .clone()
         .unwrap_or_else(|| format!("{}.log", norm_file.trim_end_matches(".gz")));
+    check_norm_files(&cmd.files, &log_file)?;
     Ok(NormFilesSpec {
         stat,
         files: cmd.files,
@@ -1888,6 +1999,40 @@ fn norm_spec(cmd: NormCommand, threads: usize) -> Result<NormFilesSpec, String> 
         threads,
         log_file,
     })
+}
+
+/// Whether two names are one existing file. A file that does not exist yet
+/// is no input.
+fn same_file(a: &str, b: &str) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// houki norm's inputs, before anything is written: each file once, and none
+/// of them the log. A file given twice would count every locus twice, and
+/// the log is created before the inputs are read.
+fn check_norm_files(files: &[String], log_file: &str) -> Result<(), String> {
+    // A file by its resolved path, so that ./a and a are one; a file that
+    // does not exist is reported when it is opened.
+    let resolved = |f: &str| std::fs::canonicalize(f).unwrap_or_else(|_| f.into());
+    let mut seen = std::collections::HashMap::new();
+    for f in files {
+        if let Some(first) = seen.insert(resolved(f), f) {
+            return Err(if first == f {
+                format!("{f} is given twice")
+            } else {
+                format!("{first} and {f} are the same file")
+            });
+        }
+    }
+    if let Some(f) = seen.get(&resolved(log_file)) {
+        return Err(format!(
+            "the log {log_file} is the input {f}, which it would replace"
+        ));
+    }
+    Ok(())
 }
 
 /// The normalised file `houki norm` writes for one of its inputs
@@ -1963,7 +2108,7 @@ fn norm_files(spec: NormFilesSpec) -> i32 {
     let mut log = match RunLog::open(Some(log_file.clone())) {
         Ok(log) => log,
         Err(e) => {
-            eprintln!("error: cannot create the log {log_file}: {e}");
+            say!("error: cannot create the log {log_file}: {e}");
             return 1;
         }
     };

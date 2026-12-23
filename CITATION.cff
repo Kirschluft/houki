@@ -7,8 +7,8 @@ title: "houki: PBWT-accelerated haplotype-based scans for positive selection"
 type: software
 authors:
   - alias: Kirschluft
-version: 1.2.0
-date-released: 2026-12-20
+version: 1.3.0
+date-released: 2026-12-26
 license: GPL-3.0-or-later
 repository-code: "https://github.com/Kirschluft/houki"
 contact:

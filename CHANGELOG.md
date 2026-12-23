@@ -4,7 +4,70 @@ All notable changes to houki are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-26
+
+### Fixed
+
+- `houki norm` stops when the rows of a chromosome are not sorted by
+  position or come in two blocks. Before, such loci were counted in
+  windows that do not hold them, and nothing said so. `--no-windows` reads
+  them in any order.
+- `houki norm` leaves out a row whose score or frequency is `inf` or
+  `nan`, and warns with their number. Before, one such row turned every
+  score of its frequency bin into NaN.
+- A frequency bin whose scores have no spread (all the same, or a MAD of
+  0) is not written, in a scan and in `houki norm`, and the report counts
+  its loci. Before, its scores were NaN or infinite.
+- `houki norm` refuses a file given twice, a file that is already
+  normalised, and a `--log` that names an input. A pattern that also
+  matched a `.norm` file used to replace that file before failing.
+- A bgzip file that ends without bgzip's end-of-file block is an error.
+  Before, a file cut at a block boundary (an interrupted copy or download)
+  was scored up to the cut, with exit 0.
+- A VCF without genotype columns is an error. Before, it was scored as 0
+  haplotypes, and `--h12` panicked on it.
+- With `--unphased`, XP-EHH, XP-nSL and Rsb need at least two samples in
+  each population and say so. Before, a population of one individual gave
+  rows of NaN.
+- `--out` that would write onto the VCF, the map or a sample list is
+  refused. Before, the input was replaced by results.
+- Standard input with statistics that need two reads of the file (iHS or
+  nSL together with XP-EHH, XP-nSL or Rsb) is refused. Before, the second
+  read found nothing and its statistics were silently left out.
+- A panic ends the run at once with status 101. Before, a panic in a scan
+  worker could leave the run waiting for ever.
+- A run goes on when standard error is closed or its reader has gone, and
+  writes its log and outputs. Before, the first line of the report ended it.
+- Options are checked when the run starts: `--bins` and `--qbins` from 1
+  to 1,000,000, `--bin-width` from 0.000001 to 1, `--crit-val` and
+  `--win-crit` above 0, and `--gap-scale` 0 or more. Before, a tiny
+  `--bin-width` panicked, a huge `--bins` ran out of memory after the scan,
+  and a `--crit-val` or `--gap-scale` that was negative or not a number was
+  taken without a word.
+- `--max-extend-nsl` with the largest number a machine holds gives the
+  same scores at every thread count. Before, the reach wrapped to 0 above
+  one thread.
+- `--out` without a file name (empty, or ending in `/`) is refused.
+  Before, it wrote hidden files such as `.ihs.out`.
+- The settings record lists only the files its run wrote. Before, it named
+  every file the run could have written, so after a run that scored
+  nothing it described an earlier run's outputs. When a run fails after
+  it has replaced outputs, the earlier run's record is removed, and a run
+  that writes nothing says when a file of that name on disk is older.
+- A `--map` error names the map once, and a first line of the map is a
+  header only when neither its CM nor its BP is a number. Before, a bad
+  line was reported as `m.map: m.map, line 2`, and a first line with one bad
+  number was skipped without a word.
+- The report names window lengths that are not whole kilobases in base
+  pairs, and for iHH12 takes its best window and that window's position from
+  the highest score. Before, 500 bp windows were "0 kb windows", and with no
+  extreme locus the window shown could be the one with the most negative
+  score.
+- In an iHH12 windows file, `peak_pos` is the position of the locus that
+  `score` reports, the highest score. Before, it was the locus with the
+  largest absolute score, which is another one in many windows. The column
+  is part of `--layout detail`, the default, so the windows files of an
+  iHH12 scan differ from 1.2.0's in that column.
 
 ### Reports
 
@@ -18,8 +81,16 @@ follow [Semantic Versioning](https://semver.org/).
   they lower the power of the two statistics. The warning counts those loci
   and names the `--maf` that leaves them out, if one does. The outputs and
   the defaults are unchanged.
+- When at least half of a file's rows are dropped as unphased, the report
+  warns and names `--unphased`. The exit status stays 0.
 - The report, the error messages and the help are reworded into plain
   sentences. The outputs and the settings record are unchanged.
+
+### Changed
+
+- A windows file whose `--winsize` or `--win-step` is not whole kilobases
+  carries the length in base pairs: `.500bp.windows`, `.1500bp.1kbstep.windows`.
+  Before, 500 bp was named `.0kb.windows`. Whole kilobases keep their names.
 
 ### Tools
 
@@ -36,6 +107,19 @@ follow [Semantic Versioning](https://semver.org/).
   `--density-norm` keeps its value when the simulated regions are
   normalised. Before, the value was lost there and the script stopped with
   an error from `houki norm`.
+- With `--params`, `scripts/simnull.py` lets every option on the command
+  line win, as its help says. Before, `--no-thin` and an abbreviated option
+  were ignored without a word, and `--map`, `--rec` or a new demography
+  clashed with the saved one. A mutation rate that came from the saved
+  model is not carried over to a new one.
+- `scripts/simnull.py` records the contents of the demography, map and
+  sample files and houki's version, and stops when one has changed since
+  the regions in `--out` were simulated. Before, it compared only the
+  files' names and reused or resumed the old regions.
+- Ordinary mistakes in `scripts/simnull.py` give one line that names the
+  option: houki not found, a file that does not exist or is not what the
+  option needs, and numbers out of range for `--seed`, `--samples`,
+  `--length` and `--replicates`. Before, most ended in a Python traceback.
 
 ## [1.2.0] - 2026-12-20
 

@@ -16,14 +16,16 @@ bcftools view -r 1 data.bcf | houki --ihs -
 ```
 
 The VCF may hold several chromosomes, each in one block of rows sorted by
-position.
+position. Standard input can be read only once, so a run that reads the
+file twice needs a file: iHS or nSL together with XP-EHH, XP-nSL or Rsb.
 
 **Genotypes** must be phased and biallelic, so `0|0`, `0|1`, `1|0` or
 `1|1`. Other FORMAT fields after the genotype are ignored. With
 `--unphased`, houki also reads `0/1`. A row with any other genotype
 (missing, haploid, multiallelic or malformed) is skipped and counted, and
 the report names the first row of each kind. With `--strict`, houki stops
-at the first such row instead.
+at the first such row instead. When at least half of the rows are dropped
+because a genotype is unphased, the report warns and names `--unphased`.
 
 **Duplicate positions.** When a position occurs on more than one row, all
 of its rows are dropped.
@@ -88,7 +90,7 @@ same genotype.
 separate runs but uses more memory
 ([benchmarks.md](benchmarks.md#statistics)). `--separate-passes` scans
 each statistic on its own, with the same output. iHH12 and H12 always take a
-pass of their own.
+pass of their own, and with `--unphased` so do iHS and nSL.
 
 ## Populations
 
@@ -161,7 +163,9 @@ chromosome.
 **`--out <PREFIX>`** (default `houki`) is the prefix of every file
 written. When one statistic runs, a name that ends in `.out` or `.out.gz`
 is used as the output file itself. `--out /dev/null` discards every output
-and writes no log.
+and writes no log. A prefix needs a file name, so `--out results/` is an
+error, and so is an `--out` that would write onto the VCF, the map or a
+sample list.
 
 **`--gzip`** compresses the outputs as `.out.gz` in bgzip format. They can
 be read with `zcat` and indexed with `tabix -s1 -b3 -e3 -S1`.
@@ -490,7 +494,8 @@ chromosomes with at least 1,000 loci.
 ### Windows
 
 Each `.norm` file comes with a summary in 100 kb windows, written to
-`<norm file>.100kb.windows`.
+`<norm file>.100kb.windows`. A window length that is not whole kilobases
+is named in base pairs, as in `.500bp.windows`.
 
 ```
 chr  start   end     n_snps  frac_extreme  perc  score
@@ -507,7 +512,7 @@ chr  start   end     n_snps  frac_extreme  perc  score
 
 In `perc`, 1 means the top 1%, 5 the top 5% and 100 the rest. -1 means
 the window has too few loci to be ranked. For iHH12, `score` is the
-largest score, not the largest absolute value.
+largest score, not the largest absolute value, and the peak is its locus.
 
 The XP statistics and Rsb have one set of columns per tail instead: `frac_top`,
 `frac_bottom`, `perc_top`, `perc_bottom`, `top_score` and `bottom_score`.
@@ -548,6 +553,11 @@ houki's and selscan's `.out` files, plain or gzip-compressed, and writes
 its log to `<first normalised file>.log` unless `--log` names another
 file. The result matches a single run up to the six printed decimals.
 
+In each file, a chromosome's rows must form one block sorted by position,
+as houki writes them. `--no-windows` reads them in any order. A row whose
+score or frequency is `inf` or `nan` is left out and counted in the
+report. A file can be given only once, and a `.norm` file is not an input.
+
 The parts must be scanned with the same settings. `houki norm` reads the
 [settings record](#the-settings-record) beside each of its inputs, warns
 when two of them differ, and writes a record of its own that holds the
@@ -564,6 +574,8 @@ scan's settings and the normalisation together.
 - **2** means a usage error, such as a missing or conflicting option or a
   value out of range. For a run without a statistic, houki also prints the
   help.
+- **101** means houki itself failed, which is a bug. The message names the
+  place in the source.
 
 Every error message starts with `error:`. An empty VCF, or one with a
 header and no rows, is not an error. The run reports that it found no
@@ -575,7 +587,7 @@ Each run prints a report on stderr and writes a fuller one to
 `<PREFIX>.log`. This is the report for one chicken chromosome.
 
 ```
-houki 1.2.0
+houki 1.3.0
   statistics    iHS, nSL, iHH12, H12
   input         chr16.vcf
   output        ex.*  (log: ex.log)
@@ -640,7 +652,7 @@ written to be read by people.
 
 ```json
 {
-  "houki": "1.2.0",
+  "houki": "1.3.0",
   "format": 1,
   "command": "scan",
   "input": { "vcf": "flock.vcf.gz", "pop": null, "regions": [] },
@@ -674,5 +686,7 @@ The example leaves out most keys. A real record names every setting.
   each input, so a normalised file has one complete record however it was
   made. Where an input has no record, `scan` is `null`. Inputs that were
   scanned with different settings are reported under Check.
+- **`files`** names the files the run wrote. A file it did not write is
+  `null`, for example the output of a statistic with no sites to score.
 - **`format`** is the version of this layout. It goes up only when a program
   written for the old layout would misread the new one.

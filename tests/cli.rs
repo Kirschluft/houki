@@ -1442,6 +1442,53 @@ fn houki_norm_names_a_file_it_cannot_read() {
 }
 
 #[test]
+fn houki_norm_checks_its_files_before_it_writes() {
+    // A file given twice would count every locus twice, and --log on an
+    // input would replace it with the log: both are usage errors, and the
+    // input is as it was.
+    let d = dir("norm_inputs");
+    houki(&d, &["--ihs", "--no-norm", "--out", "a", "--threads", "2"]);
+    let before = std::fs::read(d.join("a.ihs.out")).unwrap();
+    for (args, what) in [
+        (
+            vec!["--files", "a.ihs.out", "a.ihs.out"],
+            "a.ihs.out is given twice",
+        ),
+        (
+            vec!["--files", "a.ihs.out", "./a.ihs.out"],
+            "a.ihs.out and ./a.ihs.out are the same file",
+        ),
+        (
+            vec!["--files", "a.ihs.out", "--log", "a.ihs.out"],
+            "the log a.ihs.out is the input a.ihs.out",
+        ),
+    ] {
+        let mut all = vec!["norm", "--ihs"];
+        all.extend(args);
+        let (code, err) = run(&d, &all);
+        assert_eq!(code, Some(2), "{all:?}: {err}");
+        assert!(err.contains(what), "{all:?}: {err}");
+        assert_eq!(std::fs::read(d.join("a.ihs.out")).unwrap(), before);
+    }
+    // The output and its .norm together, as a.ihs.out* gives them: refused,
+    // and the .norm of the first run is untouched.
+    let (code, err) = run(&d, &["norm", "--ihs", "--files", "a.ihs.out"]);
+    assert_eq!(code, Some(0), "{err}");
+    let norm = std::fs::read(d.join("a.ihs.out.100bins.norm")).unwrap();
+    let both = ["a.ihs.out", "a.ihs.out.100bins.norm"];
+    let (code, err) = run(&d, &[&["norm", "--ihs", "--files"][..], &both[..]].concat());
+    assert_eq!(code, Some(1), "{err}");
+    assert!(
+        err.contains("a.ihs.out.100bins.norm, line 1: this file is already normalised"),
+        "{err}"
+    );
+    assert_eq!(
+        std::fs::read(d.join("a.ihs.out.100bins.norm")).unwrap(),
+        norm
+    );
+}
+
+#[test]
 fn norm_files_and_options() {
     // Normalised by default; --bins or --bin-width name the file; --no-norm
     // writes none.
@@ -2867,6 +2914,319 @@ fn unphased_scans_of_very_small_panels_are_told_that_no_maf_helps() {
 }
 
 #[test]
+fn inputs_that_cannot_be_scored_are_refused() {
+    let d = dir("refused");
+    let vcf = fixture();
+    let v = vcf.to_str().unwrap();
+    let text = std::fs::read_to_string(&vcf).unwrap();
+    let names: Vec<&str> = text
+        .lines()
+        .find(|l| l.starts_with("#CHROM"))
+        .unwrap()
+        .split('\t')
+        .skip(9)
+        .collect();
+    std::fs::write(d.join("one.txt"), format!("{}\n", names[0])).unwrap();
+    std::fs::write(d.join("ten.txt"), names[1..11].join("\n") + "\n").unwrap();
+    // A VCF of sites alone: no genotype columns.
+    let sites: String = text
+        .lines()
+        .map(|l| {
+            if l.starts_with("##") {
+                format!("{l}\n")
+            } else {
+                l.split('\t').take(8).collect::<Vec<_>>().join("\t") + "\n"
+            }
+        })
+        .collect();
+    std::fs::write(d.join("sites.vcf"), sites).unwrap();
+    // A copy of the VCF that --out names: it must still be the VCF afterwards.
+    std::fs::write(d.join("in.out"), &text).unwrap();
+    std::fs::write(d.join("in.map"), "1\ta\t0.0\t1\n1\tb\t1.0\t1000000\n").unwrap();
+    let xp = ["--pop", "ten.txt", "--ref-pop", "one.txt", "--out", DISCARD];
+    let cases: Vec<(Vec<&str>, i32, &str)> = vec![
+        // Unphased, a population of one individual has no pair to compare:
+        // every score was NaN.
+        (
+            [
+                &["--xpehh", "--xpnsl", "--rsb", "--unphased", v][..],
+                &xp[..],
+            ]
+            .concat(),
+            2,
+            "--ref-pop lists one sample",
+        ),
+        (
+            vec!["--ihs", "--nsl", "--ihh12", "sites.vcf", "--out", DISCARD],
+            1,
+            "sites.vcf: the VCF has no genotype columns",
+        ),
+        (
+            vec!["--h12", "--h12-window", "2", "--h12-step", "1", "sites.vcf"],
+            1,
+            "sites.vcf: the VCF has no genotype columns",
+        ),
+        (
+            vec!["--ihs", "in.out", "--out", "in.out"],
+            2,
+            "--out would write in.out, which is the input in.out",
+        ),
+        (
+            vec![
+                "--ihs",
+                v,
+                "--map",
+                "in.map",
+                "--out",
+                "in.map.out",
+                "--no-norm",
+            ],
+            0,
+            "",
+        ),
+        (
+            vec!["--ihs", v, "--map", "in.log", "--out", "in"],
+            1,
+            "in.log",
+        ),
+        (
+            [&["--ihs", "--xpehh", "-"][..], &xp[..]].concat(),
+            2,
+            "standard input can be read once",
+        ),
+    ];
+    for (args, want, phrase) in cases {
+        let (code, err) = run(&d, &args);
+        assert_eq!(code, Some(want), "{args:?}: {err}");
+        assert!(err.contains(phrase), "{args:?}: {err}");
+        assert!(!err.contains("panicked"), "{args:?}: {err}");
+    }
+    assert_eq!(std::fs::read_to_string(d.join("in.out")).unwrap(), text);
+    // The phased statistics of one individual against ten are defined.
+    let (code, err) = run(&d, &[&["--xpehh", v][..], &xp[..]].concat());
+    assert_eq!(code, Some(0), "{err}");
+}
+
+#[test]
+fn a_run_ends_when_a_worker_panics_and_goes_on_without_stderr() {
+    use std::process::Stdio;
+    let d = dir("panic");
+    let vcf = fixture();
+    // A panic in a scan worker (HOUKI_TEST_PANIC makes one): status 101
+    // and the message, at any thread count. Left alone, the writer thread
+    // waited for chunks that never came and the run did not end.
+    for threads in ["1", "3"] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_houki"))
+            .current_dir(&d)
+            .args([
+                "--ihs",
+                vcf.to_str().unwrap(),
+                "--out",
+                "p",
+                "--threads",
+                threads,
+            ])
+            .env("HOUKI_TEST_PANIC", "1")
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let t0 = std::time::Instant::now();
+        let status = loop {
+            if let Some(s) = child.try_wait().unwrap() {
+                break s;
+            }
+            if t0.elapsed().as_secs() > 120 {
+                child.kill().unwrap();
+                panic!("the run did not end after a worker's panic ({threads} threads)");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        assert_eq!(status.code(), Some(101), "{threads} threads");
+    }
+    // Standard error closed: the run completes, and the log has the report.
+    let closed = without_stderr(&d, &["--ihs", vcf.to_str().unwrap(), "--out", "q"]);
+    assert_eq!(closed, Some(0));
+    let log = std::fs::read_to_string(d.join("q.log")).unwrap();
+    assert!(
+        log.contains("Results") && d.join("q.ihs.out").exists(),
+        "{log}"
+    );
+}
+
+/// Run houki with standard error closed (`2>&-`), where a shell is there
+/// to close it; elsewhere with a pipe whose reader has gone.
+fn without_stderr(cwd: &Path, args: &[&str]) -> Option<i32> {
+    if cfg!(unix) {
+        let line = "exec \"$0\" \"$@\" 2>&-";
+        Command::new("sh")
+            .current_dir(cwd)
+            .arg("-c")
+            .arg(line)
+            .arg(env!("CARGO_BIN_EXE_houki"))
+            .args(args)
+            .status()
+            .unwrap()
+            .code()
+    } else {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_houki"))
+            .current_dir(cwd)
+            .args(args)
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stderr.take());
+        child.wait().unwrap().code()
+    }
+}
+
+#[test]
+fn the_largest_site_reach_gives_the_same_scores_at_any_thread_count() {
+    // --max-extend-nsl at the largest number: the chunks' overlap is that
+    // many sites and one more, which wrapped to none.
+    let d = dir("nsl_reach");
+    let names = |r: std::ops::Range<u32>| r.map(|i| format!("tsk_{i}\n")).collect::<String>();
+    std::fs::write(d.join("a.txt"), names(0..10)).unwrap();
+    std::fs::write(d.join("b.txt"), names(10..20)).unwrap();
+    let most = u64::MAX.to_string();
+    for (out, threads) in [("one", "1"), ("three", "3")] {
+        houki(
+            &d,
+            &[
+                "--nsl",
+                "--xpnsl",
+                "--trunc-ok",
+                "--no-norm",
+                "--pop",
+                "a.txt",
+                "--ref-pop",
+                "b.txt",
+                "--max-extend-nsl",
+                most.as_str(),
+                "--threads",
+                threads,
+                "--out",
+                out,
+            ],
+        );
+    }
+    for stat in ["nsl", "xpnsl"] {
+        let read = |out: &str| std::fs::read(d.join(format!("{out}.{stat}.out"))).unwrap();
+        assert!(read("one").len() > 1000);
+        assert_eq!(read("one"), read("three"), "{stat}");
+    }
+}
+
+#[test]
+fn the_settings_record_describes_the_files_beside_it() {
+    let d = dir("stale");
+    let out_of = |r: &Value| {
+        r.at(&["statistics", "ihs", "files"])
+            .and_then(Value::as_list)
+            .map(|f| f[0].get("out").cloned())
+    };
+    // A second run that scores nothing writes no output: the record must
+    // not present the first run's files as written with the new settings.
+    houki(&d, &["--ihs", "--out", "a", "--threads", "2"]);
+    let first = record(&d.join("a.settings.json"));
+    assert_eq!(out_of(&first), Some(Some("a.ihs.out".into())));
+    let vcf = fixture();
+    let nothing = ["--region", "1:900000000-900000001", "--cutoff", "0.2"];
+    let (code, err) = run(
+        &d,
+        &[
+            &["--ihs", vcf.to_str().unwrap(), "--out", "a"][..],
+            &nothing[..],
+        ]
+        .concat(),
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        squash(&err)
+            .contains("a.ihs.out was not written. The a.ihs.out on disk is from an earlier run"),
+        "{err}"
+    );
+    let second = record(&d.join("a.settings.json"));
+    assert_eq!(out_of(&second), Some(Some(Value::Null)));
+    assert!(
+        second
+            .at(&["statistics", "ihs", "files"])
+            .unwrap()
+            .as_list()
+            .unwrap()[0]
+            .get("norm")
+            .is_some_and(|v| *v == Value::Null)
+    );
+    // A second run that fails after writing its scores: the first run's
+    // record goes, since it no longer describes a.ihs.out.
+    houki(&d, &["--ihs", "--out", "b", "--threads", "2"]);
+    std::fs::remove_file(d.join("b.ihs.out.100bins.norm")).unwrap();
+    std::fs::create_dir(d.join("b.ihs.out.100bins.norm")).unwrap();
+    let (code, err) = run(
+        &d,
+        &[
+            "--ihs",
+            vcf.to_str().unwrap(),
+            "--out",
+            "b",
+            "--cutoff",
+            "0.2",
+        ],
+    );
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("b.settings.json was removed"), "{err}");
+    assert!(!d.join("b.settings.json").exists());
+    // A run that fails before it writes anything leaves the earlier run alone.
+    let (code, err) = run(&d, &["--ihs", "missing.vcf", "--out", "a"]);
+    assert_eq!(code, Some(1), "{err}");
+    assert_eq!(record(&d.join("a.settings.json")), second);
+}
+
+#[test]
+fn unphased_data_read_as_phased_names_the_option() {
+    let d = dir("slashes");
+    let text = std::fs::read_to_string(fixture()).unwrap();
+    let slashed: String = text
+        .lines()
+        .map(|l| {
+            if l.starts_with('#') {
+                format!("{l}\n")
+            } else {
+                l.replace('|', "/") + "\n"
+            }
+        })
+        .collect();
+    std::fs::write(d.join("u.vcf"), slashed).unwrap();
+    let (code, err) = run(&d, &["--ihs", "u.vcf", "--out", "u"]);
+    assert_eq!(code, Some(0), "{err}");
+    let err = squash(&err);
+    assert!(
+        err.contains(
+            "rows were dropped because a genotype is unphased (0/1). --unphased reads such data"
+        ),
+        "{err}"
+    );
+    // The phased fixture does not get the line.
+    let (_, err) = run(&d, &["--ihs", fixture().to_str().unwrap(), "--out", "p"]);
+    assert!(!err.contains("--unphased reads"), "{err}");
+}
+
+#[test]
+fn a_map_error_names_the_file_once() {
+    let d = dir("map_errors");
+    std::fs::write(d.join("bad.map"), "1 a 0.0 1000\n1 b x 2000\n").unwrap();
+    let vcf = fixture();
+    for map in ["bad.map", "missing.map"] {
+        let (code, err) = run(
+            &d,
+            &["--ihs", vcf.to_str().unwrap(), "--map", map, "--out", "m"],
+        );
+        assert_eq!(code, Some(1), "{err}");
+        let line = err.lines().find(|l| l.starts_with("error:")).expect(&err);
+        assert_eq!(line.matches(map).count(), 1, "{line}");
+    }
+}
+
+#[test]
 fn errors_exit_with_their_documented_status() {
     // docs/usage.md, "Exit status": 0 a run (warnings included), 1 a file
     // that cannot be read or written, 2 a usage error. Every message starts
@@ -2905,6 +3265,46 @@ fn errors_exit_with_their_documented_status() {
             "cannot be used with",
         ),
         (&["--ihs", "--region", "1:20-10", v], 2, "START <= END"),
+        // Numbers out of range: each used to panic, exhaust the memory or
+        // switch its option off without a word.
+        (
+            &["--ihs", "--bins", "0", v],
+            2,
+            "is not between 1 and 1000000",
+        ),
+        (
+            &["--ihs", "--bins", "100000000000", v],
+            2,
+            "is not between 1 and 1000000",
+        ),
+        (
+            &["--ihs", "--qbins", "100000000000", v],
+            2,
+            "is not between 1 and 1000000",
+        ),
+        (
+            &["--ihs", "--bin-width", "1e-20", v],
+            2,
+            "is not between 0.000001 and 1",
+        ),
+        (
+            &["--ihs", "--crit-val", "nan", v],
+            2,
+            "is not a number above 0",
+        ),
+        (&["--ihs", "--crit-val=-1", v], 2, "is not a number above 0"),
+        (
+            &["--ihs", "--gap-scale", "nan", v],
+            2,
+            "is not 0 or a positive number",
+        ),
+        (
+            &["--ihs", "--gap-scale=-5", v],
+            2,
+            "is not 0 or a positive number",
+        ),
+        (&["--ihs", "--out", "", v], 2, "has no file name"),
+        (&["--ihs", "--out", "sub/", v], 2, "has no file name"),
         (&["--ihs", "missing.vcf"], 1, "error: missing.vcf"),
         (
             &["--ihs", "notvcf.txt"],

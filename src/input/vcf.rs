@@ -293,6 +293,12 @@ fn parse_text<R: TextIn>(
         return Ok(Merger::new(0, None, filter).into_vcf(0));
     };
     let samples = &header.samples[..];
+    if samples.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "the VCF has no genotype columns (a sites-only file?), so there is nothing to scan",
+        ));
+    }
     // A row is about four bytes per sample ("0|1\t"), so at 500k samples it is
     // ~2 MB. Ask the reader for several rows at a time: a piece with no line
     // end in it has to be copied whole to assemble the row, on one thread, and

@@ -101,7 +101,7 @@ houki --ihs --nsl data.vcf.gz --out first
 ```
 
 ```
-houki 1.2.0
+houki 1.3.0
   statistics    iHS, nSL
   input         data.vcf.gz
   output        first.*  (log: first.log)
@@ -362,7 +362,7 @@ neutral regions in the lowest tenth of the human pedigree map exceed a
 genome-wide 1% threshold in 10–12% of cases, and regions with a 300 kb
 cold stretch in 92–100% (Table 27). `--density-norm` does not change
 this. iHS compares the two alleles at the same place, so the rate cancels
-out and iHS is calibrated at every local rate (Table 28).
+out and iHS is calibrated at every local rate (Table 27).
 
 *What to do.* If you have a recombination map, look up the local rate at
 each iHH12 and H12 peak, and treat peaks in cold regions with caution.

@@ -1,9 +1,9 @@
-# Formatting, clippy and the Rust tests, on pushes and pull requests that
-# change what they build or read (the paths below); docs and the
-# Python tooling start nothing here (the generated docs: docs.yml).
-# Benchmarks, goldens on the large panels and the Python evaluation tests
-# stay local (`make check`, `make bench-*`): they need the nix devshell or
-# the machine that recorded bench/baseline.json.
+# Formatting, clippy, the Rust tests, the fuzz targets' build and the bench
+# scripts' own tests, on pushes and pull requests that change what they
+# build or read (the paths below); docs start nothing here (the generated
+# docs: docs.yml). Benchmarks, goldens on the large panels and the Python
+# evaluation tests stay local (`make check`, `make bench-*`): they need the
+# nix devshell or the machine that recorded bench/baseline.json.
 name: CI
 
 on:
@@ -12,6 +12,9 @@ on:
     paths:
       - "src/**"
       - "tests/**"
+      - "fuzz/**"
+      - "bench/*.py"
+      - "bench/golden.sh"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/ci.yml"
@@ -19,6 +22,9 @@ on:
     paths:
       - "src/**"
       - "tests/**"
+      - "fuzz/**"
+      - "bench/*.py"
+      - "bench/golden.sh"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/ci.yml"
@@ -53,6 +59,13 @@ jobs:
         run: cargo fmt --check
       - name: clippy -D warnings
         run: cargo clippy --locked --release --all-targets -- -D warnings
+      # The fuzz targets call the library directly and are built by nothing
+      # else: one stopped compiling for two releases.
+      - name: the fuzz targets compile
+        run: cargo check --locked --manifest-path fuzz/Cargo.toml
+      # Standard library only: the A/B decision rule and the golden gate.
+      - name: make test-bench
+        run: make test-bench
 
   # The other platforms (Linux arm64, macOS, Windows) are tested by
   # release.yml on every tag; a push tests Linux only, to keep CI small.

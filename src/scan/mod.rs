@@ -73,9 +73,10 @@ impl Locus {
         if ihs2 > ihs0 { ihs2 } else { -ihs0 }
     }
 
-    /// Written to the output: not truncated, and both iHH positive.
+    /// Written to the output: not truncated, and both iHH positive (so
+    /// neither is NaN).
     pub fn reported(&self) -> bool {
-        !(self.truncated || self.ihh1() <= 0.0 || self.ihh0() <= 0.0)
+        !self.truncated && self.ihh1() > 0.0 && self.ihh0() > 0.0
     }
 }
 

@@ -21,6 +21,11 @@ struct Chrom {
     raised: Vec<bool>,
 }
 
+/// An error from opening or reading the map, which does not say which file.
+fn named(path: &str, e: std::io::Error) -> std::io::Error {
+    std::io::Error::new(e.kind(), format!("{path}: {e}"))
+}
+
 /// cM per bp between two map positions.
 fn rate(a: (u64, f64), b: (u64, f64)) -> f64 {
     (b.1 - a.1) / (b.0 - a.0) as f64
@@ -54,11 +59,12 @@ impl GeneticMap {
     /// Read a map, plain or gzip: one line per position, `CHR ID CM BP`
     /// separated by whitespace (selscan's and PLINK's .map format). Lines
     /// that are empty or start with `#` are skipped, and so is a first line
-    /// whose CM and BP are not numbers (a header). Positions must ascend
+    /// whose CM and BP are both not numbers (a header). Positions must ascend
     /// within a chromosome with CM never falling; a position listed twice
-    /// must have the same CM.
+    /// must have the same CM. Every error names the file.
     pub fn read(path: &str) -> std::io::Result<GeneticMap> {
-        GeneticMap::parse(open_input(path)?, path)
+        let input = open_input(path).map_err(|e| named(path, e))?;
+        GeneticMap::parse(input, path)
     }
 
     fn parse(r: impl BufRead, path: &str) -> std::io::Result<GeneticMap> {
@@ -70,7 +76,7 @@ impl GeneticMap {
         };
         let mut chroms: HashMap<String, Vec<(u64, f64)>> = HashMap::new();
         for (i, line) in r.lines().enumerate() {
-            let line = line?;
+            let line = line.map_err(|e| named(path, e))?;
             let f: Vec<&str> = line.split_whitespace().collect();
             if f.is_empty() || f[0].starts_with('#') {
                 continue;
@@ -83,14 +89,17 @@ impl GeneticMap {
                 ));
             }
             let (cm, bp) = (f[2].parse::<f64>(), f[3].parse::<u64>());
-            let (Ok(cm), Ok(bp)) = (cm, bp) else {
-                if i == 0 {
-                    continue; // a header
+            let (cm, bp) = match (cm, bp) {
+                (Ok(cm), Ok(bp)) => (cm, bp),
+                // A header has neither number. With one of the two, the
+                // line is a position with a mistake in it.
+                (Err(_), Err(_)) if i == 0 => continue,
+                _ => {
+                    return Err(bad(
+                        i + 1,
+                        format!("CM {:?} or BP {:?} is not a number", f[2], f[3]),
+                    ));
                 }
-                return Err(bad(
-                    i + 1,
-                    format!("CM {:?} or BP {:?} is not a number", f[2], f[3]),
-                ));
             };
             if !cm.is_finite() {
                 return Err(bad(i + 1, format!("CM {cm} is not finite")));
@@ -665,6 +674,39 @@ mod tests {
             "{:?}",
             r.warnings()
         );
+    }
+
+    #[test]
+    fn errors_name_the_file_once() {
+        let e = map("1 a 1 1000\n1 b x 2000\n").err().unwrap();
+        assert_eq!(
+            e.to_string(),
+            "test.map, line 2: CM \"x\" or BP \"2000\" is not a number"
+        );
+        // An error from opening or reading does not carry the name itself.
+        let e = GeneticMap::read("no-such.map").err().unwrap();
+        assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(e.to_string().matches("no-such.map").count(), 1, "{e}");
+        let e = GeneticMap::parse(&b"\xff\n"[..], "test.map").err().unwrap();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+        assert!(e.to_string().starts_with("test.map: "), "{e}");
+    }
+
+    #[test]
+    fn a_header_is_a_first_line_without_numbers() {
+        let m = map("chr id cM bp\n1 a 0.0 1000\n1 b 1.0 2000\n").unwrap();
+        assert_eq!(points(&m, "1"), [(1000, 0.0), (2000, 1.0)]);
+        // One number of the two: a bad line, not a header.
+        for (text, why) in [
+            ("1 a 0.0 1e0\n1 b 1.0 2000\n", "CM \"0.0\" or BP \"1e0\""),
+            ("1 a x 100\n1 b 1.0 2000\n", "CM \"x\" or BP \"100\""),
+        ] {
+            let e = map(text).err().expect(text);
+            assert_eq!(
+                e.to_string(),
+                format!("test.map, line 1: {why} is not a number")
+            );
+        }
     }
 
     #[test]

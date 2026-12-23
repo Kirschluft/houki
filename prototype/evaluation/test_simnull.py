@@ -870,6 +870,211 @@ def the_messages_say_what_to_change(binary):
         assert r.returncode == 2 and "--out is missing" in r.stderr, r.stderr
 
 
+def what_the_command_line_gives_wins_over_the_params_file(binary):
+    """--params restores only what was not given: --no-thin, an abbreviated
+    option, and the other member of an exclusive group all count as given."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, rows=400)
+        (d / "const.yaml").write_text(CONST)
+        gmap = d / "m.map"
+        flat_map(gmap)
+        saved = {"vcf": str(vcf), "demes": str(d / "const.yaml"), "stdpopsim": None,
+                 "profile": None, "deme": "A", "mu": 2.5e-8, "rec": 1e-8, "map": None,
+                 "replicates": 2, "length": 1000000, "stats": ["ihs"], "thin": True,
+                 "scans_use_map": False}
+        p = d / "params.json"
+        p.write_text(json.dumps({"settings": saved}))
+        base = ["--params", str(p), "--out", str(d / "out"), "--houki", binary, "--dry-run"]
+        r = run(base + ["--no-thin"])
+        assert r.returncode == 0 and "thinning       --no-thin" in r.stderr, r.stderr
+        r = run(base + ["--rep", "3"])
+        assert r.returncode == 0 and "3 regions" in r.stderr, r.stderr
+        r = run(base + ["--map", str(gmap)])
+        assert r.returncode == 0, r.stderr
+        assert "recombination  the map" in r.stderr, r.stderr
+        r = run(base + ["--stdpopsim", "HomSap/OutOfAfrica_3G09", "--deme", "YRI"])
+        assert r.returncode == 0, r.stderr
+        assert "demography     --stdpopsim HomSap" in r.stderr, r.stderr
+
+        def merged(extra, **more):
+            p.write_text(json.dumps({"settings": {**saved, **more}}))
+            argv = ["--params", str(p), *extra]
+            return S.from_params(S.parser().parse_args(argv), argv)
+
+        a = merged(["--thin"], thin=False)
+        assert a.thin is True, a.thin
+        a = merged(["--rec=2e-8"], rec=None, map=str(gmap), scans_use_map=True)
+        assert (a.rec, a.map, a.scans_use_map) == (2e-8, None, None), a
+        a = merged(["--profile", "chicken"])
+        assert (a.demes, a.stdpopsim, a.profile, a.deme) == (None, None, "chicken", None), a
+        a = merged(["--profile", "chicken", "--deme", "DOM"])
+        assert a.deme == "DOM", a
+        # A saved rate follows a new model only if the user had given it.
+        def with_chosen(chosen, extra):
+            p.write_text(json.dumps({"settings": saved, **chosen}))
+            argv = ["--params", str(p), *extra]
+            return S.from_params(S.parser().parse_args(argv), argv)
+
+        human = ["--profile", "human", "--deme", "YRI"]
+        rate = f"mutation rate  {S.PROFILES['human']['mu']:.3g} per site"
+        own = {"chosen": {"mu": "--mu"}}
+        model = {"chosen": {"mu": "the chicken profile's rate"}}
+        assert with_chosen(model, human).mu is None
+        r = run(base + human)
+        assert r.returncode == 0 and rate in r.stderr, r.stderr
+        assert with_chosen(model, []).mu == 2.5e-8
+        assert with_chosen(model, human + ["--mu", "3e-8"]).mu == 3e-8
+        assert with_chosen(own, human).mu == 2.5e-8
+        assert with_chosen({}, human).mu == 2.5e-8
+        # A run from a params.json passes on where the rate came from, so
+        # that the file it writes says so too.
+        with_chosen(model, [])
+        r = run(base)
+        assert r.returncode == 0, r.stderr
+        assert "per generation  [the chicken profile's rate]" in r.stderr, r.stderr
+        a = merged(["--houki-args=--unphased"], houki_args="--maf 0.01")
+        assert a.houki_args == "--unphased", a
+        # A file from before --scans-use-map scanned on its map; with --rec
+        # given there is no map to scan on.
+        old = {"map": str(gmap), "stats": ["ihs"]}
+        p.write_text(json.dumps({"settings": old}))
+        argv = ["--params", str(p), "--rec", "1e-8"]
+        a = S.from_params(S.parser().parse_args(argv), argv)
+        assert a.map is None and a.scans_use_map is None, a
+
+
+def an_edited_input_file_does_not_reuse_the_old_regions(binary):
+    """The settings compare files by their paths, so the files' contents and
+    houki's version are recorded and compared too."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=20, rows=400, missing=0.0, gq=(99,))
+        model = d / "const.yaml"
+        model.write_text(CONST)
+        out = d / "null"
+        args = ["--vcf", str(vcf), "--demes", str(model), "--mu", "2.5e-8", "--rec", "1e-8",
+                "--stats", "ihs", "--out", str(out), "--houki", binary, "--length", "1000000",
+                "--replicates", "2", "--seed", "31", "--threads", "2"]
+        r = run(args)
+        assert r.returncode == 0, r.stderr
+        r = run(args)
+        assert r.returncode == 0 and "reusing the 2 regions" in r.stderr, r.stderr
+        saved = out / "settings.json"
+        first = json.loads(saved.read_text())
+        assert set(first["inputs"]) == {"demes", "houki"}, first
+        assert json.loads((out / "params.json").read_text())["inputs"] == first["inputs"]
+        model.write_text(CONST.replace("10000", "500000"))
+        stamp = saved.stat().st_mtime_ns
+        for extra in ([], ["--dry-run"]):
+            r = run(args + extra)
+            assert r.returncode == 2 and "const.yaml" in r.stderr, r.stderr
+            assert "has changed since" in r.stderr and "another --out" in r.stderr, r.stderr
+        assert saved.stat().st_mtime_ns == stamp, "a refused or dry run writes nothing"
+        # A stopped run is not resumed either.
+        done = out / "sim" / "r0001.DONE"
+        done.unlink()
+        r = run(args)
+        assert r.returncode == 2 and "const.yaml" in r.stderr and not done.exists(), r.stderr
+        done.write_text("")
+        model.write_text(CONST)
+        r = run(args)
+        assert r.returncode == 0 and "reusing the 2 regions" in r.stderr, r.stderr
+        # Another houki.
+        other = json.loads(saved.read_text())
+        now = other["inputs"]["houki"]
+        other["inputs"]["houki"] = "houki 0.0.1"
+        saved.write_text(json.dumps(other))
+        r = run(args)
+        assert r.returncode == 2, r.stderr
+        assert "houki 0.0.1" in r.stderr and now in r.stderr, r.stderr
+        # Regions from before the inputs were recorded are reused, with a note.
+        del other["inputs"]
+        saved.write_text(json.dumps(other))
+        r = run(args)
+        assert r.returncode == 0 and "reusing the 2 regions" in r.stderr, r.stderr
+        assert "cannot be checked" in r.stderr, r.stderr
+        # The map and the sample lists, without a run each.
+        files = {k: d / f"{k}.txt" for k in ("map", "pop", "ref_pop")}
+        for path in files.values():
+            path.write_text("one\n")
+        cfg = {k: None for k in S.SAVED}
+        cfg.update({k: str(v) for k, v in files.items()}, houki=binary, replicates=1)
+        cfg["inputs"] = S.fingerprints(cfg)
+        assert set(cfg["inputs"]) == {"map", "pop", "ref_pop", "houki"}, cfg["inputs"]
+        kept = d / "kept"
+        kept.mkdir()
+        (kept / "settings.json").write_text(json.dumps(
+            {"settings": S.written_settings(cfg), "inputs": cfg["inputs"]}))
+        assert S.reusable(kept, cfg, lambda m: None) is False  # nothing finished yet
+        for path in files.values():
+            path.write_text("two\n")
+        cfg["inputs"] = S.fingerprints(cfg)
+        try:
+            S.reusable(kept, cfg, lambda m: None)
+        except S.Fail as e:
+            for path in files.values():
+                assert str(path) in str(e), e
+        else:
+            raise AssertionError("changed files were accepted")
+
+
+def ordinary_mistakes_get_a_message_and_no_traceback(binary):
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, rows=200)
+        (d / "const.yaml").write_text(CONST)
+        (d / "plain").write_text("not a program\n")
+        (d / "bad.json").write_text("{nope")
+        (d / "list.json").write_text("[1]")
+        (d / "bad.yaml").write_text("demes: [unclosed\n")
+        (d / "model.yaml").write_text("time_units: generations\ndemes: []\nnonsense: 1\n")
+        gone = str(d / "gone")
+        limit = 2 ** 32 - 10  # the last seed for the default 10 replicates
+        good = {"--vcf": str(vcf), "--demes": str(d / "const.yaml"), "--mu": "2.5e-8",
+                "--rec": "1e-8", "--stats": "ihs", "--out": str(d / "out"), "--houki": binary,
+                "--length": "1000000"}
+        cases = [
+            ({"--houki": gone}, ["--houki PATH", gone, "not found"]),
+            ({"--houki": str(d / "plain")}, ["--houki PATH", "plain"]),
+            ({"--vcf": gone}, ["--vcf", gone]),
+            ({"--vcf": str(d)}, ["--vcf", str(d)]),
+            ({"--params": gone}, ["--params", gone]),
+            ({"--params": str(d / "bad.json")}, ["--params", "bad.json"]),
+            ({"--params": str(d / "list.json")}, ["--params", "list.json"]),
+            ({"--rec": None, "--map": gone}, ["--map", gone]),
+            ({"--demes": gone}, ["--demes", gone]),
+            ({"--pop": gone}, ["--pop", gone]),
+            ({"--ref-pop": gone}, ["--ref-pop", gone]),
+            ({"--demes": str(d / "bad.yaml")}, ["--demes", "bad.yaml"]),
+            ({"--demes": str(d / "model.yaml")}, ["--demes", "model.yaml", "nonsense"]),
+            ({"--samples": "abc"}, ["--samples", "abc"]),
+            ({"--samples": "0"}, ["--samples", "0"]),
+            ({"--seed": "0"}, ["--seed 0"]),
+            ({"--seed": "-3"}, ["--seed -3"]),
+            ({"--seed": str(limit + 1)}, ["--seed", f"from 1 to {limit}."]),
+            ({"--vcf": str(d / "plain")}, ["--vcf", "plain", "bcftools"]),
+            ({"--vcf": str(d / "plain"), "--chrom": "1"}, ["--vcf", "plain", "bcftools"]),
+            ({"--length": "0"}, ["--length 0", "at least 1"]),
+            ({"--length": "-5"}, ["--length -5", "at least 1"]),
+            ({"--length": "nan"}, ["--length nan", "at least 1"]),
+            ({"--replicates": "0"}, ["--replicates 0", "at least 1"]),
+            ({"--replicates": "-2"}, ["--replicates -2", "at least 1"]),
+        ]
+        for change, says in cases:
+            args = [w for k, v in {**good, **change}.items() if v is not None for w in (k, v)]
+            r = run(args + ["--dry-run"])
+            assert r.returncode == 2, (change, r.returncode, r.stderr)
+            assert "Traceback" not in r.stderr, (change, r.stderr)
+            lines = r.stderr.strip().splitlines()
+            assert len(lines) == 1 and lines[0].startswith("simnull.py: "), (change, r.stderr)
+            for word in says:
+                assert word in lines[0], (change, word, r.stderr)
+
+
 def a_dry_run_prints_the_choices_and_writes_nothing(binary):
     with tempfile.TemporaryDirectory() as d:
         d = pathlib.Path(d)
@@ -1429,6 +1634,9 @@ def main():
         lambda: scanning_on_the_map_needs_a_map(binary),
         lambda: the_no_crossover_warning_speaks_for_the_scans_only_when_they_read_the_map(binary),
         lambda: the_messages_say_what_to_change(binary),
+        lambda: what_the_command_line_gives_wins_over_the_params_file(binary),
+        lambda: an_edited_input_file_does_not_reuse_the_old_regions(binary),
+        lambda: ordinary_mistakes_get_a_message_and_no_traceback(binary),
         lambda: a_dry_run_prints_the_choices_and_writes_nothing(binary),
         lambda: a_small_run_gives_cutoffs_and_repeats_itself(binary),
         lambda: the_estimate_counts_the_rounds_of_regions(binary),

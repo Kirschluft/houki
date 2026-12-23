@@ -10,7 +10,7 @@
 
 set -eu
 
-RELEVANT='^(src/|tests/|prototype/|bench/|Cargo\.toml|Cargo\.lock|Makefile|flake\.nix|requirements\.txt)'
+RELEVANT='^(src/|tests/|prototype/|bench/|scripts/|fuzz/|Cargo\.toml|Cargo\.lock|Makefile|flake\.nix|requirements\.txt)'
 
 staged=$(git diff --cached --name-only --diff-filter=ACMR)
 if [ -z "$staged" ]; then

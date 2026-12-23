@@ -17,6 +17,7 @@ defaults come from.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -206,6 +207,14 @@ def need(name: str):
         raise Fail(f"Python cannot import {name}. This script needs msprime, demes, numpy and, "
                    "for --stdpopsim, stdpopsim: `pip install msprime demes stdpopsim numpy`, or "
                    "run it in houki's development shell (`nix develop`)") from None
+
+
+def existing(option: str, path: str) -> None:
+    """Stop where a file the user names is not there."""
+    if not pathlib.Path(path).exists():
+        raise Fail(f"{option} {path}: no such file")
+    if pathlib.Path(path).is_dir():
+        raise Fail(f"{option} {path}: a directory, not a file")
 
 
 # --- the command line ---------------------------------------------------------
@@ -476,8 +485,9 @@ def parser(long: bool = False) -> argparse.ArgumentParser:
     opt(g, "--out", metavar="DIR",
         short="where the output goes",
         full="where cutoffs.tsv, windows.tsv, params.json and simnull.log are written. A "
-             "directory that already holds regions simulated with the same settings is reused, "
-             "so adding --scan-output later costs no simulation")
+             "directory that already holds regions simulated with the same settings, the same "
+             "demography, map and sample files and the same houki is reused, so adding "
+             "--scan-output later costs no simulation")
     opt(g, "--params", metavar="FILE",
         short="read every setting from an earlier params.json",
         full="read every setting from an earlier run's params.json; later options on the "
@@ -504,21 +514,56 @@ SAVED = ("vcf", "pop", "ref_pop", "chrom", "houki_args", "demes", "stdpopsim", "
          "scans_use_map", "norm_args")
 
 
+def given_options(argv: list[str]) -> set:
+    """The dests of the options on the command line, abbreviated or not.
+    argparse writes a default only where the attribute is missing, so what
+    still holds the mark after parsing was not given."""
+    unset = object()
+    p = parser()
+    ns = argparse.Namespace(**{a.dest: unset for a in p._actions})
+    p.parse_args(argv, ns)
+    return {k for k, v in vars(ns).items() if v is not unset}
+
+
 def from_params(args: argparse.Namespace, argv: list[str]) -> argparse.Namespace:
     """Fill the settings of params.json in, except the ones given here."""
-    given = {a.split("=")[0] for a in argv if a.startswith("--")}
-    saved = json.loads(pathlib.Path(args.params).read_text())
+    given = given_options(argv)
+    # What is given also rules out the saved settings that exclude it.
+    skip = set(given)
+    if "rec" in given:
+        skip |= {"map", "scans_use_map"}
+    if "map" in given:
+        skip.add("rec")
+    if given & {"demes", "stdpopsim", "profile"}:
+        # A deme's name belongs to the model it was chosen in.
+        skip |= {"demes", "stdpopsim", "profile", "deme"}
+    existing("--params", args.params)
+    try:
+        saved = json.loads(pathlib.Path(args.params).read_text())
+    except ValueError as e:
+        raise Fail(f"--params {args.params}: not a JSON file ({e})") from None
+    if not isinstance(saved, dict) or not isinstance(saved.get("settings", {}), dict):
+        raise Fail(f"--params {args.params}: not a params.json of this script")
     if saved.get("settings", {}).get("phaser"):
         raise Fail(f"{args.params} is from a run that phased the simulated genotypes itself, "
                    "which this script no longer does. Phase and impute your data beforehand, "
                    "then remove \"phaser\" from the file")
     settings = saved.get("settings", {})
+    # Where the file's mutation rate came from. A settings.json does not say.
+    chosen = saved.get("chosen")
+    source = chosen.get("mu") if isinstance(chosen, dict) else None
+    # A rate the user did not give belongs to the model it came with.
+    if "chosen" in saved and source != "--mu" and given & {"demes", "stdpopsim", "profile"}:
+        skip.add("mu")
+    if "mu" not in skip:
+        args.mu_source = source
     for key, value in settings.items():
-        if key in SAVED and f"--{key.replace('_', '-')}" not in given:
+        if key in SAVED and key not in skip:
             if key == "model":
                 value = OLD_MODELS.get(value, value)
             setattr(args, key, value)
-    if settings and "scans_use_map" not in settings and "--scans-use-map" not in given:
+    if (settings and "scans_use_map" not in settings and "scans_use_map" not in given
+            and settings.get("map") and args.map is not None):
         # Before the scans could be read in base pairs they always read the
         # map, so a file from then is reproduced that way.
         args.scans_use_map = "params"
@@ -536,11 +581,18 @@ def have(cmd: str) -> bool:
     return shutil.which(cmd) is not None
 
 
-def vcf_samples(path: str) -> list[str]:
-    r = subprocess.run(["bcftools", "query", "-l", path], capture_output=True, text=True)
+def bcftools_read(path: str, *args: str) -> str:
+    """What `bcftools ARGS path` prints about the --vcf."""
+    r = subprocess.run(["bcftools", *args, path], capture_output=True, text=True)
     if r.returncode != 0:
-        raise Fail(f"bcftools could not read {path}: {r.stderr.strip().splitlines()[-1:] or ''}")
-    return r.stdout.split()
+        said = r.stderr.strip().splitlines()
+        raise Fail(f"--vcf {path}: bcftools could not read it: "
+                   + (said[0] if said else f"exit {r.returncode}"))
+    return r.stdout
+
+
+def vcf_samples(path: str) -> list[str]:
+    return bcftools_read(path, "query", "-l").split()
 
 
 def vcf_chroms(path: str) -> list[str]:
@@ -553,9 +605,7 @@ def vcf_chroms(path: str) -> list[str]:
                  if len(ln.split("\t")) == 3 and ln.split("\t")[2] != "0"]
         if names:
             return names
-    r = subprocess.run(["bcftools", "query", "-f", "%CHROM\n", path],
-                       capture_output=True, text=True, check=True)
-    names = list(dict.fromkeys(r.stdout.split()))
+    names = list(dict.fromkeys(bcftools_read(path, "query", "-f", "%CHROM\n").split()))
     if not names:
         raise Fail(f"{path} holds no rows")
     return names
@@ -574,8 +624,7 @@ def vcf_rows(path: str, chrom: str) -> int:
 
 
 def has_format(path: str, tag: str) -> bool:
-    r = subprocess.run(["bcftools", "view", "-h", path], capture_output=True, text=True, check=True)
-    return f"##FORMAT=<ID={tag}," in r.stdout
+    return f"##FORMAT=<ID={tag}," in bcftools_read(path, "view", "-h")
 
 
 def row_positions(path: str, chrom: str) -> list:
@@ -583,23 +632,18 @@ def row_positions(path: str, chrom: str) -> list:
     a fast pass even on a long chromosome, and they say where the rows are so
     that a sample of them can be spread over the rows rather than over the
     base pairs."""
-    r = subprocess.run(["bcftools", "query", "-r", chrom, "-f", "%POS\n", path],
-                       capture_output=True, text=True)
-    return [int(x) for x in r.stdout.split()]
+    return [int(x) for x in bcftools_read(path, "query", "-r", chrom, "-f", "%POS\n").split()]
 
 
 def chrom_length(path: str, chrom: str) -> int:
     """The chromosome's length, from the header's contig line, else from the
     last row the index can reach."""
-    r = subprocess.run(["bcftools", "view", "-h", path], capture_output=True, text=True, check=True)
-    for line in r.stdout.splitlines():
+    for line in bcftools_read(path, "view", "-h").splitlines():
         if line.startswith("##contig=") and f"ID={chrom}," in line + ",":
             for field in line.split("<", 1)[-1].rstrip(">").split(","):
                 if field.startswith("length="):
                     return int(field.split("=")[1])
-    r = subprocess.run(["bcftools", "query", "-f", "%POS\n", "-r", chrom, path],
-                       capture_output=True, text=True)
-    last = r.stdout.split()
+    last = bcftools_read(path, "query", "-f", "%POS\n", "-r", chrom).split()
     return int(last[-1]) if last else 0
 
 
@@ -801,8 +845,12 @@ def load_demography(p: dict) -> tuple:
     elif p.get("demes"):
         demes = need("demes")
 
-        graph = demes.load(p["demes"])
-        dem = msprime.Demography.from_demes(graph)
+        try:
+            graph = demes.load(p["demes"])
+            dem = msprime.Demography.from_demes(graph)
+        except Exception as e:  # the libraries raise many kinds
+            raise Fail(f"--demes {p['demes']}: not a demes model ({type(e).__name__}: "
+                       f"{' '.join(str(e).split())})") from None
         chosen["demography"] = f"--demes {p['demes']}: {len(graph.demes)} demes, " \
                                f"time in {graph.time_units}"
     else:
@@ -1139,7 +1187,13 @@ def houki_help(houki: str, sub: list[str]) -> dict:
     with whether it takes a value, and its default: the value the help names
     on a line of its own, the name of another option whose value it is, or
     None where the help does neither."""
-    r = subprocess.run([houki, *sub, "--help"], capture_output=True, text=True)
+    try:
+        r = subprocess.run([houki, *sub, "--help"], capture_output=True, text=True)
+    except FileNotFoundError:
+        raise Fail(f"houki was not found at {houki}; --houki PATH names it") from None
+    except OSError as e:
+        raise Fail(f"cannot run {houki} ({e.strerror}); --houki PATH names the houki "
+                   "binary") from None
     if r.returncode != 0:
         raise Fail(f"cannot run {houki}: {(r.stderr or r.stdout).strip().splitlines()[:1]}. "
                    "Give --houki PATH.")
@@ -1861,6 +1915,25 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
         raise Fail("--scans-use-map scores the simulated regions on a genetic map, so it needs "
                    "--map FILE. With --rec the regions are scanned in base pairs, which is what "
                    "to compare a cutoff with if your own scan had no --map")
+    for option, path in (("--vcf", args.vcf), ("--map", args.map), ("--demes", args.demes),
+                         ("--pop", args.pop), ("--ref-pop", args.ref_pop)):
+        if path is not None:
+            existing(option, path)
+    if not 1 <= args.length < math.inf:
+        raise Fail(f"--length {args.length:g}: give a region's length in bp, at least 1")
+    if args.replicates < 1:
+        raise Fail(f"--replicates {args.replicates}: give a number of regions, at least 1")
+    limit = 2 ** 32 - args.replicates
+    if not 1 <= args.seed <= limit:
+        raise Fail(f"--seed {args.seed}: give a whole number from 1 to {limit}. Region i is "
+                   "simulated with seed + i, and msprime takes seeds below 2^32")
+    counts = None
+    if args.samples:
+        words = str(args.samples).split(",")
+        if not all(re.fullmatch(r"\s*0*[1-9]\d*\s*", w) for w in words):
+            raise Fail(f"--samples {args.samples}: give a number of individuals from 1 up, or "
+                       "two separated by a comma")
+        counts = [int(w) for w in words]
     chosen: dict[str, str] = {}
     own = arg_words(args.houki_args)
     takes = houki_options(args.houki, [])
@@ -1906,13 +1979,15 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
                pilot_seconds=float(args.pilot_seconds),
                keep_vcf=args.keep_vcf, threads=max(1, args.threads), stats=stats,
                length=int(args.length), replicates=int(args.replicates))
+    cfg["inputs"] = fingerprints(cfg)
     dem, demes_in_model, mu, how = load_demography(cfg)
     chosen.update(how)
+    # A rate restored from --params keeps its origin, for the next params.json.
+    chosen["mu"] = getattr(args, "mu_source", None) or chosen["mu"]
     cfg["mu"] = mu
     sampled = which_demes(cfg, demes_in_model, stats)
     cfg["demes_sampled"] = sampled
-    if args.samples:
-        counts = [int(x) for x in str(args.samples).split(",")]
+    if counts:
         chosen["samples"] = "--samples"
     else:
         counts = [n] * len(sampled)
@@ -2174,6 +2249,27 @@ def written_settings(cfg: dict) -> dict:
     return {k: cfg[k] for k in SAVED}
 
 
+# The settings that name a file the regions depend on. The VCF can be many GB,
+# so it is compared by its path alone.
+INPUT_FILES = ("demes", "map", "pop", "ref_pop")
+
+
+def fingerprints(cfg: dict) -> dict:
+    """What a run's inputs held: the sha256 of every file among INPUT_FILES
+    that was given, and houki's version."""
+    out = {}
+    for key in INPUT_FILES:
+        if cfg.get(key) and pathlib.Path(cfg[key]).is_file():
+            digest = hashlib.sha256()
+            with open(cfg[key], "rb") as f:
+                while chunk := f.read(1 << 20):
+                    digest.update(chunk)
+            out[key] = digest.hexdigest()
+    r = subprocess.run([cfg["houki"], "--version"], capture_output=True, text=True)
+    out["houki"] = (r.stdout.strip().splitlines() or [""])[0]
+    return out
+
+
 def reusable(out: pathlib.Path, cfg: dict, log) -> bool:
     """Whether `out` already holds regions this run can use. The settings a
     run writes before it starts say what its regions are; the same settings
@@ -2186,7 +2282,8 @@ def reusable(out: pathlib.Path, cfg: dict, log) -> bool:
             raise Fail(f"{out} holds {len(done)} simulated regions but no settings.json that says "
                        "how they were made. Write this run to another --out")
         return False
-    was = json.loads(saved.read_text()).get("settings", {})
+    record = json.loads(saved.read_text())
+    was = record.get("settings", {})
     now = written_settings(cfg)
     differ = [k for k in REGION_SETTINGS if was.get(k) != now.get(k)]
     if differ:
@@ -2195,6 +2292,23 @@ def reusable(out: pathlib.Path, cfg: dict, log) -> bool:
             + ", ".join(f"{k}: {was.get(k)!r} against {now.get(k)!r}" for k in differ)
             + "). Write this run to another --out, or keep the old settings with "
               f"--params {saved.parent / 'params.json'}")
+    if "inputs" not in record:
+        log(f"  the regions in {out} are from before the input files were recorded, so whether "
+            "the files changed since cannot be checked")
+    else:
+        old, new = record["inputs"], cfg["inputs"]
+        changed = [k for k in old if k in new and old[k] != new[k]]
+        said = []
+        files = [str(cfg[k]) for k in INPUT_FILES if k in changed]
+        if files:
+            said.append("simulated with another " + " and ".join(files) + ": "
+                        + ("the file has" if len(files) == 1 else "the files have")
+                        + " changed since")
+        if "houki" in changed:
+            said.append(f"scanned with {old['houki']}, and this is {new['houki']}")
+        if said:
+            raise Fail(f"{out} holds regions " + "; and ".join(said)
+                       + ". Write this run to another --out")
     if len(done) < cfg["replicates"]:
         return False
     log(f"reusing the {len(done)} regions already in {out}")
@@ -2241,8 +2355,8 @@ def main(argv: list[str]) -> int:
         return 0
     out.mkdir(parents=True, exist_ok=True)
     (out / "settings.json").write_text(json.dumps(
-        {"simnull": VERSION, "settings": written_settings(cfg), "finished": False}, indent=1)
-        + "\n")
+        {"simnull": VERSION, "settings": written_settings(cfg), "inputs": cfg["inputs"],
+         "finished": False}, indent=1) + "\n")
     t0 = time.time()
     if reuse:
         prefixes = sorted(str(p.parent / p.name[:-5]) for p in
@@ -2270,12 +2384,12 @@ def main(argv: list[str]) -> int:
         compare_fit(cfg, prefixes, log)
         write_windows(out / "windows.tsv", cfg, scores, log)
     (out / "params.json").write_text(json.dumps(
-        {"simnull": VERSION, "settings": written_settings(cfg),
+        {"simnull": VERSION, "settings": written_settings(cfg), "inputs": cfg["inputs"],
          "chosen": chosen, "panel": {k: v for k, v in cfg["facts"].items() if k != "density"},
          "seconds": round(time.time() - t0, 1)}, indent=1) + "\n")
     (out / "settings.json").write_text(json.dumps(
-        {"simnull": VERSION, "settings": written_settings(cfg), "finished": True}, indent=1)
-        + "\n")
+        {"simnull": VERSION, "settings": written_settings(cfg), "inputs": cfg["inputs"],
+         "finished": True}, indent=1) + "\n")
     log(f"wrote {out}/cutoffs.tsv, params.json"
         + (", windows.tsv" if cfg.get("scan_output") else "") + " and simnull.log")
     (out / "simnull.log").write_text("\n".join(lines) + "\n")

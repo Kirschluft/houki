@@ -218,6 +218,26 @@ pub fn log_path(out: &str) -> Option<String> {
     )
 }
 
+/// `eprintln!` that does not panic when stderr is gone (closed by the
+/// caller, or a pipe whose reader has ended): the log and the outputs are
+/// still written, so the run goes on.
+#[macro_export]
+macro_rules! say {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
+/// `eprint!`, as `say!`.
+#[macro_export]
+macro_rules! say_part {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = write!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 /// The report for stderr and the log, and detail for the log alone. Each
 /// section is written when it is complete, so a run that stops on an error
 /// leaves a log that says why.
@@ -249,9 +269,9 @@ impl RunLog {
     fn emit(&mut self, line: &str, style: Option<Style>) {
         match style {
             Some(s) if self.colour && !line.is_empty() => {
-                eprintln!("\x1b[{}m{line}\x1b[0m", s.code())
+                say!("\x1b[{}m{line}\x1b[0m", s.code())
             }
-            _ => eprintln!("{line}"),
+            _ => say!("{line}"),
         }
         self.write(&format!("{line}\n"));
     }
@@ -374,7 +394,7 @@ impl RunLog {
             && let Err(e) = f.write_all(text.as_bytes())
         {
             // Losing the log should not lose the run.
-            eprintln!("  ! cannot write the log: {e}. The run continues without it");
+            say!("  ! cannot write the log: {e}. The run continues without it");
             self.file = None;
         }
     }
@@ -506,12 +526,12 @@ impl Progress {
                     } else {
                         String::new()
                     };
-                    eprint!(
+                    say_part!(
                         "\r\x1b[K  {what} {:.0}% ({d} of {total}){eta}",
                         100.0 * d as f64 / total as f64
                     );
                 }
-                eprint!("\r\x1b[K");
+                say_part!("\r\x1b[K");
             })
         });
         Progress { done, stop, thread }

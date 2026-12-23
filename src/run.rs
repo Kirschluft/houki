@@ -12,7 +12,7 @@ use crate::integrate::unphased::UnphasedParams;
 use crate::integrate::xpehh::XpJoint;
 use crate::integrate::xpehh::XpParams;
 use crate::output::{
-    self as output, IhsLayout, Ordered, Output, PIECE, Unwritten, format_garud_rows,
+    self as output, CloseOnDrop, IhsLayout, Ordered, Output, PIECE, Unwritten, format_garud_rows,
     format_norm_rows, format_rows, norm_header, write_ordered,
 };
 use crate::panel::{Panel, min_minor};
@@ -28,6 +28,7 @@ use crate::post::windows::{
 use crate::runlog::{
     Block, Grid, Progress, RunLog, and, human_bytes, peak_rss, seconds, thousands, utc_now, was_not,
 };
+use crate::say;
 use crate::scan::{Direction, Ihh, Loci, Outputs, Part, Statistic};
 use crate::schedule::{ChunkTime, Machine, Schedule, scan_chunks};
 use crate::textio::{Encoding, OutFile};
@@ -428,7 +429,7 @@ pub fn scan(spec: &ScanSpec, log: &mut RunLog) -> Result<(), String> {
         let t_read = Instant::now();
         let (mut panels, mut input) = load(spec, read, log)?;
         if let Some(path) = &spec.map {
-            let map = GeneticMap::read(path).map_err(|e| format!("{path}: {e}"))?;
+            let map = GeneticMap::read(path).map_err(|e| e.to_string())?;
             let (map, floor) = match spec.map_floor {
                 Some(f) => {
                     let (map, floor) = map.floored(f);
@@ -631,7 +632,7 @@ fn finish_run(spec: &ScanSpec, passes: &[Pass], t0: Instant, t_load: f64, log: &
     if spec.timing {
         // Machine-readable phase breakdown for bench/run.py. Emitted only on
         // request, so the default output is unchanged.
-        eprintln!("TIMING load={t_load:.4} scan={t_scan:.4} write={t_write:.4} total={total:.4}");
+        say!("TIMING load={t_load:.4} scan={t_scan:.4} write={t_write:.4} total={total:.4}");
         if crate::counters::ENABLED {
             // Only a --features counters build counts anything; see
             // src/counters.rs for what each one means.
@@ -640,7 +641,7 @@ fn finish_run(spec: &ScanSpec, passes: &[Pass], t0: Instant, t_load: f64, log: &
                 .iter()
                 .map(|(name, value)| format!("{name}={value}"))
                 .collect();
-            eprintln!("COUNTERS {}", fields.join(" "));
+            say!("COUNTERS {}", fields.join(" "));
         }
     }
     results(passes.iter().map(|p| &p.outcome), log);
@@ -960,8 +961,13 @@ where
     let cap = writer_cap(schedule.available);
     let ordered = Ordered::new(cap);
     let rows = Rows::new(panels, stats, &keep, &ordered);
+    // A panic in a scan worker, for the test of how the run ends then.
+    let fail = std::env::var_os("HOUKI_TEST_PANIC").is_some();
     let peak = std::thread::scope(|sc| {
         let writer = sc.spawn(|| ordered.run(&mut files));
+        // Closed also when a worker panics: the writer waits for the close,
+        // and the scope for the writer, so the run would never end.
+        let closing = CloseOnDrop(&ordered);
         scan_chunks(
             panels,
             &schedule,
@@ -969,9 +975,12 @@ where
             &progress.done,
             times.as_ref(),
             || ordered.pace(),
-            |_seq, k, rs, re, r: Vec<S::Out>| rows.chunk(k, rs, re, &r),
+            |_seq, k, rs, re, r: Vec<S::Out>| {
+                assert!(!fail, "HOUKI_TEST_PANIC is set");
+                rows.chunk(k, rs, re, &r)
+            },
         );
-        ordered.close();
+        drop(closing);
         writer.join().expect("the writer thread panicked")
     });
     drop(rows);
@@ -1418,6 +1427,18 @@ fn load(spec: &ScanSpec, read: &ReadSpec, log: &mut RunLog) -> Result<(Vec<Panel
         );
     }
     log.report(&v.report);
+    // A file that is mostly unphased, read as phased: nearly every row is
+    // dropped, and the report's count alone does not name the way out.
+    let t = v.report.total();
+    let unphased = t.bad(crate::input::Issue::Unphased);
+    if !filter.unphased && unphased > 0 && 2 * unphased >= t.rows {
+        log.warn(format!(
+            "{} of {} rows were dropped because a genotype is unphased (0/1).\n\
+             --unphased reads such data and computes the unphased statistics.",
+            thousands(unphased),
+            thousands(t.rows)
+        ));
+    }
     Ok((panels, b))
 }
 
@@ -1650,8 +1671,20 @@ fn scorable(spec: &ScanSpec, read: &ReadSpec, panels: &[Panel], log: &mut RunLog
     }
     if panels.iter().all(|p| p.score.is_empty()) {
         let files: Vec<&str> = read.stats.iter().map(|s| s.output.file.as_str()).collect();
+        // A file of that name on disk is an earlier run's, with whatever
+        // settings that run had.
+        let old: Vec<&str> = files
+            .iter()
+            .copied()
+            .filter(|f| !crate::textio::is_special(f) && std::path::Path::new(f).exists())
+            .collect();
+        let stale = match old[..] {
+            [] => String::new(),
+            [one] => format!("\nThe {one} on disk is from an earlier run."),
+            _ => format!("\n{} on disk are from an earlier run.", old.join(", ")),
+        };
         log.warn(format!(
-            "no sites to score, so {} {} not written.",
+            "no sites to score, so {} {} not written.{stale}",
             files.join(", "),
             if files.len() == 1 { "was" } else { "were" }
         ));
@@ -1946,11 +1979,23 @@ pub fn norm_files(spec: &NormFilesSpec, log: &mut RunLog) -> Result<(), String> 
     .map_err(|e| e.to_string())?;
     let rows: usize = done.files.iter().map(|f| f.rows).sum();
     let written: usize = done.files.iter().map(|f| f.written).sum();
+    let not_finite: usize = done.files.iter().map(|f| f.not_finite).sum();
     let binned: usize = done.bins.total();
     for f in &done.files {
         log.detail(format!(
             "{} -> {}: {} rows, {} written",
             f.input, f.output, f.rows, f.written
+        ));
+    }
+    if let Some(f) = done.files.iter().find(|f| f.not_finite > 0) {
+        log.warn(format!(
+            "{} row{} with a score or frequency that is not a finite number (inf or nan) \
+             {} left out (first: {}, line {}).",
+            thousands(not_finite as u64),
+            if not_finite == 1 { "" } else { "s" },
+            if not_finite == 1 { "was" } else { "were" },
+            f.input,
+            f.first_not_finite
         ));
     }
     let nfiles = done.files.len();
@@ -1980,7 +2025,7 @@ pub fn norm_files(spec: &NormFilesSpec, log: &mut RunLog) -> Result<(), String> 
         cutoffs: done.cutoffs,
         written,
         extreme: done.extreme,
-        unbinned: rows - binned,
+        unbinned: rows - binned - not_finite,
         density: spec.density,
         scales: done.scales,
     };

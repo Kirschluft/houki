@@ -576,6 +576,31 @@ fn base(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
+/// Leave in `record` only the output files in `written`: a statistic's
+/// `out`, `norm` or `windows` that this run did not write becomes null.
+/// A run that scores nothing writes no output, and a file of that name may
+/// lie there from an earlier run with other settings.
+pub fn keep_written(record: &mut Value, written: &[String]) {
+    let Value::Map(top) = record else { return };
+    let Some((_, Value::Map(stats))) = top.iter_mut().find(|(k, _)| k == "statistics") else {
+        return;
+    };
+    for (_, stat) in stats {
+        let Value::Map(parts) = stat else { continue };
+        let Some((_, Value::List(files))) = parts.iter_mut().find(|(k, _)| k == "files") else {
+            continue;
+        };
+        for file in files {
+            let Value::Map(kinds) = file else { continue };
+            for (_, path) in kinds {
+                if matches!(path, Value::Str(p) if !written.contains(p)) {
+                    *path = Value::Null;
+                }
+            }
+        }
+    }
+}
+
 /// The scan record of an output file of statistic `stat`, if one lies
 /// beside it and names this file: `<PREFIX>.settings.json` for
 /// `<PREFIX>.<stat>.out`, or the record of a run whose `--out` named the

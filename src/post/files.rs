@@ -38,15 +38,27 @@ fn bad(path: &str, line: usize, msg: impl std::fmt::Display) -> std::io::Error {
     )
 }
 
+/// The rows of one input: all of them, and those left out because their
+/// score or frequency is not a finite number.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RowCount {
+    pub rows: usize,
+    pub not_finite: usize,
+    /// The line of the first row left out.
+    pub first_not_finite: usize,
+}
+
 /// Call `f(line_number, line, freq, score)` for each row of an output of
 /// statistic `stat`, in order, checking the header and that each row has the
 /// plain columns. Rows whose score is selscan's missing marker are passed
-/// over. Returns the rows read.
+/// over, and so are rows whose score or frequency is `inf` or `nan`, which
+/// would turn their whole bin's mean into one: they are counted. A file
+/// that is already normalised is refused. Returns the rows read.
 fn for_each_row(
     path: &str,
     stat: &str,
     mut f: impl FnMut(usize, &str, f64, f64),
-) -> std::io::Result<usize> {
+) -> std::io::Result<RowCount> {
     let mut lines = open_input(path).map_err(named(path))?.lines();
     let header = lines
         .next()
@@ -61,8 +73,16 @@ fn for_each_row(
             format!("header {header:?} is not an {stat} output's ({want:?}...)"),
         ));
     }
+    if header.split('\t').any(|c| c.starts_with("norm_")) {
+        return Err(bad(
+            path,
+            1,
+            "this file is already normalised (a norm_ column). Give the scan's outputs, \
+             and mind a pattern such as *.out* that also matches .norm files",
+        ));
+    }
     let format = NormFormat::of(stat);
-    let mut rows = 0;
+    let mut count = RowCount::default();
     for (i, line) in lines.enumerate() {
         let line = line.map_err(named(path))?;
         if line.is_empty() {
@@ -80,12 +100,17 @@ fn for_each_row(
         // XP-EHH and iHH12 are binned genome-wide (BinSpec::Single).
         let freq = if format.by_freq { num(fields[3])? } else { 0.0 };
         let score = num(fields[format.score_col])?;
-        rows += 1;
-        if score != MISSING {
+        count.rows += 1;
+        if !(score.is_finite() && freq.is_finite()) {
+            if count.not_finite == 0 {
+                count.first_not_finite = i + 2;
+            }
+            count.not_finite += 1;
+        } else if score != MISSING {
             f(i + 2, &line, freq, score);
         }
     }
-    Ok(rows)
+    Ok(count)
 }
 
 /// `--density-norm`'s score of each row `for_each_row` passes on, in order:
@@ -133,7 +158,7 @@ fn for_each_scored(
     stat: &str,
     density: Option<&[f64]>,
     mut f: impl FnMut(usize, &str, f64, f64),
-) -> std::io::Result<usize> {
+) -> std::io::Result<RowCount> {
     let mut i = 0;
     for_each_row(path, stat, |number, line, freq, x| {
         i += 1;
@@ -150,6 +175,10 @@ pub struct FileNorm {
     pub input: String,
     pub output: String,
     pub rows: usize,
+    /// Rows left out because their score or frequency is not a finite
+    /// number, and the line of the first.
+    pub not_finite: usize,
+    pub first_not_finite: usize,
     pub written: usize,
     /// Its windows, unranked (rank all files' together), when asked for.
     pub windows: Vec<Window>,
@@ -178,7 +207,9 @@ pub struct Normalised {
 /// file written as `<file>.<bins>bins.norm` (`.gz` and BGZF for a `.gz`
 /// input), up to `threads` files at a time. The seven plain columns are
 /// copied as they are. With `windows`, each file's written loci are also
-/// gathered into windows, returned unranked. With `density` (iHH12), the
+/// gathered into windows, returned unranked: for that each chromosome's rows
+/// must be together and sorted by position, and a file where they are not is
+/// an error. With `density` (iHH12), the
 /// score standardised is `DensitySpec::scores`' and the files are named
 /// `<file>.density.norm`. `method` sets the centre and scale and the
 /// p-value columns; median and MAD hold every score. `grouping` sets
@@ -300,6 +331,11 @@ fn write_one(
     let format = NormFormat::of(stat);
     let mut maker = windows.map(|w| WindowMaker::new(w, format.cutoffs(w.cutoffs((lower, upper)))));
     let mut chrom = String::new();
+    // For the windows: the chromosomes seen and the last position of the
+    // current one. A locus before the last one would be counted in windows
+    // that do not hold it.
+    let mut seen = std::collections::HashSet::new();
+    let mut last_pos = 0u64;
     let encoding = if out.ends_with(".gz") {
         Encoding::Bgzf
     } else {
@@ -314,7 +350,7 @@ fn write_one(
     let mut scales = ChromScales::default();
     let (mut scale_chrom, mut moments) = (String::new(), Moments::default());
     let mut err = None;
-    let rows = for_each_scored(path, stat, density, |number, line, f, x| {
+    let count = for_each_scored(path, stat, density, |number, line, f, x| {
         let Some(group) = bins.of(chrom_of(line)) else {
             return;
         };
@@ -330,11 +366,40 @@ fn write_one(
             let mut fields = plain.split('\t');
             let (c, pos) = (fields.next().unwrap_or(""), fields.nth(1).unwrap_or(""));
             if c != chrom {
+                if !seen.insert(c.to_string()) && err.is_none() {
+                    err = Some(bad(
+                        path,
+                        number,
+                        format!(
+                            "chromosome {c} comes a second time, after {chrom}. Windows need \
+                             each chromosome's rows together and sorted by position: sort the \
+                             file, or pass --no-windows"
+                        ),
+                    ));
+                }
                 chrom = c.to_string();
                 m.chromosome(&chrom, None);
+                last_pos = 0;
             }
-            match pos.parse() {
-                Ok(pos) => m.push(pos, z),
+            match pos.parse::<u64>() {
+                Ok(pos) if pos < last_pos => {
+                    if err.is_none() {
+                        err = Some(bad(
+                            path,
+                            number,
+                            format!(
+                                "position {pos} follows {last_pos} on chromosome {c}. Windows \
+                                 need each chromosome's rows sorted by position: sort the \
+                                 file, or pass --no-windows"
+                            ),
+                        ));
+                    }
+                }
+                Ok(pos) if err.is_none() => {
+                    last_pos = pos;
+                    m.push(pos, z)
+                }
+                Ok(_) => {}
                 Err(_) if err.is_none() => {
                     err = Some(bad(
                         path,
@@ -381,7 +446,9 @@ fn write_one(
     let file = FileNorm {
         input: path.to_string(),
         output: out.to_string(),
-        rows,
+        rows: count.rows,
+        not_finite: count.not_finite,
+        first_not_finite: count.first_not_finite,
         written,
         windows: maker.map_or(Vec::new(), WindowMaker::finish),
         scales,
@@ -454,6 +521,154 @@ mod tests {
             first,
             format!("2\t0\t1000\t0.300000\t1\t1\t0.000000\t{z:.6}\t0")
         );
+    }
+
+    fn norm(
+        paths: &[String],
+        windows: Option<WindowSpec>,
+        method: NormMethod,
+    ) -> std::io::Result<Normalised> {
+        normalise_files(
+            paths,
+            "ihs",
+            BinSpec::Count(10),
+            Crit::Value(2.0),
+            windows,
+            None,
+            method,
+            Grouping::Genome,
+            2,
+        )
+    }
+
+    fn windows() -> WindowSpec {
+        WindowSpec {
+            size: 10_000,
+            step: 10_000,
+            offset: 0,
+            min_snps: 2,
+            qbins: 2,
+            crit: None,
+        }
+    }
+
+    #[test]
+    fn scores_that_are_not_finite_are_left_out_and_counted() {
+        // One inf and one nan among 30 rows of one bin. They would turn the
+        // bin's mean and SD, and with them every row's score, into NaN.
+        let extra = "1\t90\t90000\t0.3\t1\t1\tinf\n1\t91\t91000\t0.3\t1\t1\tNaN\n";
+        let with = ihs_file("inf.ihs.out", "1", 30, extra);
+        let plain = ihs_file("noinf.ihs.out", "1", 30, "");
+        let a = norm(std::slice::from_ref(&with), None, NormMethod::default()).unwrap();
+        let b = norm(std::slice::from_ref(&plain), None, NormMethod::default()).unwrap();
+        let f = &a.files[0];
+        assert_eq!((f.rows, f.written, f.not_finite), (32, 30, 2));
+        assert_eq!(f.first_not_finite, 32, "the header is line 1");
+        assert_eq!(b.files[0].not_finite, 0);
+        let rows = |n: &Normalised| std::fs::read_to_string(&n.files[0].output).unwrap();
+        assert_eq!(rows(&a), rows(&b));
+        assert!(!rows(&a).contains("NaN"));
+    }
+
+    #[test]
+    fn a_bin_without_spread_is_not_written() {
+        // 25 equal scores: SD 0. 25 scores of which 20 are equal: MAD 0.
+        let mut flat = String::from("chr\tid\tpos\tfreq\tihh1\tihh0\tihs\n");
+        for i in 0..25 {
+            flat += &format!("1\t{i}\t{}\t0.300000\t1\t1\t0.500000\n", 1000 * (i + 1));
+            let x = if i < 20 { 1.0 } else { i as f64 };
+            flat += &format!("1\t{i}\t{}\t0.700000\t1\t1\t{x:.6}\n", 1000 * (i + 1) + 1);
+        }
+        let path = tmp("flat.ihs.out");
+        std::fs::write(&path, flat).unwrap();
+        let sd = norm(std::slice::from_ref(&path), None, NormMethod::default()).unwrap();
+        assert_eq!((sd.files[0].rows, sd.files[0].written), (50, 25));
+        assert_eq!(sd.bins.groups[0].1.flat(), 25);
+        let mad = NormMethod {
+            scale: crate::post::norm::Scale::Mad,
+            ..NormMethod::default()
+        };
+        let mad = norm(std::slice::from_ref(&path), None, mad).unwrap();
+        assert_eq!(mad.files[0].written, 0);
+        assert_eq!(mad.bins.groups[0].1.flat(), 50);
+        for n in [&sd, &mad] {
+            let text = std::fs::read_to_string(&n.files[0].output).unwrap();
+            assert!(!text.contains("NaN") && !text.contains("inf"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_normalised_file_is_refused_before_anything_is_written() {
+        let a = ihs_file("twice.ihs.out", "1", 30, "");
+        let done = norm(std::slice::from_ref(&a), None, NormMethod::default()).unwrap();
+        let out = done.files[0].output.clone();
+        let before = std::fs::read(&out).unwrap();
+        // As a pattern like twice.ihs.out* gives them: the scan's output and
+        // its .norm, which is also the file the first would be written to.
+        let e = norm(&[a, out.clone()], None, NormMethod::default())
+            .err()
+            .unwrap();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+        assert!(e.to_string().contains("already normalised"), "{e}");
+        assert!(e.to_string().starts_with(&out), "{e}");
+        assert_eq!(std::fs::read(&out).unwrap(), before);
+    }
+
+    #[test]
+    fn windows_refuse_rows_out_of_order() {
+        let head = "chr\tid\tpos\tfreq\tihh1\tihh0\tihs\n";
+        let row =
+            |c: &str, pos: u64| format!("{c}\t0\t{pos}\t0.300000\t1\t1\t{}.000000\n", pos % 7);
+        let file = |name: &str, order: &[(&str, u64)]| {
+            let path = tmp(name);
+            let rows: String = order.iter().map(|&(c, p)| row(c, p)).collect();
+            std::fs::write(&path, format!("{head}{rows}")).unwrap();
+            path
+        };
+        let sorted: Vec<(&str, u64)> = (1..=30).map(|i| ("1", 1000 * i)).collect();
+        let mut shuffled = sorted.clone();
+        shuffled.swap(3, 20);
+        let mut split = sorted.clone();
+        split.insert(10, ("2", 500));
+        let ok = file("sorted.ihs.out", &sorted);
+        let n = norm(
+            std::slice::from_ref(&ok),
+            Some(windows()),
+            NormMethod::default(),
+        )
+        .unwrap();
+        assert_eq!(n.files[0].windows.iter().map(|w| w.n).sum::<usize>(), 30);
+        for (name, order, line, what) in [
+            (
+                "shuffled.ihs.out",
+                &shuffled,
+                "line 6",
+                "position 5000 follows 21000",
+            ),
+            (
+                "split.ihs.out",
+                &split,
+                "line 13",
+                "chromosome 1 comes a second time",
+            ),
+        ] {
+            let path = file(name, order);
+            let e = norm(
+                std::slice::from_ref(&path),
+                Some(windows()),
+                NormMethod::default(),
+            )
+            .err()
+            .unwrap();
+            assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+            assert!(
+                e.to_string().contains(line) && e.to_string().contains(what),
+                "{e}"
+            );
+            // Without windows the order does not matter: the same bins.
+            let free = norm(std::slice::from_ref(&path), None, NormMethod::default()).unwrap();
+            assert_eq!(free.files[0].written, order.len());
+        }
     }
 
     #[test]

@@ -206,7 +206,8 @@ The references are made by selscan, scikit-allel and rehh, never by houki
 `fuzz/` holds [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) targets
 for everything that reads a file or a string a user supplies. It is a crate
 of its own (nightly Rust, libFuzzer), and `make check` does not build or
-run it.
+run it. `make check-fuzz` checks on stable Rust that the targets still
+compile against the library, and CI runs it.
 
 - [`vcf`](../fuzz/fuzz_targets/vcf.rs) reads VCF text under each filter.
   One thread and three threads on 64-byte blocks must give the same panels,
@@ -233,15 +234,15 @@ found is fixed and kept as a unit test.
 
 - Whether a bad row after the last region failed the run depended on where
   blocks were cut
-  ([`an_unreadable_row_counts_only_if_reading_reaches_it`](../src/input/vcf.rs#L1495)).
+  ([`an_unreadable_row_counts_only_if_reading_reaches_it`](../src/input/vcf.rs#L1501)).
 - A corrupt BGZF block asked for gigabytes of memory
-  ([`parallel_bgzf_rejects_damage`](../src/textio.rs#L844)).
+  ([`parallel_bgzf_rejects_damage`](../src/textio.rs#L928)).
 - An index's sequence count sized an allocation
   ([`bad_indexes_are_named`](../src/input/index.rs#L302)).
 - `{}` parsed as a region with an empty name
   ([`parses_regions`](../src/input/region.rs#L107)).
 - A position near the top of `u64` overflowed the density window
-  ([`density_scores_equal_the_brute_force`](../src/post/norm.rs#L1526)).
+  ([`density_scores_equal_the_brute_force`](../src/post/norm.rs#L1558)).
 
 ## Golden outputs
 
@@ -257,10 +258,28 @@ make golden-write    # adopt current output for the local panels
 make golden-commit   # rewrite the committed fixture goldens
 ```
 
-The committed goldens live in `tests/fixtures/` and run on every `make
-check`. The local ones cover `dense`, `mid`, `cohort`, `long`, `chr10` and
-the chicken genome. They are too large to commit, so they are written to
+The committed goldens live in `tests/fixtures/`, cover iHS and run on every
+`make check`. The local ones are too large to commit, so they are written to
 `out/golden/`, and a panel that is absent is skipped instead of failing.
+They compare iHS without normalisation on `dense`, `mid`, `cohort`, `long`,
+`chr10` and the chicken genome. On `dense`, `mid`, `cohort` and `chr10` they
+also run four sets of statistics with normalisation:
+
+| Set | houki options |
+|---|---|
+| `one` | `--ihs --nsl --ihh12 --h12` |
+| `unph` | `--ihs --nsl --unphased` |
+| `xp` | `--xpehh --xpnsl --rsb` |
+| `uxp` | `--xpehh --xpnsl --rsb --unphased` |
+
+The two-population sets compare the first half of the panel's samples with
+the rest. A set's golden is every output of its run, with the normalised and
+windows files, and the list of files must match as well as their contents. A
+set without a golden is skipped.
+
+A comparison fails when houki fails on a panel, and when nothing was
+compared at all (`bench/golden_test.py`, part of `make test-bench`, tests
+the gate itself).
 `bench/run.py` generates the simulated panels with fixed seeds from
 `bench/cases.json` the first time a `make bench*` target needs them, so a
 fresh clone can write its own goldens. `chr10` and the genome are the
@@ -292,8 +311,10 @@ COUNTERS pbwt_updates=300244 core_site_evals=16689448 families_walked=19137750
   those pairs.
 
 The counts are exact and the same on every machine, so `make bench-work`
-uses them as the gate for a refactor. The feature is off by default and
-costs the default build nothing.
+uses them as the gate for a refactor. It counts iHS alone and then the four
+sets of statistics of the goldens (see "Golden outputs"). The counters do not
+cover H12's windows. The feature is off by default and costs the default
+build nothing.
 
 ## Is this change faster?
 

@@ -13,6 +13,13 @@ That makes this the gate for a refactor: the output stays byte-identical
 (`make golden`) and the work stays equal (this), so the only thing left to
 argue about is the clock.
 
+Each case runs iHS without normalisation, under the panel's name, and then four
+sets of statistics with it, under "<panel> <set>", so that every statistic's
+scan is counted: one population (iHS, nSL, iHH12, H12), unphased (iHS, nSL),
+two populations (XP-EHH, XP-nSL, Rsb) and the two populations unphased. The two
+populations are the first and second halves of the panel's samples. A set that
+counts nothing is an error.
+
 The cases use the committed fixtures, so this runs anywhere the repository is
 checked out, with no panel generation and no real data. Larger panels are
 included when they happen to be on disk.
@@ -27,10 +34,12 @@ cache.
 """
 
 import argparse
+import gzip
 import json
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -53,12 +62,43 @@ CASES = [
 ]
 
 
-def counters(binary: pathlib.Path, panel: pathlib.Path, max_extend: int, threads: int) -> dict:
+# The statistics run on each panel after iHS alone. "{A}" and "{B}" stand for
+# the sample lists of sample_halves. The same sets as in bench/golden.sh.
+SETS = {
+    "one": ["--ihs", "--nsl", "--ihh12", "--h12"],
+    "unph": ["--ihs", "--nsl", "--unphased"],
+    "xp": ["--xpehh", "--xpnsl", "--rsb", "--pop", "{A}", "--ref-pop", "{B}"],
+    "uxp": ["--xpehh", "--xpnsl", "--rsb", "--unphased", "--pop", "{A}", "--ref-pop", "{B}"],
+}
+
+
+def sample_halves(panel: pathlib.Path, directory: pathlib.Path) -> dict:
+    """Write the first half of the VCF's samples (rounded down) and the rest
+    to two files in `directory`, and return their paths as "A" and "B"."""
+    with panel.open("rb") as fh:
+        opener = gzip.open if fh.read(2) == b"\x1f\x8b" else open
+    with opener(panel, "rt") as fh:
+        for line in fh:
+            if line.startswith("#CHROM"):
+                samples = line.rstrip("\r\n").split("\t")[9:]
+                break
+        else:
+            sys.exit(f"no #CHROM line in {panel}")
+    half = len(samples) // 2
+    paths = {}
+    for pop, names in (("A", samples[:half]), ("B", samples[half:])):
+        paths[pop] = directory / f"{panel.name}.{pop}"
+        paths[pop].write_text("".join(f"{n}\n" for n in names))
+    return paths
+
+
+def counters(
+    binary: pathlib.Path, panel: pathlib.Path, args: list[str], max_extend: int, threads: int
+) -> dict:
     cmd = [
         str(binary),
-        "--ihs",
+        *args,
         str(panel),
-        "--no-norm",
         "--out", "/dev/null",
         "--max-extend", str(max_extend),
         "--threads", str(threads),
@@ -82,18 +122,26 @@ def counters(binary: pathlib.Path, panel: pathlib.Path, max_extend: int, threads
 
 def collect(binary: pathlib.Path) -> dict:
     out: dict[str, dict] = {}
-    for name, panel, max_extend, threads in CASES:
-        if not panel.exists():
-            print(f"  {name}: skipped, no {panel}")
-            continue
-        out[name] = {}
-        for t in threads:
-            out[name][str(t)] = counters(binary, panel, max_extend, t)
-            counts = out[name][str(t)]
-            print(
-                f"  {name} t={t}: "
-                + " ".join(f"{k}={v}" for k, v in counts.items())
-            )
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, panel, max_extend, threads in CASES:
+            if not panel.exists():
+                print(f"  {name}: skipped, no {panel}")
+                continue
+            pops = sample_halves(panel, pathlib.Path(tmp))
+            runs = [(name, ["--ihs", "--no-norm"])] + [
+                (f"{name} {key}", [a.format(**pops) for a in args]) for key, args in SETS.items()
+            ]
+            for case, args in runs:
+                out[case] = {}
+                for t in threads:
+                    counts = counters(binary, panel, args, max_extend, t)
+                    if case != name and not any(counts.values()):
+                        sys.exit(f"{case} t={t}: the set counts nothing")
+                    out[case][str(t)] = counts
+                    print(
+                        f"  {case} t={t}: "
+                        + " ".join(f"{k}={v}" for k, v in counts.items())
+                    )
     if not out:
         sys.exit("no case ran")
     return out

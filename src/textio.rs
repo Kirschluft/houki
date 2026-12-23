@@ -101,13 +101,41 @@ pub fn open_input_threads(path: &str, threads: usize) -> std::io::Result<Box<dyn
         if threads > 1 && is_plain_file(&file)? {
             return Ok(Box::new(ParallelText::plain(file, threads)?));
         }
-        if cfg!(windows) && threads > 1 {
+        check_bgzf_end(&file)?;
+        if cfg!(windows) {
             use std::io::{Seek, SeekFrom};
             file.seek(SeekFrom::Start(0))?;
         }
         Box::new(file)
     };
     open_reader(raw, threads)
+}
+
+/// A bgzip file on disk must end with the empty block bgzip writes last.
+/// Without it the file was cut short at a block boundary, which reads as a
+/// clean end: every row up to there would be scored and nothing would say
+/// that the rest is missing. A pipe cannot be checked this way.
+fn check_bgzf_end(file: &File) -> std::io::Result<()> {
+    let meta = file.metadata()?;
+    let mut head = [0u8; 18];
+    if !meta.is_file() || meta.len() < 18 {
+        return Ok(());
+    }
+    read_exact_at(file, &mut head, 0)?;
+    if !is_bgzf(&head) {
+        return Ok(());
+    }
+    let mut tail = [0u8; 28];
+    if meta.len() >= 28 {
+        read_exact_at(file, &mut tail, meta.len() - 28)?;
+    }
+    if tail != BGZF_EOF {
+        return Err(bad(
+            "the file does not end with bgzip's end-of-file block, so it is cut short \
+             (an interrupted copy or download?). If it is whole, compress it again with bgzip",
+        ));
+    }
+    Ok(())
 }
 
 /// Is `file` a regular file of plain text (not gzip), which workers can read
@@ -183,6 +211,7 @@ pub fn open_at(
 ) -> std::io::Result<Box<dyn TextIn>> {
     use std::io::{Seek, SeekFrom};
     let mut f = File::open(path)?;
+    check_bgzf_end(&f)?;
     f.seek(SeekFrom::Start(at >> 16))?;
     let mut body = open_reader(Box::new(f), threads)?;
     let mut skip = (at & 0xffff) as usize;
@@ -718,12 +747,27 @@ pub struct OutFile {
     encoding: Encoding,
 }
 
+/// The outputs this process has created, for `created`.
+static CREATED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Every file `OutFile::create` has made in this process, in order. A run's
+/// settings record lists only these: a file of the same name that an
+/// earlier run left is not this run's.
+pub fn created() -> Vec<String> {
+    CREATED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
 impl OutFile {
     pub fn create(path: &str, encoding: Encoding) -> std::io::Result<OutFile> {
-        Ok(OutFile {
-            w: BufWriter::new(File::create(path)?),
-            encoding,
-        })
+        let w = BufWriter::new(File::create(path)?);
+        CREATED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(path.to_string());
+        Ok(OutFile { w, encoding })
     }
 
     pub fn encoding(&self) -> Encoding {
@@ -778,6 +822,46 @@ impl fmt::Display for Table {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bgzip_file_cut_at_a_block_boundary_is_an_error() {
+        // Three blocks and the end-of-file block. Cut after the second
+        // block the file is well-formed gzip, and only the missing end
+        // block says that rows are gone.
+        let dir = std::env::temp_dir().join(format!("houki-bgzf-end-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let blocks: Vec<Vec<u8>> = ["a\n", "b\n", "c\n"]
+            .iter()
+            .map(|t| bgzf(t.as_bytes()))
+            .collect();
+        let whole = [blocks.concat(), BGZF_EOF.to_vec()].concat();
+        let cut = blocks[..2].concat();
+        let read = |name: &str, bytes: &[u8], threads: usize| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let mut text = String::new();
+            open_input_threads(path.to_str().unwrap(), threads)
+                .and_then(|mut r| r.read_to_string(&mut text))
+                .map(|_| text)
+        };
+        for threads in [1, 3] {
+            assert_eq!(read("whole.gz", &whole, threads).unwrap(), "a\nb\nc\n");
+            let e = read("cut.gz", &cut, threads).err().unwrap();
+            assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+            assert!(e.to_string().contains("cut short"), "{e}");
+            // Two whole files one after the other end with the second's block.
+            let twice = [whole.clone(), whole.clone()].concat();
+            assert_eq!(
+                read("twice.gz", &twice, threads).unwrap(),
+                "a\nb\nc\na\nb\nc\n"
+            );
+        }
+        // Plain gzip has no such block and is read as before.
+        use flate2::{Compression, write::GzEncoder};
+        let mut e = GzEncoder::new(Vec::new(), Compression::default());
+        e.write_all(b"a\nb\n").unwrap();
+        assert_eq!(read("plain.gz", &e.finish().unwrap(), 1).unwrap(), "a\nb\n");
+    }
 
     #[test]
     fn writes_and_reads_back_both_encodings() {

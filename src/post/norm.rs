@@ -415,11 +415,29 @@ impl Bins {
     }
 
     /// The normalised score, and whether its bin is large enough to be
-    /// written; None outside every bin.
+    /// written; None outside every bin, and in a bin without spread
+    /// (`flat`), where the score would be NaN or infinite.
     pub fn normalise(&self, freq: f64, score: f64) -> Option<(f64, bool)> {
         let b = self.bin(freq)?;
+        if self.is_flat(b) {
+            return None;
+        }
         let z = (score - self.center[b]) / self.scale[b];
         Some((z, self.n[b] >= MIN_PER_BIN))
+    }
+
+    /// Whether bin `b` is large enough to write but has no spread to divide
+    /// by: every score the same, or with the MAD at least half of them.
+    fn is_flat(&self, b: usize) -> bool {
+        self.n[b] >= MIN_PER_BIN && !(self.scale[b] > 0.0 && self.scale[b].is_finite())
+    }
+
+    /// Loci in bins without spread, which are not written.
+    pub fn flat(&self) -> usize {
+        (0..self.n.len())
+            .filter(|&b| self.is_flat(b))
+            .map(|b| self.n[b])
+            .sum()
     }
 
     /// With --p-value and --p-adjust: build the adjustment from the
@@ -1279,7 +1297,21 @@ impl crate::runlog::Report for NormReport<'_> {
     fn hints(&self) -> Vec<String> {
         let mut h = Vec::new();
         let total = self.total();
-        let left = total - self.written;
+        let flat: usize = self.bins.groups.iter().map(|(_, b)| b.flat()).sum();
+        if flat > 0 {
+            h.push(format!(
+                "{} {} loci {}, because the scores of their bin have no spread{}.",
+                crate::runlog::thousands(flat as u64),
+                self.source,
+                was_not(flat, "normalised"),
+                if self.bins.method.scale == Scale::Mad {
+                    " (a MAD of 0: at least half of them are the same)"
+                } else {
+                    " (they are all the same)"
+                },
+            ));
+        }
+        let left = total - self.written - flat;
         if 100 * left > total {
             let mut line = format!(
                 "{} of {} {} loci {}, because {} fewer than {MIN_PER_BIN} loci",

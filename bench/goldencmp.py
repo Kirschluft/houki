@@ -3,8 +3,9 @@
 
     bench/goldencmp.py GOLDEN CURRENT [--tol 1e-12]
 
-Same loci in the same order, same header, and every numeric field within the
-relative tolerance. Exits 0 when they agree, 1 otherwise, after reporting the
+Same loci in the same order, same header, the same number of fields in every
+row, and every numeric field within the relative tolerance. A field that is
+not a finite number passes only when the other file has the same text. Exits 0 when they agree, 1 otherwise, after reporting the
 largest deviation per column so that a systematic shift (a normaliser, a log
 base, a distance unit) is distinguishable from one locus that moved.
 
@@ -13,6 +14,7 @@ one exists for the local goldens, which are too large to commit.
 """
 
 import argparse
+import math
 import pathlib
 import sys
 
@@ -26,12 +28,22 @@ def read(path: pathlib.Path) -> tuple[list[str], list[tuple[str, list[float]]]]:
             if not line:
                 continue
             f = line.split("\t")
-            rows.append(("\t".join(f[:3]), [float(v) for v in f[3:]]))
+            rows.append(("\t".join(f[:3]), f[3:]))
     return header, rows
 
 
-def rel(a: float, b: float) -> float:
-    return abs(a - b) / max(abs(a), abs(b), 1e-12)
+def rel(a: str, b: str) -> float:
+    """The relative difference of two fields, infinite when either is not a
+    finite number and the two are not the same text."""
+    if a == b:
+        return 0.0
+    try:
+        x, y = float(a), float(b)
+    except ValueError:
+        return math.inf
+    if not (math.isfinite(x) and math.isfinite(y)):
+        return math.inf
+    return abs(x - y) / max(abs(x), abs(y), 1e-12)
 
 
 def main() -> int:
@@ -58,6 +70,10 @@ def main() -> int:
     for i, ((gk, gv), (ck, cv)) in enumerate(zip(grows, crows)):
         if gk != ck:
             print(f"  {name}: row {i} is a different locus: {ck!r}, golden has {gk!r}")
+            return 1
+        if len(gv) != len(cols) or len(cv) != len(cols):
+            print(f"  {name}: row {i} ({gk}) has {len(cv)} value fields, golden {len(gv)}, "
+                  f"header {len(cols)}")
             return 1
         for j, (g, c) in enumerate(zip(gv, cv)):
             d = rel(g, c)

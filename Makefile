@@ -20,7 +20,7 @@ SELSCAN_DIR     := vendor/selscan-$(SELSCAN_VERSION)
 SELSCAN         := $(SELSCAN_DIR)/src/selscan
 RESULTS  := bench/results
 
-.PHONY: all build check test test-rust test-spin test-oracle test-bench test-eval test-slim eval eval-slim eval-errors eval-cutoffs eval-rmaps fmt fmt-check lint lint-strict \
+.PHONY: all build check check-fuzz test test-rust test-spin test-oracle test-bench test-eval test-slim eval eval-slim eval-errors eval-cutoffs eval-rmaps fmt fmt-check lint lint-strict \
         test-counters test-trace golden golden-exact golden-write golden-commit \
         bench bench-work bench-work-write bench-standard bench-large bench-real baseline simgenome \
         panels selscan tools refresh docs docs-check venv hooks clean distclean help
@@ -35,9 +35,9 @@ build:
 	$(CARGO) build --release
 
 ## check          fmt check, strict lint, the fast test suite and the generated docs (pre-commit gate)
-# The evaluation scripts' self-tests run only when prototype/ or
-# scripts/simnull.py changed since they last passed (EVAL_STAMP); `make test`
-# always runs them.
+# The evaluation scripts' self-tests run only when prototype/,
+# scripts/simnull.py or the sources that define what they read of houki
+# changed since they last passed (EVAL_STAMP); `make test` always runs them.
 # EVAL_STAMP is defined here: make expands a rule's prerequisites as it reads
 # the rule, so a later definition left check without it.
 EVAL_STAMP := target/test-eval.stamp
@@ -62,13 +62,21 @@ test-oracle:
 	$(PY) -I prototype/pbwt_ehh_proto.py
 	$(PY) -I prototype/incremental_proto.py
 
-## test-bench     the A/B comparison's decision rule (no binary is run)
+## check-fuzz     the fuzz targets still compile against the library (not in check: a
+##                second build of houki; CI runs it)
+check-fuzz:
+	$(CARGO) check --manifest-path fuzz/Cargo.toml
+
+## test-bench     the A/B comparison's decision rule and the golden gate's own checks (no binary is run)
 test-bench:
 	$(PY) -I bench/quick_test.py
+	$(PY) -I bench/golden_test.py
 
+# The scripts also read houki through its help, its settings record and its
+# output columns, so a change to the files that define those runs them too.
 $(EVAL_STAMP): $(wildcard prototype/*.py prototype/evaluation/*.py prototype/evaluation/*.slim \
                          prototype/evaluation/chicken/*.py prototype/evaluation/chicken/*.slim) \
-              scripts/simnull.py
+              scripts/simnull.py src/main.rs src/settings.rs src/output.rs
 	$(MAKE) test-eval
 	@mkdir -p $(dir $@) && touch $@
 
@@ -312,10 +320,15 @@ hooks:
 	@chmod +x .git/hooks/pre-commit
 	@echo "installed .git/hooks/pre-commit (bypass once with: git commit --no-verify)"
 
+## clean          remove the build (target/)
+#
+# Nothing else: bench/results/ holds the only copy of the benchmark records
+# and evaluation runs, data/ the downloaded and simulated panels, and out/
+# the local goldens. None of them is rebuilt by a command, so no target
+# removes them.
 clean:
 	$(CARGO) clean
-	rm -rf $(RESULTS)
 
-## distclean      also remove generated panels, outputs and the venv
+## distclean      also remove the venv
 distclean: clean
-	rm -rf data out .venv
+	rm -rf .venv
