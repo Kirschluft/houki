@@ -21,7 +21,7 @@ trace = ["counters"]
 
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }
-flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
+flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs", "runtime_detection"] }
 itoa = "1.0.18"
 
 [profile.release]

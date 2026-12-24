@@ -80,6 +80,10 @@ follow [Semantic Versioning](https://semver.org/).
   iHH12 scan differ from 1.2.0's in that column.
 - The log's `timings` lines name the statistic they time. Before, a
   statistic that could not be scored shifted the names of those after it.
+- Gzip and bgzip input is inflated and checksummed with the processor's
+  vector instructions where it has them. Before, the build left their
+  detection out, and every release read compressed files with the portable
+  code, which is slower. The output is unchanged.
 
 ### Reports
 
