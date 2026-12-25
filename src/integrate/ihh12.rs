@@ -1,5 +1,5 @@
-//! selscan's iHH12 rules (v3.1.0, `IHH12::calc_ehh_unidirection`,
-//! stats/ihh12.cpp:150-269), Torres et
+//! selscan's iHH12 rules (v3.2.0, `IHH12::calc_ehh_unidirection`,
+//! stats/ihh12.cpp:150-271), Torres et
 //! al. (2018): iHS's integral of a haplotype homozygosity with the two most
 //! common haplotypes joined, as H12 joins them in a window.
 //!
@@ -12,7 +12,7 @@
 //! (trapezoids, `Distance`, the gap scale); iHH12 is the sum of both sides.
 //!
 //! In order, from the core outwards, as selscan:
-//! - EHH12 at or below the cutoff: stop, the locus is written (:165-176;
+//! - EHH12 at or below the cutoff: stop, the locus is written (:173-176;
 //!   selscan 2.1-3.0.1 stopped on EHH of all haplotypes instead);
 //! - the sequence end: the locus is not written (unless --trunc-ok);
 //! - a gap of more than `max_gap_bp` before the next site: not written;
@@ -185,7 +185,7 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Ihh12<D, H> {
     ) {
         self.run_to(core, step - 1, steps);
         // Σc(c-1) + 2 t1 t2, or with --alt Σc² + 2 t1 t2 (selscan's
-        // squared and binomial terms reduce to it, ihh12.cpp:101-136).
+        // squared and binomial terms reduce to it, ihh12.cpp:100-142).
         let ehh12 = core.norm.ratio::<H>(pairs + top[0] as u64 * top[1] as u64);
         core.ihh12 += 0.5 * (core.ehh12 + ehh12) * steps.step(step);
         core.ehh12 = ehh12;

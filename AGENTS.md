@@ -3,9 +3,9 @@
 **What this is.** A command-line program, in Rust, that reads a VCF of
 genotypes and writes tables of haplotype-based selection statistics: iHS,
 nSL, XP-EHH, XP-nSL, Rsb, iHH12, H12 and unphased iHS/nSL/XP, normalised as
-`selscan norm` does. It is a faster, PBWT-based reimplementation, checked
-line by line against selscan v3.1.0 (`--pmap`), rehh for Rsb, and
-scikit-allel. The work is algorithmic (data structures, cache behaviour,
+`selscan norm` does. It is a PBWT-based reimplementation, checked
+line by line against selscan v3.2.0 (`--pmap`), rehh for Rsb, and
+scikit-allel, and timed against selscan, gensel, hapbin and rehh. The work is algorithmic (data structures, cache behaviour,
 threading, numerical agreement), not biological.
 
 **The data.** Everything is simulated (msprime and SLiM,

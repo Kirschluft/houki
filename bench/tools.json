@@ -1,13 +1,35 @@
 {
-  "_comment": "The versions of the other tools that the benchmarks and the compatibility checks run. Edit a version here, then `make refresh TOOLS=<tool>` (docs/testing.md, \"A new version of selscan, hapbin or rehh\"). flake.nix reads hapbin and rehh from this file; `make tools` builds selscan into vendor/selscan-<version>. houki.timing: the date of the last change that made houki faster without changing its output; bump it to have `make refresh` re-time houki.",
+  "_comment": "The versions of the other tools that the benchmarks and the compatibility checks run. Edit a version here, then `make refresh TOOLS=<tool>` (docs/testing.md, \"A new version of another tool\"). flake.nix reads gensel, tidygensel, tidypopgen, hapbin and rehh from this file; `make tools` builds selscan into vendor/selscan-<version>. gensel.tidygensel is the commit of the kernel that gensel's release pins as a submodule, and the R package tidygensel is pinned to the same commit. tidypopgen is the package tidygensel reads its data through, at the development commit its authors timed it with. houki.timing: the date of the last change that made houki faster without changing its output; bump it to have `make refresh` re-time houki.",
   "houki": {
-    "timing": "2026-11-28"
+    "timing": "2026-12-24"
   },
   "selscan": {
-    "version": "3.1.0",
+    "version": "3.2.0",
     "repo": "https://github.com/szpiech/selscan.git",
-    "tag": "v3.1.0",
-    "commit": "eb47ff57881d6d98246f09a0dd6ee99635e02f24"
+    "tag": "v3.2.0",
+    "commit": "c2f2416516a4a9ead1a7250aaa0e1fd2f2b39d06"
+  },
+  "gensel": {
+    "version": "0.1.4",
+    "owner": "EvolEcolGroup",
+    "repo": "gensel",
+    "rev": "5dea8ba13e4c9197169a7a774850c318d317e58a",
+    "hash": "sha256-bULJ+ZdPK1+iVnmwaPXb667uLbFtzcjlgKR0GeOnlz4=",
+    "tidygensel": "d0119f4512a6c2955274317e08521b2b88b86862"
+  },
+  "tidygensel": {
+    "version": "0.1.4",
+    "owner": "EvolEcolGroup",
+    "repo": "tidygensel",
+    "rev": "d0119f4512a6c2955274317e08521b2b88b86862",
+    "hash": "sha256-xrMQfZ6ewXuy4PpMtMDHaDlKha4xkLBrZwkvW96zHq4="
+  },
+  "tidypopgen": {
+    "version": "1.1.0.9027",
+    "owner": "EvolEcolGroup",
+    "repo": "tidypopgen",
+    "rev": "cc7285539b04ec1635b808beaf750b19516c5c7e",
+    "hash": "sha256-1qcCc34W7SMIyH05cdEiVXU2BBxq+RUjx2FLKyCrbCI="
   },
   "hapbin": {
     "version": "1.3.0",

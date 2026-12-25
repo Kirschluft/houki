@@ -9,24 +9,24 @@
 > transform make haplotype-based selection scans faster? It was written by
 > an AI coding assistant and the code has not been reviewed line by line.
 > Its output is checked against selscan and scikit-allel, and its speed
-> against selscan, hapbin and rehh. It matches selscan within selscan's
-> printed digits, and it differs from hapbin and rehh only where their
-> conventions differ, for example at chromosome ends. It is surprisingly
-> fast even on one thread. Check anything that matters against an
-> established tool.
+> against selscan, gensel, hapbin and rehh. It matches selscan within
+> selscan's printed digits, and it differs from hapbin and rehh only where
+> their conventions differ, for example at chromosome ends. Check anything
+> that matters against an established tool.
 
 Haplotype-based scans for positive selection, fast. houki computes iHS,
 nSL, XP-EHH, XP-nSL, Rsb, iHH12 and H12 from a VCF, normalises them and
 summarises them in windows. It uses the positional Burrows–Wheeler
 transform (PBWT), so a single pass over the sites finds the haplotype
-families of every core site at once. Other tools walk outwards from each
+families of every core site at once. gensel and selscan from v3.2.0 use the
+PBWT too. hapbin, rehh and selscan's classic engine walk outwards from each
 core separately.
 
 <!-- gen:readme-large -->
 houki runs at biobank scale. On a simulated genome of 1,000,000 haplotypes,
 the 22 human autosomes at their real lengths (4.2 million loci, 0.9 TB of
-bgzip VCF), iHS and nSL take 47 minutes at 44 threads with at most 42.9 GiB
-of memory. On one simulated 250 Mb chromosome, selscan takes 68× as long as
+bgzip VCF), iHS and nSL take 46 minutes at 44 threads with at most 42.9 GiB
+of memory. On one simulated 250 Mb chromosome, selscan takes 14× as long as
 houki ([docs/benchmarks.md](docs/benchmarks.md#chromosome-scale)).
 <!-- /gen:readme-large -->
 
@@ -48,20 +48,25 @@ The benchmarks use two public panels and several simulated ones
 <!-- /gen:readme-intro -->
 
 <!-- gen:readme-tools -->
-| iHS, 44 threads | houki | selscan v3.1.0 | hapbin 1.3.0 | rehh 3.2.3 |
-|---|---:|---:|---:|---:|
-| Chicken panel | 1.68 s | 199 s | 163 s | 2,743 s |
-| Human panel | 2.78 s | 89.0 s | 99.3 s | 2,054 s |
+| iHS, 44 threads | Chicken panel | Human panel |
+|---|---:|---:|
+| houki | 1.69 s | 2.43 s |
+| selscan v3.2.0 | 34.0 s | 50.9 s |
+| selscan v3.2.0, classic | 192 s | 89.5 s |
+| gensel 0.1.4 | 7.13 s | 7.15 s |
+| tidygensel 0.1.4 | 45.3 s | 40.9 s |
+| hapbin 1.3.0 | 163 s | 99.3 s |
+| rehh 3.2.3 | 2,743 s | 2,054 s |
 <!-- /gen:readme-tools -->
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/tools-dark.svg">
-  <img src="docs/figures/tools.svg" alt="Four panels, one row for the chicken and one for the human panel: wall time and peak memory per chromosome against its number of loci, at 44 threads, for houki, selscan, hapbin and rehh. houki is one to three orders of magnitude faster than the others on every chromosome but the smallest, where its runs take hundredths of a second.">
+  <img src="docs/figures/tools.svg" alt="Four panels, one row for the chicken and one for the human panel: wall time and peak memory per chromosome against its number of loci, at 44 threads, for houki, selscan with each of its two engines, gensel, tidygensel, hapbin and rehh. houki is the fastest on every chromosome, about 3 to 4 times faster than gensel in total and 17 to 1,600 times faster than the others.">
 </picture>
 
 <!-- gen:readme-time -->
 On the whole chicken file, houki's iHS with normalisation takes 35 seconds
-on one thread and 1.8 seconds on 44.
+on one thread and 1.9 seconds on 44.
 [docs/benchmarks.md](docs/benchmarks.md) has every timing, the machine and
 how to repeat them.
 <!-- /gen:readme-time -->
@@ -71,15 +76,14 @@ how to repeat them.
 <!-- gen:readme-lead -->
 How far houki is ahead depends on the input and on the thread count.
 
-| selscan 3.1.0's time over houki's | 1 thread | 44 threads |
+| selscan 3.2.0's time over houki's | 1 thread | 44 threads |
 |---|---:|---:|
-| Chicken chr10, 98 haplotypes | 271× | 102× |
-| YRI chromosomes, 240 haplotypes | 31× | 32× |
-| Simulated 1 Mb, 1,000,000 haplotypes | 79× | 33× |
+| Chicken chr10, 98 haplotypes | 2.3× | 15× |
+| YRI chromosomes, 240 haplotypes | 1.7× | 21× |
+| Simulated 1 Mb, 1,000,000 haplotypes | 1.8× | 9.8× |
 
-The one-thread YRI figure covers chr10 and chr22. selscan 3.1.0 gains almost
-fully from threads. houki is already down to hundredths of a second per
-chromosome, so on short inputs its gain from threads levels off sooner
+The one-thread YRI figure covers chr10 and chr22. On chicken chr10 selscan
+3.2.0 is 1.7× faster at 44 threads than at one, and houki 11×
 ([benchmarks.md](docs/benchmarks.md#haplotypes)).
 <!-- /gen:readme-lead -->
 

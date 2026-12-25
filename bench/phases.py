@@ -13,7 +13,7 @@ wall time:
 
   houki    --timing: `TIMING load= scan= write=`; load is decompress, parse,
            filter and pack; scan includes formatting and writing
-  selscan  its log's `Input file loaded in X s` (selscan-data.cpp:1359) and
+  selscan  its log's `Input file loaded in X s` (selscan-data.cpp:1494) and
            `Program took Y s`; scan = Y - X, including writing
   hapbin   `Calculations took X ms` (calcnompiselect.hpp:48-58: after the
            haplotypes and the map are loaded, before writing); load is

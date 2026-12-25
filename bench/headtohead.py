@@ -1,7 +1,8 @@
 """Run selscan and houki on the same panels; record wall time, CPU time and peak RSS via GNU time -v.
 
 usage: headtohead.py RESULTS.json PLAN.json
-PLAN: [[name, vcf, max_extend, [threads], [tools]], ...]; tools are "houki" and/or "selscan".
+PLAN: [[name, vcf, max_extend, [threads], [tools]], ...]; tools are "houki", "selscan" (its
+default engine) and "selscan-classic" (--algorithm classic, from 3.2.0 on).
 The houki binary is $HOUKI if set, else target/release/houki; selscan is
 $SELSCAN, else the version pinned in bench/tools.json. Each record carries
 the tool's version as read at run time and the date. Finished keys are
@@ -36,9 +37,9 @@ def timed(cmd):
 
 
 def command(tool, name, vcf, max_extend, t):
-    if tool == "selscan":
-        return [SELSCAN, "--ihs", "--ihs-detail", "--pmap", "--vcf", vcf,
-                "--out", f"{OUTDIR}/{name}.t{t}", "--threads", str(t),
+    if tool in pins.SELSCAN_ENGINE:
+        return [SELSCAN, "--ihs", "--ihs-detail", "--pmap", *pins.SELSCAN_ENGINE[tool], "--vcf", vcf,
+                "--out", f"{OUTDIR}/{name}.{tool}.t{t}", "--threads", str(t),
                 "--max-extend", str(max_extend), "--maf", "0.05", "--cutoff", "0.05"]
     return [HOUKI, "--ihs", vcf, "--no-norm", "--out", f"{OUTDIR}/{name}.t{t}.houki.out", "--threads", str(t),
             "--max-extend", str(max_extend)]

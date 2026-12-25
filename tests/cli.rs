@@ -95,7 +95,7 @@ fn spacing_line_names_the_bounds_in_use() {
     let ihs = rows(&["--ihs"]).unwrap();
     assert!(ihs.contains("gaps over 20 kb"), "{ihs}");
     assert!(ihs.contains("(--gap-scale)"), "{ihs}");
-    // iHS honours --max-gap too (selscan 3.1.0); only nSL has a site limit.
+    // iHS honours --max-gap too (selscan 3.2.0); only nSL has a site limit.
     assert!(ihs.contains("(--max-gap)"), "{ihs}");
     assert!(!ihs.contains("--max-extend-nsl"), "{ihs}");
     let both = rows(&["--ihh12", "--nsl", "--max-extend-nsl", "50"]).unwrap();

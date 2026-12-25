@@ -25,9 +25,9 @@ They measure how far, from each site, the sampled haplotypes stay identical.
 
 **selscan** (Szpiech & Hernandez 2014, Rahman et al. 2025, 2026) is the
 standard implementation of these statistics. **houki** computes the same
-statistics from a VCF, with the same results and much faster
+statistics from a VCF, with the same results and faster
 (`README.md`). `docs/usage.md` describes its statistics and options,
-`docs/compatibility.md` its agreement with selscan 3.1.0 and the few
+`docs/compatibility.md` its agreement with selscan 3.2.0 and the few
 differences of form that remain, and `docs/algorithm.md` its algorithm.
 
 These statistics are evaluated here.
@@ -87,7 +87,7 @@ selscan's.
 | software | version | use |
 |---|---|---|
 | houki | this repository | all statistics; exact work counters |
-| selscan | 3.1.0 | the rules of every statistic; agreement and runtime |
+| selscan | 3.2.0 | the rules of every statistic; agreement and runtime |
 | scikit-allel | 1.3.13 | reference results for H12 |
 | msprime | 1.4.4 | coalescent simulation; neutral mutations |
 | SLiM | 5.2 | forward simulation |
@@ -900,14 +900,14 @@ thread, and of three runs at 22 threads, where iHS and nSL share one pass.*
 <!-- gen:research-table23-table -->
 | | threads | wall time | peak memory |
 |---|---|---|---|
-| selscan 3.1.0 | 1 | 11,278 s (3.1 h) | 1.8 GiB |
-| houki | 1 | 185 s | 1.8 GiB |
-| houki | 22 | 16 s | 2.2 GiB |
+| selscan 3.2.0 | 1 | 233 s | 1.8 GiB |
+| houki | 1 | 167 s | 1.8 GiB |
+| houki | 22 | 15 s | 2.2 GiB |
 <!-- /gen:research-table23-table -->
 
 <!-- gen:research-table23-speed -->
-- houki is 61 times faster than selscan at one thread and uses about as much
-  memory.
+- selscan takes 1.4 times as long as houki at one thread, and houki uses
+  about as much memory.
 <!-- /gen:research-table23-speed -->
 <!-- gen:research-table23-concordance -->
 - Both report the same 13,851 loci with identical allele frequencies, and
@@ -915,15 +915,16 @@ thread, and of three runs at 22 threads, where iHS and nSL share one pass.*
 <!-- /gen:research-table23-concordance -->
 <!-- gen:research-table23-chicken -->
 - On the chicken genome at 44 threads, one run per chromosome, iHS without
-  normalisation takes 1.7 s in houki and 3.3 minutes in selscan 3.1.0 (118×,
+  normalisation takes 1.7 s in houki and 34.0 seconds in selscan 3.2.0 (20×,
   see `docs/benchmarks.md`). houki on the whole genome as one file, with
-  normalisation, takes 1.8 s.
+  normalisation, takes 1.9 s.
 <!-- /gen:research-table23-chicken -->
 - houki's run time grows linearly with the number of loci and of
-  haplotypes. selscan's grows faster than linearly with marker density: on
-  1 Mb of the scaling panels at mutation rate × 0.5 to 4, at one thread,
-  selscan 3.1.0's run time rises as density to the power 1.7 (10,000
-  haplotypes) and 1.9 (100,000). `docs/benchmarks.md` has the detailed
+  haplotypes. With selscan's classic engine it grows faster than linearly
+  with marker density: on 1 Mb of the scaling panels at mutation rate × 0.5
+  to 4, at one thread, selscan 3.1.0's run time rises as density to the
+  power 1.7 (10,000 haplotypes) and 1.9 (100,000). selscan 3.2.0's default
+  engine was not run on these panels. `docs/benchmarks.md` has the detailed
   tables.
 
 ### 3.12 A tail term for the EHH integral

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""houki against the other EHH tools: selscan, hapbin and rehh, on iHS.
+"""houki against the other EHH tools on iHS: selscan (both engines), gensel,
+tidygensel, hapbin and rehh.
 
     bench/tools.py prepare [--sets chicken,human]
     bench/tools.py run     [--sets ...] [--tools ...] [--threads 1,44] [--one-thread chr10,chr22]
@@ -17,7 +18,19 @@ gaps over 20 kb scaled, curves stopped 1 Mb from the core (rehh has no such
 bound), loci whose curve reaches a chromosome end not scored.
 
   houki    --ihs --no-norm (unstandardised, as the others' raw output)
-  selscan  --ihs --pmap (the version pinned in bench/tools.json)
+  selscan  --ihs --pmap (the version pinned in bench/tools.json), with its
+           default engine, the PBWT from 3.2.0 on
+  selscan-classic
+           the same binary with --algorithm classic, the engine of every
+           version before 3.2.0
+  gensel   ihs --pmap --skip-missing-sites (its iHS is standardised in the
+           same run)
+  tidygensel
+           gen_tibble(parser = "cpp", phased = TRUE, names_as_int = TRUE),
+           then loci_ihs(map = "physical") with the same settings; the
+           import and the scan are timed apart inside R, as rehh's, and the
+           file-backed genotypes (one byte per genotype) are written to
+           data/bench/tools/tmp and removed afterwards
   hapbin   ihsbin --cutoff 0.05 --minmaf 0.05 --scale 20000 --max-extend 1000000
            --binom (EHH from pairs, as the others; its default is frequency
            squared), OMP_NUM_THREADS threads (its iHS is standardised too)
@@ -75,6 +88,26 @@ DB = RESULTS / "runs.json"
 
 KGP = DATA / "1kGP"
 KGP_PANEL = "1kGP_high_coverage_Illumina.{chrom}.filtered.SNV_INDEL_SV_phased_panel.vcf.gz"
+
+TIDYGENSEL_R = r"""
+suppressMessages({library(tidypopgen); library(tidygensel)})
+a <- commandArgs(TRUE)
+n <- as.integer(a[2])
+d <- tempfile("tidygensel", tmpdir = a[4])
+dir.create(d, recursive = TRUE)
+t0 <- proc.time()[["elapsed"]]
+x <- gen_tibble(a[1], backingfile = file.path(d, "gt"), parser = "cpp", phased = TRUE,
+                names_as_int = TRUE, quiet = TRUE, n_cores = n)
+t1 <- proc.time()[["elapsed"]]
+s <- loci_ihs(x, maf = 0.05, cutoff = 0.05, max_extend = 1e6, gap_scale = 20000,
+              max_gap = 2e5, map = "physical", phased = TRUE, n_cores = n)
+t2 <- proc.time()[["elapsed"]]
+s <- s[!is.na(s$ihs), c("position", "ihh1", "ihh0")]
+write.table(s, a[3], sep = "	", quote = FALSE, row.names = FALSE)
+unlink(d, recursive = TRUE)
+cat(sprintf("TIDYGENSEL read=%.3f scan=%.3f
+", t1 - t0, t2 - t1), file = stderr())
+"""
 
 REHH_R = r"""
 suppressMessages(library(rehh))
@@ -264,17 +297,23 @@ def command(tool: str, name: str, t: int, version: str) -> tuple[list[str], dict
     if tool == "houki":
         return ([HOUKI, "--ihs", str(d / "sites.vcf.gz"), "--no-norm", "--threads", str(t),
                  "--out", str(out)], {}, Path(f"{out}.ihs.out"))
-    if tool == "selscan":
-        return ([SELSCAN, "--ihs", "--pmap", "--vcf", str(d / "sites.vcf.gz"), "--threads", str(t),
-                 "--out", str(out)], {}, Path(f"{out}.ihs.out"))
+    if tool in pins.SELSCAN_ENGINE:
+        return ([SELSCAN, "--ihs", "--pmap", *pins.SELSCAN_ENGINE[tool], "--vcf",
+                 str(d / "sites.vcf.gz"), "--threads", str(t), "--out", str(out)], {},
+                Path(f"{out}.ihs.out"))
+    if tool == "gensel":
+        return (["gensel", "ihs", "--vcf", str(d / "sites.vcf.gz"), "--pmap", "--skip-missing-sites",
+                 "--threads", str(t), "--out", str(out)], {}, Path(f"{out}.ihs.tsv"))
     if tool == "hapbin":
         return (["ihsbin", "--hap", str(d / "sites.hap"), "--map", str(d / "sites.map"),
                  "--out", f"{out}.txt", "--cutoff", "0.05", "--minmaf", "0.05", "--scale",
                  "20000", "--max-extend", "1000000", "--binom"], {"OMP_NUM_THREADS": str(t)},
                 Path(f"{out}.txt"))
-    script = OUT / "rehh_ihs.R"
-    script.write_text(REHH_R)
-    return (["Rscript", str(script), str(d / "sites.vcf.gz"), str(t), f"{out}.tsv"], {},
+    script = OUT / f"{tool}_ihs.R"
+    script.write_text(TIDYGENSEL_R if tool == "tidygensel" else REHH_R)
+    # tidygensel's backing files go beside the inputs: /tmp is memory here.
+    tmp = [str(WORK / "tmp")] if tool == "tidygensel" else []
+    return (["Rscript", str(script), str(d / "sites.vcf.gz"), str(t), f"{out}.tsv", *tmp], {},
             Path(f"{out}.tsv"))
 
 
@@ -362,7 +401,7 @@ def run(a) -> None:
             continue
         res.update(stamp)
         res["host"] = pins.host()
-        m = re.search(r"REHH read=([\d.]+) scan=([\d.]+)", err)
+        m = re.search(r"(?:REHH|TIDYGENSEL) read=([\d.]+) scan=([\d.]+)", err)
         if m:
             res["read"], res["scan"] = float(m.group(1)), float(m.group(2))
         db["runs"].setdefault(key, {})[ver[tool]] = res
@@ -373,7 +412,7 @@ def run(a) -> None:
 def selection(db: dict, use: str = "") -> dict:
     """The version used per tool: given in `use` (tool=version,...), else the
     pinned one (houki: the current binary's label)."""
-    want = {t: pins.pins()[t]["version"] for t in TOOLS if t != "houki"}
+    want = {t: pins.pinned(t) for t in TOOLS if t != "houki"}
     want["houki"] = pins.run_version("houki")
     for part in filter(None, use.split(",")):
         t, v = part.split("=", 1)
@@ -398,7 +437,7 @@ def selected(db: dict, want: dict) -> dict:
 def read_ihh(tool: str, path: Path) -> dict[int, tuple[float, float]]:
     """pos -> (iHH1, iHH0) for the loci a tool scored."""
     out = {}
-    if tool in ("houki", "selscan"):
+    if tool in ("houki", "selscan", "selscan-classic"):
         with open(path) as f:
             head = f.readline().split()
             if head[0] in ("chr", "locusID") or not head[1].isdigit():
@@ -417,6 +456,18 @@ def read_ihh(tool: str, path: Path) -> dict[int, tuple[float, float]]:
             for line in f:
                 x = line.split("\t")
                 out[int(x[0].rsplit(":", 1)[1])] = (float(x[2]), float(x[1]))
+    elif tool in ("gensel", "tidygensel"):
+        # gensel: name chromosome position freq ihh1 ihh0 ihs ihs_std status;
+        # tidygensel's script writes position ihh1 ihh0. Both integrate over
+        # Mb with a physical map, as houki without one.
+        with open(path) as f:
+            ix = {k: i for i, k in enumerate(f.readline().rstrip("\n").split("\t"))}
+            p, a, b = ix["position"], ix["ihh1"], ix["ihh0"]
+            for line in f:
+                x = line.rstrip("\n").split("\t")
+                if "NA" in (x[a], x[b]):
+                    continue
+                out[int(float(x[p]))] = (float(x[a]), float(x[b]))
     else:  # rehh: POSITION IHH_A IHH_D, A = REF (0), D = ALT (1)
         with open(path) as f:
             f.readline()
@@ -507,6 +558,10 @@ def summarise(db: dict, want: dict, sets: list[str]) -> dict:
                                "maxrss_mib": max(r["maxrss_mib"] for _, r in got),
                                "first": local_date(min(r["started"] for _, r in got)),
                                "last": local_date(max(r["started"] for _, r in got))}
+                # rehh and tidygensel time their import and their scan apart
+                if all("read" in r and "scan" in r for _, r in got):
+                    tools[tool].update(read=sum(r["read"] for _, r in got),
+                                       scan=sum(r["scan"] for _, r in got))
             if not tools or "houki" not in tools:
                 continue
             measured = tools["houki"]["units"]

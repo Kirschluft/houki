@@ -1,13 +1,13 @@
 # Algorithm
 
 EHH-based statistics follow, for every core site, how the haplotypes that
-share its allele break apart as the window grows away from it. Tools such
-as selscan, hapbin and rehh compute each core's curve on its own, extending
-outwards from that core, so neighbouring cores repeat much of the same
-work. selscan's dynamic-programming approach (since v2.1, Rahman et al.
-2025) updates a core's haplotype groups incrementally at each step instead
-of rebuilding them, but it still works core by core, with each core a
-separate task that walks its own sites.
+share its allele break apart as the window grows away from it. hapbin,
+rehh and selscan's classic engine compute each core's curve on its own,
+extending outwards from that core, so neighbouring cores repeat much of the
+same work. selscan's classic engine (since v2.1, Rahman et al. 2025)
+updates a core's haplotype groups incrementally at each step instead of
+rebuilding them, but it still works core by core, with each core a separate
+task that walks its own sites.
 
 houki instead makes one pass over the sites in each direction with the
 positional Burrows–Wheeler transform (PBWT, Durbin 2014). At every site,
@@ -16,6 +16,10 @@ core, for all active cores at once. houki updates every core's pair counts
 from the haplotype groups that split at that site. The result is the same
 EHH, computed exactly, at a cost that in practice grows linearly with the
 number of loci and of haplotypes.
+
+gensel (Han and Manica 2026) and selscan's default engine from v3.2.0 use
+the PBWT too, in another way: at each core they read the whole curve of one
+direction from the match lengths between neighbours in the sorted order.
 
 The first part of this page explains the idea. The second follows the code
 from the input to the output, one part at a time, with a link to where
@@ -173,7 +177,7 @@ direction of a chunk. Each allele's curve stops at the EHH cutoff, the
 core stops when both have, and gap scaling, `--max-extend` and truncation
 at chromosome ends apply as in a step-by-step integration.
 
-[`Ihs`](../src/integrate/ihs.rs#L122) holds the iHS rules. The distance of
+[`Ihs`](../src/integrate/ihs.rs#L123) holds the iHS rules. The distance of
 a step comes from a [`Distance`](../src/integrate/ihs.rs#L43), which is
 [`Physical`](../src/integrate/ihs.rs#L61) in Mb, or
 [`Genetic`](../src/integrate/ihs.rs#L80) from `--map`. How far a curve may
@@ -198,7 +202,7 @@ the chicken panel. The trace build integrates step by step.
 ### Several statistics in one pass
 
 iHS and nSL count the same pairs, by the core's allele, so
-`houki --ihs --nsl` scans once ([`IhsNsl`](../src/integrate/ihs.rs#L443)).
+`houki --ihs --nsl` scans once ([`IhsNsl`](../src/integrate/ihs.rs#L444)).
 One PBWT and one engine per direction ([`drive`](../src/scan/drive.rs#L1))
 hand each core's changed counts to both integrators
 ([`Members`](../src/scan/drive.rs#L14), a pair of
@@ -434,6 +438,10 @@ The modules, in the order data flows through them:
 Durbin R (2014). Efficient haplotype matching and storage using the
 positional Burrows–Wheeler transform (PBWT). *Bioinformatics*
 30:1266–1272. doi:10.1093/bioinformatics/btu014
+
+Han J-X, Manica A (2026). tidygensel and gensel: exact EHH-based selection
+scans with the positional Burrows-Wheeler transform. *bioRxiv*.
+doi:10.64898/2026.12.15.774234
 
 Rahman A, Smith TQ, Szpiech ZA (2025). Fast and memory-efficient dynamic
 programming approach for large-scale EHH-based selection scans.

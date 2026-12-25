@@ -188,6 +188,31 @@
             '';
           };
 
+          # gensel (Han and Manica 2026), the command-line front end of
+          # tidygensel's PBWT kernel, likewise for docs/benchmarks.md; not in
+          # nixpkgs. Built as upstream builds it (CMake's release build at
+          # -O2, the bundled libdeflate), so without the hardening flags
+          # that nixpkgs' compiler wrapper adds. Its kernel is a git
+          # submodule, and the build reads that commit from git, which the
+          # fetched source lacks: the pinned commit is written in.
+          gensel = pkgs.stdenv.mkDerivation {
+            pname = "gensel";
+            version = pins.gensel.version;
+            src = pkgs.fetchFromGitHub {
+              inherit (pins.gensel) owner repo rev hash;
+              fetchSubmodules = true;
+            };
+            nativeBuildInputs = [ pkgs.cmake ];
+            buildInputs = [ pkgs.zlib ];
+            hardeningDisable = [ "all" ];
+            cmakeFlags = [ "-DGENSEL_BUILD_TESTS=OFF" ];
+            postPatch = ''
+              substituteInPlace CMakeLists.txt --replace-fail \
+                'set(CORE_VERSION "unknown")' \
+                'set(CORE_VERSION "${builtins.substring 0 10 pins.gensel.tidygensel}")'
+            '';
+          };
+
           # rehh (Gautier and Vitalis 2012; Gautier et al. 2017), likewise for
           # docs/benchmarks.md, at the pinned version from CRAN (the current
           # release, or the archive once a newer one is out) rather than
@@ -203,8 +228,47 @@
               hash = pins.rehh.hash;
             };
           });
+          # tidygensel (Han and Manica 2026), the R package around the kernel
+          # that gensel compiles, and tidypopgen, which reads a VCF into the
+          # file-backed genotypes it scans. Neither pinned version is on
+          # CRAN: both come from GitHub at the commits in bench/tools.json.
+          # No hardening flags, as for gensel. tidypopgen imports sf, whose
+          # dependency s2 asks for C++17 while nixpkgs' abseil needs C++20:
+          # s2 is built with C++20 here.
+          rPkgs = pkgs.rPackages.override {
+            overrides = {
+              s2 = pkgs.rPackages.s2.overrideAttrs (old: {
+                postPatch = (old.postPatch or "") + ''
+                  substituteInPlace src/Makevars.in --replace-fail "CXX_STD = CXX17" "CXX_STD = CXX20"
+                '';
+              });
+            };
+          };
+          tidypopgen = pkgs.rPackages.buildRPackage {
+            name = "tidypopgen-${pins.tidypopgen.version}";
+            src = pkgs.fetchFromGitHub {
+              inherit (pins.tidypopgen) owner repo rev hash;
+            };
+            hardeningDisable = [ "all" ];
+            buildInputs = [ pkgs.zlib ];
+            propagatedBuildInputs = with rPkgs; [
+              bigparallelr bigsnpr bigstatsr data_table dplyr foreach generics ggplot2 gtable
+              libdeflate lifecycle MASS parallelly patchwork Rcpp RcppEigen RhpcBLASctl rlang
+              rmio RSpectra runner sf tibble tidyr tidyselect vctrs
+            ];
+          };
+          tidygensel = pkgs.rPackages.buildRPackage {
+            name = "tidygensel-${pins.tidygensel.version}";
+            src = pkgs.fetchFromGitHub {
+              inherit (pins.tidygensel) owner repo rev hash;
+            };
+            hardeningDisable = [ "all" ];
+            propagatedBuildInputs = [ tidypopgen ] ++ (with rPkgs; [
+              bigstatsr dplyr Rcpp rmio tibble vctrs
+            ]);
+          };
           rEnv = pkgs.rWrapper.override {
-            packages = [ rehh pkgs.rPackages.data_table pkgs.rPackages.R_utils ];
+            packages = [ rehh tidygensel tidypopgen rPkgs.data_table rPkgs.R_utils ];
           };
         in
         {
@@ -223,6 +287,7 @@
               slim
 
               # The other EHH tools of docs/benchmarks.md
+              gensel
               hapbin
               rEnv
 

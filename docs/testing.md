@@ -9,7 +9,7 @@ measured again.
 ```sh
 nix develop      # Rust, Python with msprime and numpy, profilers
 make venv        # .venv: the devshell's packages plus scikit-allel
-make selscan     # selscan v3.1.0 into vendor/
+make selscan     # selscan v3.2.0 into vendor/
 ```
 
 Scripts use `.venv/bin/python` when it exists.
@@ -596,14 +596,18 @@ threads, and the chicken genome at 8, 16 and all cores, three times each.
 On an Intel CPU with performance and efficiency cores, it also pins both
 sets to each kind of core. `report` prints these below the other jobs.
 
-### A new version of selscan, hapbin or rehh
+### A new version of another tool
 
-1. Edit its entry in `bench/tools.json`. For hapbin or rehh, update the
-   hash too (nix reports the right one on the first `nix develop`).
-2. In `nix develop`, run `make refresh TOOLS=selscan` (or `hapbin`, `rehh`),
-   detached. Only that tool's jobs run again, plus houki's where its output
-   has changed. For selscan and rehh, the fixtures are regenerated first and
-   `make test` checks houki against them.
+1. Edit its entry in `bench/tools.json`. For gensel, tidygensel, hapbin or
+   rehh, update the hash too (nix reports the right one on the first `nix
+   develop`).
+2. In `nix develop`, run `make refresh TOOLS=selscan,selscan-classic` (or
+   `gensel,tidygensel`, `hapbin`, `rehh`), detached. Only those tools' jobs
+   run again, plus houki's where its output has changed. For selscan and
+   rehh, the fixtures are regenerated first and `make test` checks houki
+   against them. selscan-classic is selscan with `--algorithm classic`. Its
+   jobs on the largest panels take hours and run only when the stage is
+   named: `make refresh TOOLS=selscan-classic STAGES=classic,figures,docs`.
 3. Review what changed: `git diff tests/fixtures` (selscan and rehh), the
    summary at the end of the log in `bench/results/refresh/`, and
    `report.txt` in the new `bench/results/compat/` directory, which says

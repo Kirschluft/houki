@@ -67,10 +67,12 @@ test-oracle:
 check-fuzz:
 	$(CARGO) check --manifest-path fuzz/Cargo.toml
 
-## test-bench     the A/B comparison's decision rule and the golden gate's own checks (no binary is run)
+## test-bench     the A/B comparison's decision rule, the golden gate's own checks and
+##                the readers of bench/scenarios.py (no binary is run)
 test-bench:
 	$(PY) -I bench/quick_test.py
 	$(PY) -I bench/golden_test.py
+	$(PY) -I bench/scenarios_test.py
 
 # The scripts also read houki through its help, its settings record and its
 # output columns, so a change to the files that define those runs them too.
@@ -281,8 +283,11 @@ venv:
 ## tools          build the pinned selscan (bench/tools.json) into vendor/selscan-<version> (network once)
 #
 # vendor/selscan points at the pinned version, for the commands in
-# tests/fixtures/README.md. hapbin and rehh come from the flake, which reads
-# the same pin file.
+# tests/fixtures/README.md. gensel, tidygensel, hapbin and rehh come from the
+# flake, which reads the same pin file. selscan is built as its own Makefile
+# builds it: NIX_HARDENING_ENABLE is emptied, so the devshell's compiler
+# wrapper adds none of nixpkgs' hardening flags (the flake builds gensel and
+# tidygensel without them too).
 tools: $(SELSCAN)
 	@ln -sfn selscan-$(SELSCAN_VERSION) vendor/selscan
 selscan: tools
@@ -290,16 +295,17 @@ $(SELSCAN):
 	@test -d $(SELSCAN_DIR) || \
 	    git -c advice.detachedHead=false clone --depth 1 --branch $(SELSCAN_TAG) \
 	        https://github.com/szpiech/selscan.git $(SELSCAN_DIR)
-	$(MAKE) -C $(SELSCAN_DIR)/src
+	NIX_HARDENING_ENABLE= $(MAKE) -C $(SELSCAN_DIR)/src
 	@$(SELSCAN) --version
 
 ## refresh        re-run every comparison and benchmark against the pinned tools, then the docs
 #
 # `make refresh TOOLS=selscan` after a new selscan in bench/tools.json: only
 # that tool's jobs (and houki's, where houki's output changed) run again.
-# Stages resume; STAGES=... picks some (bench/refresh.py --help). Hours: run
-# it detached (docs/testing.md).
-TOOLS  ?= selscan,hapbin,rehh
+# selscan-classic is selscan with `--algorithm classic`, and tidygensel the R
+# package around gensel's kernel. Stages resume; STAGES=... picks some
+# (bench/refresh.py --help). Hours: run it detached (docs/testing.md).
+TOOLS  ?= selscan,selscan-classic,gensel,tidygensel,hapbin,rehh
 STAGES ?=
 refresh: build tools
 	$(PY) -I bench/refresh.py --tools $(TOOLS) $(if $(STAGES),--stages $(STAGES))

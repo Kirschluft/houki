@@ -42,7 +42,7 @@ while houki is built. None of their code is in the binary.
 ## selscan
 
 houki follows selscan's definitions and is compared with its output.
-selscan is not part of this repository. `make selscan` downloads v3.1.0
+selscan is not part of this repository. `make selscan` downloads v3.2.0
 from its GitHub repository and builds it locally. selscan is
 GPL-3.0, and its `src/gzstream.h` is LGPL-2.1-or-later. houki contains no
 selscan code. Its statistics follow the rules in selscan's source, and
@@ -63,7 +63,7 @@ references. Cite it as Szpiech & Hernandez
   `tests/fixtures/make_twochrom.py`.
 - `tiny.map.gz` is a synthetic genetic map of every `tiny.vcf` site, written
   by `bench/regen_sweep.py`.
-- `tiny.selscan.*` are selscan v3.1.0's outputs on `tiny.vcf`. The
+- `tiny.selscan.*` are selscan v3.2.0's outputs on `tiny.vcf`. The
   commands are in `tests/fixtures/README.md`.
 - `tiny.allel.h12.w50s10.tsv.gz` is scikit-allel's `moving_garud_h`, run
   through `prototype/garud_reference.py`.
@@ -86,7 +86,10 @@ runs on demand with `nix run .#beagle`.
 | scipy | 1.18.1 | BSD-3-Clause | analysis |
 | matplotlib | 3.11.2 | PSF-based | figures |
 | scikit-allel | 1.3.13 | MIT | reference for H12 |
-| selscan | 3.1.0 | GPL-3.0 | reference and benchmarks (above) |
+| selscan | 3.2.0 | GPL-3.0 | reference and benchmarks (above) |
+| gensel | 0.1.4 | GPL-3.0 | benchmarks |
+| tidygensel | 0.1.4 | GPL (>= 3) | benchmarks |
+| tidypopgen | 1.1.0.9027 | GPL (>= 3) | reads the VCF for tidygensel |
 | hapbin | 1.3.0 | GPL-3.0-or-later | benchmarks |
 | rehh | 3.2.3 | GPL (>= 2) | reference for Rsb, benchmarks |
 | R | 4.6.1 | GPL-2.0-or-later | runs rehh |

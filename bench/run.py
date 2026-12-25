@@ -30,6 +30,7 @@ import time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import machine  # noqa: E402
+import pins  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BIN = ROOT / "target" / "release" / "houki"
@@ -176,6 +177,9 @@ def main() -> int:
             "git": subprocess.run(
                 ["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
                 capture_output=True, text=True).stdout.strip() or "unknown",
+            # houki's version label (bench/pins.py): `make refresh` records
+            # the baseline again when it differs from the binary's.
+            "houki": pins.run_version("houki"),
         },
         "cases": {},
     }

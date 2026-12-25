@@ -1,4 +1,4 @@
-//! Window summaries of normalised iHS, as `selscan norm --bp-win` (v3.0.1,
+//! Window summaries of normalised iHS, as `selscan norm --bp-win` (v3.2.0,
 //! `analyzeIHSBPWindows`), with signed fractions, sliding windows and more
 //! statistics per window.
 
@@ -202,7 +202,7 @@ impl WindowMaker {
     }
 }
 
-/// selscan's ranking (v3.1.0, `windowQuantiles`, `windowPercentile`):
+/// selscan's ranking (v3.2.0, `windowQuantiles`, `windowPercentile`):
 /// windows with at least `min_snps` loci are put in `qbins` bins by
 /// quantiles of their locus count, across all chromosomes, each in the first
 /// bin whose bound it does not exceed; a window whose fraction exceeds its

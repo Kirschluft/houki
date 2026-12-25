@@ -22,7 +22,7 @@ enough to reproduce a problem.
 ```sh
 nix develop      # toolchain, Python with msprime and numpy, bcftools, profilers
 make venv        # .venv with scikit-allel (for the H12 reference)
-make selscan     # selscan v3.1.0 into vendor/, for new reference output
+make selscan     # selscan v3.2.0 into vendor/, for new reference output
 make hooks       # optional: a pre-commit hook running `make check`
 ```
 

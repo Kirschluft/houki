@@ -63,8 +63,16 @@ THEMES = {
              "series": ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181"],
              "seq": ["#184f95", "#256abf", "#3987e5", "#86b6ef", "#cde2fb"]},
 }
-TOOLS = ("houki", "selscan", "hapbin", "rehh")
+TOOLS = pins.TOOLS
 MARKERS = ("o", "s", "^", "D", "v")
+# Colour (index into a theme's series), marker and line per tool. A program
+# keeps one colour: selscan's classic engine and the R package around
+# gensel's kernel are their program's colour, dashed.
+STYLE = {"houki": (0, "o", "-"), "selscan": (1, "s", "-"), "selscan-classic": (1, "s", (0, (4, 2))),
+         "hapbin": (2, "^", "-"), "rehh": (3, "D", "-"),
+         "gensel": (4, "v", "-"), "tidygensel": (4, "v", (0, (4, 2)))}
+# The tools of the agreement figure: one panel per program.
+AGREEMENT_TOOLS = ("selscan", "gensel", "hapbin", "rehh")
 
 
 # -- measure -------------------------------------------------------------------
@@ -202,8 +210,10 @@ def ratio_columns(path: Path, tool: str) -> dict:
     out = {}
     with open(path) as f:
         hdr = f.readline().split()
-        if tool in ("houki", "selscan"):
+        if tool in ("houki", "selscan", "selscan-classic"):
             p, a, b = hdr.index("pos"), hdr.index("ihh1"), hdr.index("ihh0")
+        elif tool in ("gensel", "tidygensel"):
+            p, a, b = hdr.index("position"), hdr.index("ihh1"), hdr.index("ihh0")
         elif tool == "hapbin":
             p, a, b = hdr.index("Location"), hdr.index("iHH_1"), hdr.index("iHH_0")
         else:
@@ -227,13 +237,13 @@ def agreement_data(cache: Path) -> dict:
     cache = cache.with_name(f"{cache.stem}-" + "_".join(f"{t}-{w[t]}" for t in TOOLS) + ".json")
     if cache.exists():
         return json.loads(cache.read_text())
-    out = {t: ([], []) for t in TOOLS[1:]}
+    out = {t: ([], []) for t in AGREEMENT_TOOLS}
     for unit, _ in toolbench.chicken_units():
         _, _, h = toolbench.command("houki", unit, 44, w["houki"])
         if not h.exists():
             continue
         hv = ratio_columns(h, "houki")
-        for tool in TOOLS[1:]:
+        for tool in AGREEMENT_TOOLS:
             _, _, f = toolbench.command(tool, unit, 44, w[tool])
             if not f.exists():
                 continue
@@ -327,18 +337,19 @@ def draw_tools(plt, th: dict, rows: list[dict], path: Path) -> None:
             ax.set_xscale("log")
             ax.set_yscale("log")
             ends = []
-            for i, tool in enumerate(TOOLS):
-                c = th["series"][i]
+            for tool in TOOLS:
+                ci, mk, ls = STYLE[tool]
+                c = th["series"][ci]
                 mine = [r for r in rows if r["tool"] == tool and r["set"] == s]
                 line = sorted((r["loci"], r[metric]) for r in mine if not r["unit"].endswith("chrX"))
                 odd = [(r["loci"], r[metric]) for r in mine if r["unit"].endswith("chrX")]
                 if line:
                     x, y = zip(*line)
-                    ax.plot(x, y, color=c, lw=1.1, alpha=0.8, marker=MARKERS[i], markersize=4.5,
+                    ax.plot(x, y, color=c, lw=1.1, ls=ls, alpha=0.8, marker=mk, markersize=4.5,
                             markeredgecolor=th["surface"], markeredgewidth=0.6, zorder=3)
                     ends.append([tool, x[-1], y[-1]])
                 for x, y in odd:
-                    ax.scatter([x], [y], s=26, marker=MARKERS[i], facecolors="none", edgecolors=c,
+                    ax.scatter([x], [y], s=26, marker=mk, facecolors="none", edgecolors=c,
                                linewidths=1.2, zorder=3)
             label_ends(ax, ends, th, sep=0.3)
             ax.set_ylim(lo, hi)
@@ -383,22 +394,24 @@ def draw_haplotypes(plt, th: dict, data: dict, path: Path) -> None:
 
     def lines(ax, per, k, sep=0.35):
         ends = []
-        for i, tool in enumerate(TOOLS):
+        for tool in TOOLS:
+            ci, mk, ls = STYLE[tool]
+            col = th["series"][ci]
             pts = [p for p in per.get(tool) or [] if p[k] > 0]
             below = [p for p in per.get(tool) or [] if p[k] == 0]
             if below and k == 1:
                 # under the timer's resolution: drawn hollow at it, an upper bound
                 x = [p[0] for p in below] + [pts[0][0]] if pts else [p[0] for p in below]
                 y = [floor] * len(below) + [pts[0][k]] if pts else [floor] * len(below)
-                ax.plot(x, y, color=th["series"][i], lw=1.0, ls=(0, (2, 2)), zorder=3)
+                ax.plot(x, y, color=col, lw=1.0, ls=(0, (2, 2)), zorder=3)
                 ax.plot(x[:len(below)], y[:len(below)], ls="none", marker="v", markersize=4,
-                        markerfacecolor=th["surface"], markeredgecolor=th["series"][i],
+                        markerfacecolor=th["surface"], markeredgecolor=col,
                         markeredgewidth=0.9, zorder=4)
             if not pts:
                 continue
             x = [p[0] for p in pts]
             y = [p[k] for p in pts]
-            ax.plot(x, y, color=th["series"][i], marker=MARKERS[i], markersize=3.5,
+            ax.plot(x, y, color=col, marker=mk, markersize=3.5, ls=ls,
                     markeredgecolor=th["surface"], markeredgewidth=0.6, lw=1.4, zorder=3)
             ends.append([tool, x[-1], y[-1]])
         label_ends(ax, ends, th, sep=sep)
@@ -427,7 +440,8 @@ def draw_haplotypes(plt, th: dict, data: dict, path: Path) -> None:
     ax = panels[5]
     common = min(max(p[0] for p in pts) for per in data.values() for pts in per.values())
     ends = []
-    for i, tool in enumerate(TOOLS[1:], 1):
+    for tool in TOOLS[1:]:
+        ci, mk, ls = STYLE[tool]
         pts = []
         for t in ts:
             mine = {p[0]: p[1] for p in data[t].get(tool) or []}
@@ -436,7 +450,7 @@ def draw_haplotypes(plt, th: dict, data: dict, path: Path) -> None:
                 pts.append((t, mine[common] / hk[common]))
         if pts:
             x, y = zip(*pts)
-            ax.plot(x, y, color=th["series"][i], marker=MARKERS[i], markersize=4,
+            ax.plot(x, y, color=th["series"][ci], marker=mk, markersize=4, ls=ls,
                     markeredgecolor=th["surface"], markeredgewidth=0.6, lw=1.4, zorder=3)
             ends.append([tool, x[-1], y[-1]])
     label_ends(ax, ends, th, sep=0.12)
@@ -483,12 +497,13 @@ def draw_threads(plt, th: dict, data: tuple, path: Path) -> None:
     ax.set_title("houki: speedup over one thread", loc="left", color=th["ink"])
     ax = axes[1]
     ends = []
-    for i, tool in enumerate(TOOLS):
+    for tool in TOOLS:
+        ci, mk, ls = STYLE[tool]
         pts = walls.get(tool) or []
         if not pts:
             continue
         x, y = zip(*pts)
-        ax.plot(x, y, color=th["series"][i], marker=MARKERS[i], markersize=5,
+        ax.plot(x, y, color=th["series"][ci], marker=mk, markersize=5, ls=ls,
                 markeredgecolor=th["surface"], markeredgewidth=0.8, lw=1.6, zorder=3)
         ends.append([tool, x[-1], y[-1]])
     label_ends(ax, ends, th)
@@ -512,10 +527,13 @@ def draw_threads(plt, th: dict, data: tuple, path: Path) -> None:
 
 def draw_agreement(plt, th: dict, data: dict, path: Path) -> None:
     from matplotlib.colors import LinearSegmentedColormap, LogNorm
-    fig, axes = plt.subplots(1, 3, figsize=(10.2, 3.6), constrained_layout=True, sharey=True)
+    shown = [t for t in AGREEMENT_TOOLS if data.get(t) and data[t][0]]
+    fig, axes = plt.subplots(1, len(shown), figsize=(3.4 * len(shown), 3.6), constrained_layout=True,
+                             sharey=True, squeeze=False)
+    axes = axes[0]
     cmap = LinearSegmentedColormap.from_list("seq", th["seq"])
     lim = 4.0
-    for ax, tool in zip(axes, TOOLS[1:]):
+    for ax, tool in zip(axes, shown):
         hv, tv = data[tool]
         n = len(hv)
         mx, my = sum(tv) / n, sum(hv) / n

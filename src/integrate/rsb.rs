@@ -42,14 +42,14 @@
 //!
 //! Unphased (`--unphased`), the samples are individuals (haplotypes 2i and
 //! 2i+1), compared by genotype as unphased XP-EHH compares them (selscan
-//! 3.1.0 stats/xpihh.cpp:76-358, `Genotypes`): nEHHS is the share of the
+//! 3.2.0 stats/xpihh.cpp:74-349, `Genotypes`): nEHHS is the share of the
 //! pairs of individuals within the core's genotypes whose genotypes also
 //! agree from the core to that site, and EHHS sum g (g - 1) / (n (n - 1.0))
 //! over the groups of individuals. This is houki's rule, not rehh's (whose
 //! unphased EHHS is the share of the individuals homozygous at the core that
 //! stay homozygous, calc_ehhs.c and haplotypes.c:108-124). The rest is as
 //! phased; a core where every individual of both populations has one
-//! genotype is not scored, as unphased XP's (:697-707).
+//! genotype is not scored, as unphased XP's (:716-724).
 
 use super::ihs::Distance;
 use super::xpehh::{Genotypes, Haplotypes, Samples, SiteSteps, XpEhh, XpParams};
@@ -346,7 +346,7 @@ impl<D: Distance, S: Samples> LazyIntegrator for Rsb<D, S> {
         let (within, n) = S::core(p, site);
         let mut curves = [Curve::new(n[0], within[0]), Curve::new(n[1], within[1])];
         // Unphased, a core where every individual has one genotype is not
-        // scored (xpihh.cpp:697-707): no curve, INES 0. Phased, such a site
+        // scored (xpihh.cpp:716-724): no curve, INES 0. Phased, such a site
         // is monomorphic and not read.
         if self.params.unphased && within[2] == choose2(n[2]) {
             curves.iter_mut().for_each(|c| c.open = false);

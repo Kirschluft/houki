@@ -1,4 +1,4 @@
-//! Allele-frequency normalisation of iHS, as `selscan norm --ihs` (v3.1.0,
+//! Allele-frequency normalisation of iHS, as `selscan norm --ihs` (v3.2.0,
 //! `norm.cpp`: `freqBin`, `getMeanVarBins`, `critCutoffs`).
 
 use super::pvalue::{Adjust, Adjusted, Tail};
@@ -258,7 +258,7 @@ pub enum BinSpec {
     Quantile(usize),
     /// One bin holding every locus, whatever its frequency: XP-EHH and
     /// iHH12, which selscan norm --xpehh and --ihh12 standardise genome-wide
-    /// (v3.1.0 closes its bin at 1, so p1 = 1 is in it too).
+    /// (v3.2.0 closes its bin at 1, so p1 = 1 is in it too).
     Single,
 }
 
@@ -390,7 +390,7 @@ impl Bins {
         sums.finish()
     }
 
-    /// The bin of a frequency, as selscan 3.1.0's `freqBin`: bin b is
+    /// The bin of a frequency, as selscan 3.2.0's `freqBin`: bin b is
     /// [b / bins, (b + 1) / bins), found as floor(freq * bins + 1e-6 * bins)
     /// (the tolerance, in frequency, covers a frequency printed on an edge),
     /// clamped to the bins. A frequency of 1 or more, a fixed derived
@@ -969,7 +969,7 @@ pub enum Crit {
 impl Crit {
     /// (lower, upper) cutoffs; a score at or beyond either is marked.
     /// `normalised` holds every normalised score, also those in bins too
-    /// small to be written; as selscan 3.1.0 (`critCutoffs`), the quantiles
+    /// small to be written; as selscan 3.2.0 (`critCutoffs`), the quantiles
     /// are over the finite ones (a bin of one locus gives NaN). One-tailed
     /// (iHH12): the top `p` are marked, and there is no lower cutoff;
     /// otherwise `p / 2` in each tail.

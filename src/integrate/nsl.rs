@@ -1,17 +1,17 @@
-//! selscan's nSL rules (v3.1.0, the phased loop `calc_ehh_unidirection`,
-//! stats/ihs.cpp:466-765): iHS's integral with each step counted as one site
+//! selscan's nSL rules (v3.2.0, the phased loop `calc_ehh_unidirection`,
+//! stats/ihs.cpp:470-768): iHS's integral with each step counted as one site
 //! instead of its distance, and stopped by sites instead of by decay.
 //!
 //! What differs from iHS (`ihs.rs`):
 //! - a step is one site, scaled by min(1, gap_scale / gap in bp) as iHS's
-//!   steps are (:646-651); no genetic map;
-//! - no EHH cutoff at all (:717-731): no joint stop, and no allele freezes,
+//!   steps are (:646-652); no genetic map;
+//! - no EHH cutoff at all (:719-733): no joint stop, and no allele freezes,
 //!   so both integrate until the curve ends (selscan 2.1-3.0.1 froze each
 //!   allele at the cutoff, as iHS does);
-//! - a core stops once every haplotype is unique (:748) or `max_extend`
-//!   sites out (:756), both tested after the site is integrated; a core that
+//! - a core stops once every haplotype is unique (:750) or `max_extend`
+//!   sites out (:758), both tested after the site is integrated; a core that
 //!   reaches a sequence end first (unless --trunc-ok), or crosses a gap over
-//!   --max-gap (:655-667), is not reported, as in iHS.
+//!   --max-gap (:662-669), is not reported, as in iHS.
 //!
 //! With --alt each allele's EHH is its squared group frequencies (`Norm`).
 //!

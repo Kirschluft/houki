@@ -755,7 +755,7 @@ def report(args) -> None:
               f"bcftools -S cut: {wall(db, 'pop.bcftools')}")
 
 
-# Jobs that fail by design: selscan 3.1.0's `norm --bp-win` stops on a file
+# Jobs that fail by design: selscan's `norm --bp-win` stops on a file
 # of several chromosomes (docs/compatibility.md, "What differs").
 EXPECTED_FAIL = ["norm.nsl.genome.selscan"]
 

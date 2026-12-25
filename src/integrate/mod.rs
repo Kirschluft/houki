@@ -14,12 +14,12 @@ pub use steps::Steps;
 use crate::families::choose2;
 use crate::panel::{MB, Panel};
 
-/// selscan's gap rules (v3.1.0, stats/ihs.cpp:646-667), the same for every
+/// selscan's gap rules (v3.2.0, stats/ihs.cpp:645-669), the same for every
 /// statistic: `--gap-scale` makes a step across a long gap count for less,
 /// and a core whose curve crosses a gap over `--max-gap` is not reported.
 /// What a step measures (`ihs::Distance`) picks which formula applies. With
 /// them the rule at the sequence end, the last gap: a curve that reaches it
-/// before a stop is not reported either, unless `--trunc-ok` (:247-257, and
+/// before a stop is not reported either, unless `--trunc-ok` (:248-261, and
 /// the same test in every kernel).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gaps {
@@ -83,7 +83,7 @@ impl Gaps {
     }
 
     /// A physical step from `prev` to `cur` (Mb): a gap of g counts as
-    /// min(g, scale), which is selscan's min(1, scale / g) times g (:661).
+    /// min(g, scale), which is selscan's min(1, scale / g) times g (:650-652).
     #[inline]
     pub fn physical(&self, prev: f64, cur: f64) -> f64 {
         (cur - prev).abs().min(self.scale_mb)
@@ -91,7 +91,7 @@ impl Gaps {
 
     /// A genetic step from `(x0, g0)` to `(x1, g1)` (physical Mb, map
     /// position): the map distance, times min(1, scale / physical gap)
-    /// (:656-663).
+    /// (:645-652).
     #[inline]
     pub fn genetic(&self, (x0, g0): (f64, f64), (x1, g1): (f64, f64)) -> f64 {
         (g1 - g0).abs() * (self.scale_mb / (x1 - x0).abs()).min(1.0)
@@ -99,14 +99,14 @@ impl Gaps {
 
     /// A step of one site from `prev` to `cur` (bp, nSL and XP-nSL):
     /// min(1, scale / gap), bp divided by bp as selscan divides them
-    /// (:646-651).
+    /// (:646-652).
     #[inline]
     pub fn site(&self, prev: u64, cur: u64) -> f64 {
         (self.scale_bp / prev.abs_diff(cur) as f64).min(1.0)
     }
 
     /// Whether the step from `prev` to `cur` (bp) crosses a gap over
-    /// `--max-gap` (:655-667).
+    /// `--max-gap` (:662-669).
     #[inline]
     pub fn crosses(&self, prev: u64, cur: u64) -> bool {
         self.max_gap.is_some_and(|g| prev.abs_diff(cur) > g)
@@ -114,7 +114,7 @@ impl Gaps {
 }
 
 /// How a class's EHH is formed from the pairs of its members that agree
-/// (selscan 3.1.0 `twice_num_pair_or_square`, stats/selscan-stats.h:196-221),
+/// (selscan 3.2.0 `twice_num_pair_or_square`, stats/selscan-stats.h:261-269),
 /// chosen at compile time so that the default scan is the plain quotient.
 /// `Binomial`: P / C(n, 2), defined for n >= 2. `Squared` (`--alt`): the
 /// squared frequencies of the class's haplotype groups, Σg² / n². A split

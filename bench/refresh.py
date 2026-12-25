@@ -3,7 +3,7 @@
 versions pinned in bench/tools.json, then regenerate the docs' numbers.
 
     make refresh [TOOLS=selscan] [STAGES=tools,docs]
-    python3 bench/refresh.py [--tools selscan,hapbin,rehh] [--stages ...] [--list]
+    python3 bench/refresh.py [--tools selscan,gensel,...] [--stages ...] [--list]
 
 Stages, in order (each resumes: the scripts it calls skip every job that
 already has a record for the versions that would run):
@@ -12,21 +12,32 @@ already has a record for the versions that would run):
             (bench/regen_fixtures.sh) and rehh's (bench/regen_rehh.R);
             the diff is for review
   test      `make test`
+  baseline  houki on the simulated panels, into bench/baseline.json
+            (`make baseline`), when the file was recorded by another houki
   compat    every statistic against selscan on real data (bench/compat.py)
   tools     the tool comparison (bench/tools.py): chicken and YRI at 1 and
             44 threads, the chicken chr10 thread ladder, the simulated
             haplotype ladder at 1, 8, 22 and 44 threads
-  h2h       selscan on the simulated panels dense, mid, cohort, long at
-            1/22/44/88 threads (bench/headtohead.py; houki's side is
-            bench/baseline.json)
-  m1        the 1,000,000-haplotype panel: selscan --ihs at one thread over
-            the whole chromosome (hours), houki at 1 and 22 threads
+  h2h       selscan, with each engine named, on the simulated panels dense,
+            mid, cohort, long at 1/22/44/88 threads (bench/headtohead.py;
+            houki's side is bench/baseline.json)
+  scenarios the cases of bench/scenarios.py: all individuals of one
+            chromosome, two populations, 26 populations of one file, and
+            the reach of a curve (selscan's classic engine: stage `classic`)
+  m1        the 1,000,000-haplotype panel: houki at 1 and 22 threads, and
+            iHS by selscan, gensel and tidygensel at 1 and 22 threads, each
+            under a time limit, with its agreement with houki
   large     houki alone on the chromosome-scale simulated panels, where they
             exist (bench/scale_sim.py): 1,000,000 haplotypes on 250 Mb at
             44, 22 and 1 threads, and on the 22 autosomes (--genome; one
             file per chromosome, summed) at 44 threads; one run each.
-            With selscan named: selscan --ihs on the 250 Mb panel at 44
-            threads (hours), and its concordance with houki
+            Then iHS by selscan and gensel on the 250 Mb panel at 44
+            threads, and their agreement with houki. tidygensel is left
+            out: its file-backed genotypes of that panel are about 0.9 TB
+  classic   selscan's classic engine where it takes hours: the cases of
+            bench/scenarios.py, the 1M panel at one thread and the 250 Mb
+            panel at 44. Not in the default stages, so that everything else
+            is recorded first: `--stages classic,figures,docs`
   houki     houki alone: the chicken genome as one file, and the thread
             ladder of the figures (bench/plots.py measure)
   stats     houki alone, each statistic and the combinations that share or
@@ -37,9 +48,11 @@ already has a record for the versions that would run):
   docs      docs/data/results.json from bench/results/, then the generated
             blocks of README.md and docs/ (bench/docgen.py)
 
-`--tools` names the other tools whose versions are new (default: all
-three); houki's jobs run wherever its version label (its output
-fingerprint) has no record yet. Stages that concern none of the named tools
+`--tools` names the other tools whose versions are new (default: all).
+selscan-classic is selscan's binary with `--algorithm classic` and
+tidygensel the R package around gensel's kernel; each has its own records.
+houki's jobs run wherever its version label (its output fingerprint) has
+no record yet. Stages that concern none of the named tools
 and have nothing new for houki finish at once. Timed jobs wait for a quiet
 machine and run one at a time. At the end a summary says what was run, what
 failed, and whether houki still agrees with selscan.
@@ -68,8 +81,14 @@ import pins  # noqa: E402
 REPO = pins.REPO
 RES = REPO / "bench/results"
 PY = sys.executable
-STAGES = ("fixtures", "test", "compat", "tools", "h2h", "m1", "large", "houki", "stats", "reproduce", "figures",
-          "docs")
+STAGES = ("fixtures", "test", "baseline", "compat", "tools", "h2h", "scenarios", "m1", "houki", "stats", "large",
+          "classic", "reproduce", "figures", "docs")
+# Run only when named: hours of selscan's classic engine.
+OPTIONAL = ("classic",)
+OTHERS = tuple(t for t in pins.TOOLS if t != "houki")
+# Time limits of the other tools' jobs on the 1M panel and the 250 Mb panel,
+# in seconds. A job over its limit is recorded as stopped and not run again.
+M1_LIMIT, LARGE_LIMIT = 4 * 3600, 8 * 3600
 SIM_PANELS = ("dense", "mid", "cohort", "long")
 M1_PANEL = REPO / "data/bench/scale/m1000000_l10_u1.vcf.gz"
 GENOME = REPO / "data/bench/real.vcf.gz"
@@ -108,13 +127,31 @@ class Quiet:
     max_load, wait_load, force = 8.0, 7200.0, False
 
 
-def gtime(cmd: list[str]) -> tuple[dict, str]:
+class Stopped(RuntimeError):
+    """A job that failed or ran past its limit, where that is recorded
+    instead of ending the refresh."""
+
+
+def gtime(cmd: list[str], limit: float | None = None) -> tuple[dict, str]:
+    """One timed run on a quiet machine. With `limit` (seconds) a run that
+    fails or takes longer raises Stopped; without it a failure ends the
+    refresh."""
     import machine
     machine.wait_for_quiet(Quiet)
     import shutil
     t = shutil.which("time") or "/usr/bin/time"
-    r = subprocess.run([t, "-v", *map(str, cmd)], capture_output=True, text=True, cwd=REPO)
+    p = subprocess.Popen([t, "-v", *map(str, cmd)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, cwd=REPO, start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, 9)
+        p.communicate()
+        raise Stopped(f"stopped after {limit:.0f} s")
+    r = subprocess.CompletedProcess(cmd, p.returncode, out, err)
     if r.returncode != 0:
+        if limit:
+            raise Stopped(f"failed ({r.returncode}): {r.stderr[-500:]}")
         raise SystemExit(f"refresh: failed: {' '.join(map(str, cmd))}\n{r.stderr[-2000:]}")
     e = r.stderr
     el = re.search(r"Elapsed \(wall clock\) time \(h:mm:ss or m:ss\): ([\d:.]+)", e).group(1)
@@ -188,6 +225,19 @@ def st_test(a) -> None:
     sh(["make", "test"])
 
 
+def st_baseline(a) -> None:
+    """bench/baseline.json, as `make baseline` records it, unless the
+    current houki already recorded it."""
+    base = load(REPO / "bench/baseline.json")
+    v = pins.run_version("houki")
+    if base.get("meta", {}).get("houki") == v:
+        return say(f"baseline: recorded by houki {v}, skipped")
+    new = RES / "baseline_new.json"
+    sh([PY, "-I", "bench/run.py", "--tier", "all", "--min-repeats", "7", "--out", new, *QUIET])
+    sh([PY, "-I", "bench/compare.py", new, "--update"])
+    say(f"baseline: bench/baseline.json recorded by houki {v}; commit it with the docs")
+
+
 def st_compat(a) -> None:
     sh([PY, "-I", "bench/compat.py", "run", *QUIET])
     import compat
@@ -202,7 +252,9 @@ def st_tools(a) -> None:
     base = [PY, "-I", "bench/tools.py", "run", "--tools", tools, *QUIET]
     # Runs under 30 s are repeated (best of three): many of houki's last
     # well under a second, where one run on a shared machine is noise.
-    rep = ["--repeats", "3", "--repeat-under", "30"]
+    # Every job has a limit of three hours: one over it is recorded as
+    # stopped and not run again.
+    rep = ["--repeats", "3", "--repeat-under", "30", "--timeout", "10800"]
     sh(base + ["--sets", "chicken,human", "--threads", "1,44", *rep])
     sh(base + ["--sets", "chicken", "--units", "chicken_chr10", "--threads", "2,4,8,16,22,32,64,88", *rep])
     sims = ",".join(f"m{m}" for m in (10, 20, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000,
@@ -216,34 +268,88 @@ def st_tools(a) -> None:
 
 
 def st_h2h(a) -> None:
-    if "selscan" not in a.tools:
+    engines = [t for t in pins.SELSCAN_ENGINE if t in a.tools]
+    if not engines:
         return say("h2h: selscan not named, skipped")
     v = pins.run_version("selscan")
-    plan = [[n, str(REPO / f"data/bench/{n}.vcf"), 1000000, [1, 22, 44, 88], ["selscan"]]
-            for n in SIM_PANELS]
-    p = RES / "h2h" / "plan.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(plan, indent=1))
-    sh([PY, "-I", "bench/headtohead.py", str(RES / "h2h" / f"selscan-{v}.json"), str(p)])
+    for tool in engines:
+        plan = [[n, str(REPO / f"data/bench/{n}.vcf"), 1000000, [1, 22, 44, 88], [tool]]
+                for n in SIM_PANELS]
+        p = RES / "h2h" / f"plan-{tool}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(plan, indent=1))
+        sh([PY, "-I", "bench/headtohead.py", str(RES / "h2h" / f"{tool}-{v}.json"), str(p)])
+
+
+def st_scenarios(a, classic: bool = False) -> None:
+    """The cases of bench/scenarios.py. selscan's classic engine takes hours
+    on them and runs in stage `classic`, with a longer limit per job."""
+    if classic:
+        tools, limit = "houki,selscan-classic", "7200"
+    else:
+        tools = ",".join(["houki", *[t for t in a.tools if t in ("selscan", "gensel", "tidygensel")]])
+        limit = "3600"
+    sh([PY, "-I", "bench/scenarios.py", "run", "--tools", tools, "--repeats", "3", "--repeat-under", "30",
+        "--timeout", limit, *QUIET])
+    rep = RES / "scenarios" / "report.txt"
+    sh([PY, "-I", "bench/scenarios.py", "report"], out=rep)
+    say(f"scenarios: report in {rep.relative_to(REPO)}")
+
+
+def other_ihs(tool: str, vcf: Path, t: int, out: Path) -> tuple[list, Path]:
+    """One other tool's iHS over a whole simulated panel, with houki's
+    settings (MAF 0.05, cutoff 0.05, physical distance), and its output."""
+    if tool in pins.SELSCAN_ENGINE:
+        return ([pins.selscan_bin(), "--ihs", "--pmap", *pins.SELSCAN_ENGINE[tool], "--maf", "0.05",
+                 "--cutoff", "0.05", "--vcf", vcf, "--threads", str(t), "--out", out],
+                Path(f"{out}.ihs.out"))
+    if tool == "gensel":
+        return (["gensel", "ihs", "--vcf", vcf, "--pmap", "--threads", str(t), "--out", out],
+                Path(f"{out}.ihs.tsv"))
+    import tools
+    script = out.parent / "tidygensel_ihs.R"
+    script.write_text(tools.TIDYGENSEL_R)
+    return (["Rscript", script, vcf, str(t), f"{out}.tsv", REPO / "data/bench/tools/tmp"], Path(f"{out}.tsv"))
+
+
+def other_job(db: dict, path: Path, key: str, tool: str, vcf: Path, t: int, out: Path, limit: float) -> None:
+    """One timed run of another tool into db[key], or the record that it was
+    stopped. Either way the job is not run again for this version."""
+    if key in db:
+        return
+    v = pins.run_version(tool)
+    cmd, result = other_ihs(tool, vcf, t, out)
+    say(f"{tool} {v} --ihs on {vcf.name} at {t} thread{'s' if t > 1 else ''} (limit {limit / 3600:.0f} h)")
+    rec = {"date": datetime.date.today().isoformat(), "version": v}
+    try:
+        r, err = gtime(cmd, limit)
+    except Stopped as e:
+        db[key] = {**rec, "stopped": str(e)}
+        save(path, db)
+        return say(f"  {key}: {e}")
+    m = re.search(r"TIDYGENSEL read=([\d.]+) scan=([\d.]+)", err)
+    if m:
+        r["read"], r["scan"] = float(m.group(1)), float(m.group(2))
+    import scenarios
+    r["loci"] = len(scenarios.read_pairs(result, "ihs"))
+    db[key] = {**r, **rec}
+    save(path, db)
+    say(f"  {key}: {r['wall']:.0f} s, {r['maxrss_mib'] / 1024:.1f} GiB")
+
+
+def agreement_with(houki_out: Path, tool: str, result: Path) -> dict:
+    """houki's iHS against another tool's over a panel, by position: the
+    exact comparison for selscan's layout, the integrals for the others."""
+    if tool in pins.SELSCAN_ENGINE:
+        return m1_concordance(houki_out, result)
+    import scenarios
+    return scenarios.agree(scenarios.read_pairs(houki_out, "ihs"), scenarios.read_pairs(result, "ihs"))
 
 
 def st_m1(a) -> None:
     d = RES / "m1"
     out = REPO / "out/m1"
     out.mkdir(parents=True, exist_ok=True)
-    if "selscan" in a.tools:
-        v = pins.run_version("selscan")
-        p = d / f"selscan-{v}.json"
-        db = load(p)
-        if "ihs/1" not in db:
-            say(f"m1: selscan {v} --ihs over the 1M panel at one thread (hours)")
-            r, err = gtime([pins.selscan_bin(), "--ihs", "--pmap", "--maf", "0.05", "--cutoff", "0.05",
-                            "--vcf", M1_PANEL, "--threads", "1", "--out", out / f"selscan-{v}"])
-            r.update(date=datetime.date.today().isoformat(), version=v)
-            r["loci"] = sum(1 for _ in open(out / f"selscan-{v}.ihs.out")) - 1
-            db["ihs/1"] = r
-            save(p, db)
-            say(f"  selscan 1M: {r['wall']:.0f} s, {r['maxrss_mib'] / 1024:.1f} GiB")
     v = pins.run_version("houki")
     p = d / f"houki-{v}.json"
     db = load(p)
@@ -253,13 +359,36 @@ def st_m1(a) -> None:
                              ("ihs,nsl/22", ["--ihs", "--nsl"], 22, 3)):
         repeat(db, p, key, [h, *flags, M1_PANEL, "--no-norm", "--threads", str(t), "--out", o], n,
                log=Path(f"{o}.log"), version=v)
-    sv = pins.run_version("selscan")
-    sel = out / f"selscan-{sv}.ihs.out"
-    if sel.exists() and (db.get("concordance") or {}).get("selscan_version") != sv:
-        db["concordance"] = m1_concordance(Path(f"{o}.ihs.out"), sel)
-        db["concordance"].update(selscan_version=sv, date=datetime.date.today().isoformat())
-        save(p, db)
-    say(f"m1 concordance: {db.get('concordance')}")
+    ho = out / f"houki-{v}-ihs"
+    for tool in [t for t in a.tools if t in ("selscan", "gensel", "tidygensel")]:
+        m1_other(tool, [22, 1], h, ho, v)
+    say(f"m1 concordance: {load(p).get('concordance')}")
+
+
+def m1_other(tool: str, threads: list[int], h: str, ho: Path, hv: str) -> None:
+    """Another tool's iHS on the 1M panel, and houki's iHS against it."""
+    tv = pins.run_version(tool)
+    tp = RES / "m1" / f"{tool}-{tv}.json"
+    tdb = load(tp)
+    result = None
+    for t in threads:
+        to = REPO / "out/m1" / f"{tool}-{tv}.t{t}"
+        other_job(tdb, tp, f"ihs/{t}", tool, M1_PANEL, t, to, M1_LIMIT)
+        if "wall" in tdb[f"ihs/{t}"] and result is None:
+            result = other_ihs(tool, M1_PANEL, t, to)[1]
+    if result is None or not result.exists() or (tdb.get("concordance") or {}).get("houki_version") == hv:
+        return
+    if not Path(f"{ho}.ihs.out").exists():  # untimed: only the output is needed
+        sh([h, "--ihs", M1_PANEL, "--no-norm", "--threads", "22", "--out", ho])
+    tdb["concordance"] = agreement_with(Path(f"{ho}.ihs.out"), tool, result)
+    tdb["concordance"].update(houki_version=hv, date=datetime.date.today().isoformat())
+    save(tp, tdb)
+    say(f"m1 {tool} against houki: {tdb['concordance']}")
+    if tool == "selscan":  # the docs read it from houki's record
+        hp = RES / "m1" / f"houki-{hv}.json"
+        hdb = load(hp)
+        hdb["concordance"] = {**tdb["concordance"], "selscan_version": tv}
+        save(hp, hdb)
 
 
 def m1_concordance(houki_out: Path, selscan_out: Path) -> dict:
@@ -314,39 +443,45 @@ def st_large(a) -> None:
                 rec["files"][stem] = r
                 save(p, db)
                 say(f"  {key} {stem}: {r['wall']:.0f} s, {r['maxrss_mib'] / 1024:.1f} GiB")
-    if "selscan" in a.tools:
-        large_selscan(v, h)
+    for tool in [t for t in a.tools if t in ("selscan", "gensel")]:
+        large_other(tool, v, h)
+    if "tidygensel" in a.tools:
+        say("large: tidygensel left out (about 0.9 TB of file-backed genotypes on the 250 Mb panel)")
 
 
-def large_selscan(hv: str, h: str) -> None:
-    """selscan --ihs on the 250 Mb panel at 44 threads, and houki's iHS
-    against it, by position."""
+def large_other(tool: str, hv: str, h: str) -> None:
+    """Another tool's iHS on the 250 Mb panel at 44 threads, and houki's
+    iHS against it, by position."""
     vcfs = LARGE["chr250"][0]()
     if not vcfs:
         return
     vcf = vcfs[0]
-    sv = pins.run_version("selscan")
-    p = RES / "large" / f"selscan-{sv}.json"
+    tv = pins.run_version(tool)
+    p = RES / "large" / f"{tool}-{tv}.json"
     db = load(p)
-    so = REPO / f"out/large/selscan-{sv}-chr250"
-    if "chr250/ihs/44" not in db:
-        say(f"large: selscan {sv} --ihs on the 250 Mb panel at 44 threads (hours)")
-        r, _ = gtime([pins.selscan_bin(), "--ihs", "--pmap", "--maf", "0.05", "--cutoff", "0.05",
-                      "--vcf", vcf, "--threads", "44", "--out", so])
-        r.update(date=datetime.date.today().isoformat(), version=sv,
-                 loci=sum(1 for _ in open(f"{so}.ihs.out")) - 1)
-        db["chr250/ihs/44"] = r
-        save(p, db)
-        say(f"  selscan chr250: {r['wall']:.0f} s, {r['maxrss_mib'] / 1024:.1f} GiB")
+    so = REPO / f"out/large/{tool}-{tv}-chr250"
+    other_job(db, p, "chr250/ihs/44", tool, vcf, 44, so, LARGE_LIMIT)
+    result = other_ihs(tool, vcf, 44, so)[1]
     c = db.get("concordance") or {}
-    if c.get("houki_version") != hv and Path(f"{so}.ihs.out").exists():
+    if c.get("houki_version") != hv and "wall" in db["chr250/ihs/44"] and result.exists():
         ho = REPO / "out/large/houki-chr250-ihs"
         if not Path(f"{ho}.ihs.out").exists():  # untimed: only the output is needed
             sh([h, "--ihs", vcf, "--no-norm", "--threads", "44", "--out", ho])
-        db["concordance"] = m1_concordance(Path(f"{ho}.ihs.out"), Path(f"{so}.ihs.out"))
+        db["concordance"] = agreement_with(Path(f"{ho}.ihs.out"), tool, result)
         db["concordance"].update(houki_version=hv, date=datetime.date.today().isoformat())
         save(p, db)
-    say(f"large concordance: {db.get('concordance')}")
+    say(f"large {tool} against houki: {db.get('concordance')}")
+
+
+def st_classic(a) -> None:
+    """selscan's classic engine on the cases of bench/scenarios.py, on the
+    1M panel at one thread and on the 250 Mb panel at 44, after everything
+    else."""
+    st_scenarios(a, classic=True)
+    v = pins.run_version("houki")
+    h = pins.houki_bin()
+    m1_other("selscan-classic", [1], h, REPO / "out/m1" / f"houki-{v}-ihs", v)
+    large_other("selscan-classic", v, h)
 
 
 def st_houki(a) -> None:
@@ -469,8 +604,8 @@ def summary(a, t0: float) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--tools", default="selscan,hapbin,rehh")
-    ap.add_argument("--stages", default=",".join(STAGES))
+    ap.add_argument("--tools", default=",".join(OTHERS))
+    ap.add_argument("--stages", default=",".join(s for s in STAGES if s not in OPTIONAL))
     ap.add_argument("--list", action="store_true", help="print the stages and exit")
     a = ap.parse_args()
     if a.list:
@@ -481,7 +616,10 @@ def main() -> int:
     for s in stages:
         if s not in STAGES:
             sys.exit(f"unknown stage {s}; one of {', '.join(STAGES)}")
-    pins.check_pinned([t for t in a.tools if t in ("selscan", "hapbin", "rehh")])
+    for t in a.tools:
+        if t not in OTHERS:
+            sys.exit(f"unknown tool {t}; one of {', '.join(OTHERS)}")
+    pins.check_pinned(a.tools)
     t0 = time.time()
     say(f"refresh: tools {', '.join(a.tools)}; stages {', '.join(stages)}")
     for s in STAGES:

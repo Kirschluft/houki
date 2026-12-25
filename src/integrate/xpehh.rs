@@ -1,5 +1,5 @@
-//! selscan's XP-EHH rules (v3.0.1, the phased loop `calc_ehh_unidirection`,
-//! stats/xpihh.cpp:358-601, and `calc_xpihh`, :689-735).
+//! selscan's XP-EHH rules (v3.2.0, the phased loop `calc_ehh_unidirection`,
+//! stats/xpihh.cpp:354-590, and `calc_xpihh`, :708-757).
 //!
 //! The panel holds two populations (`Panel::split`): the first is the one
 //! studied (selscan's query, `--pop`), the second the reference
@@ -14,7 +14,7 @@
 //!   at the top of the loop, so after the last site integrated);
 //! - the sequence end: the locus is not written (unless --trunc-ok);
 //! - a gap of more than `max_gap_bp` before the next site: the locus is not
-//!   written (`--max-gap`, which selscan's iHS loop does not apply);
+//!   written (`--max-gap`);
 //! - integrate the site; physical distance from the core at or beyond
 //!   the reach (`XpParams::extend`): stop, written.
 //!
@@ -28,26 +28,26 @@
 //! (`Reach::Sites`) instead of by distance; the pooled stop and --max-gap
 //! are the same.
 //!
-//! Unphased XP-EHH and XP-nSL (selscan 3.1.0 --unphased,
-//! `calc_ehh_unidirection_unphased`, stats/xpihh.cpp:76-358, and
-//! `calc_xpihh`, :689-742) are the same loop over individuals
+//! Unphased XP-EHH and XP-nSL (selscan 3.2.0 --unphased,
+//! `calc_ehh_unidirection_unphased`, stats/xpihh.cpp:74-349, and
+//! `calc_xpihh`, :708-757) are the same loop over individuals
 //! (`Individuals`): haplotypes 2i and 2i+1 are individual i, its genotype
 //! their alleles' sum. A population's EHH is the pairs of its individuals
 //! whose genotypes agree from the core on, over all its pairs, so at the
-//! core the pairs within its three genotypes (:150-176, `assign_groups` in
-//! xpihh.h:75-140 groups by genotype, and each step splits the groups by
-//! genotypes 1 and 2, :245-306). A core is not scored when every individual
-//! of both populations has one genotype (:697-707).
+//! core the pairs within its three genotypes (:135-162, `assign_groups` in
+//! xpihh.h:75-159 groups by genotype, and each step splits the groups by
+//! genotypes 1 and 2, :242-304). A core is not scored when every individual
+//! of both populations has one genotype (:716-724).
 //!
 //! In either, a population whose samples are all distinct is no longer
-//! integrated (:240-243; phased the same through `totgc != nhaps`): its
+//! integrated (:329-336; phased the same through `totgc != nhaps`): its
 //! binomial EHH is 0 then, its --alt EHH (squared group frequencies,
 //! `Norm`) 1/n.
 //!
-//! With --wagh (selscan 3.1.0, phased :428-432; unphased :140-144, which
+//! With --wagh (selscan 3.2.0, phased :413-416; unphased :125-128, which
 //! its command line refuses), each population's EHH is over the pairs within
 //! its core alleles instead of all its pairs, so it starts at 1 (Wagh et al.
-//! 2012). The pooled EHH, the stop, stays over all pairs (:496, "TODO:
+//! 2012). The pooled EHH, the stop, stays over all pairs (:483, "TODO:
 //! should i do for WAGH as well?"). selscan's --alt takes precedence over
 //! it; houki refuses the two together.
 
@@ -293,7 +293,7 @@ pub struct XpCore {
     ehh_a: f64,
     ehh_b: f64,
     /// Whether some pair of each population still agrees: one whose samples
-    /// are all distinct is no longer integrated (xpihh.cpp:240-243 and the
+    /// are all distinct is no longer integrated (xpihh.cpp:329-336 and the
     /// phased loop's `totgc != nhaps`). Kept by `Squared` alone, where its
     /// EHH is then 1/n; binomial it is 0 and the integral the same.
     open_a: bool,

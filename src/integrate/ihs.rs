@@ -1,8 +1,8 @@
-//! selscan's iHS rules (v3.1.0, stats/ihs.cpp:466-765): EHH cutoff,
+//! selscan's iHS rules (v3.2.0, stats/ihs.cpp:470-768): EHH cutoff,
 //! per-allele freeze, joint termination, gap scaling, max-extend, --max-gap,
 //! and the truncation flag for a sequence end or a gap over --max-gap. With
 //! --alt each allele's EHH is its squared group frequencies (`Norm`), and a
-//! core also stops once every haplotype is distinct (:748), where binomial
+//! core also stops once every haplotype is distinct (:750), where binomial
 //! EHH reaches 0 and --alt's 1/n.
 
 use super::nsl::{Nsl, NslParams};
@@ -39,7 +39,7 @@ pub struct Params {
 /// place where a genetic map changes iHS. How far a curve may reach (the
 /// max-extend stop, and with it chunk overlaps and region flanks) is always
 /// measured on the physical `Panel::pos`, as selscan measures it in bp
-/// with or without a map (stats/ihs.cpp:774).
+/// with or without a map (stats/ihs.cpp:754).
 pub trait Distance: Copy {
     /// What a core remembers of the site it extended to last, so that the
     /// next step reads only the new site (the scan's innermost loop).
@@ -109,7 +109,8 @@ pub struct Core<A = f64> {
     /// The max-extend cap's base (`Extent`).
     base: u64,
     /// selscan terminates on the JOINT condition -- both alleles below the
-    /// cutoff -- and keeps accumulating both until then (stats/ihs.cpp:667).
+    /// cutoff -- and keeps accumulating both until then
+    /// (stats/ihs.cpp:614-618).
     /// A per-allele stop integrates too little and does not reproduce it.
     done: bool,
     /// Hit the end of the chromosome before EHH decayed below the cutoff.
@@ -191,7 +192,7 @@ impl<D: Distance, H: Homozygosity> Integrator for Ihs<D, H> {
         // Each allele accumulates only while its OWN previous EHH is above
         // the cutoff, and `prev` is advanced only inside that guard -- so a
         // decayed allele freezes for good. Termination, by contrast, is
-        // joint. (stats/ihs.cpp:741-751 vs :667.)
+        // joint. (stats/ihs.cpp:723-733 vs :614-618.)
         if core.ehh1_prev > cutoff {
             core.ihh1 += 0.5 * (core.ehh1_prev + ehh1) * dist;
             core.ehh1_prev = ehh1;
@@ -203,14 +204,14 @@ impl<D: Distance, H: Homozygosity> Integrator for Ihs<D, H> {
         core.prev = here;
         core.prev_bp = p.pos[site];
 
-        // Every haplotype distinct (:748), as `change`.
+        // Every haplotype distinct (:750), as `change`.
         let distinct = H::SQUARED && s0 == 0 && s1 == 0;
         if (ehh1 <= cutoff && ehh0 <= cutoff) || distinct {
             core.done = true;
             core.truncated = false;
         } else if self.extent.reached(p.pos[site], core.base) {
             // selscan caps each decay curve at --max-extend (default 1 Mb)
-            // and still reports the locus (stats/ihs.cpp:432).
+            // and still reports the locus (stats/ihs.cpp:754-757).
             core.done = true;
             core.truncated = false;
         }
@@ -368,7 +369,7 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Ihs<D, H> {
             core.ehh0 = ehh0;
         }
         core.last = step as u32;
-        // Every haplotype distinct (:748): binomial EHH is 0 then, below the
+        // Every haplotype distinct (:750): binomial EHH is 0 then, below the
         // cutoff; squared it is 1/n and needs the test.
         let distinct = H::SQUARED && s0 == 0 && s1 == 0;
         if (ehh1 <= cutoff && ehh0 <= cutoff)

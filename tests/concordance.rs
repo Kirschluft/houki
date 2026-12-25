@@ -1,11 +1,11 @@
 //! Fast correctness gate. Runs on every change; takes well under a second.
 //!
 //! Checks three things that a code change must not break:
-//!   1. agreement with the committed selscan v3.1.0 reference on a small panel,
+//!   1. agreement with the committed selscan v3.2.0 reference on a small panel,
 //!   2. byte-identical output across thread counts,
 //!   3. invariance of iHS to haplotype order.
 //!
-//! The reference in tests/fixtures was produced by selscan v3.1.0 with
+//! The reference in tests/fixtures was produced by selscan v3.2.0 with
 //! --ihs --ihs-detail --pmap --max-extend 200000; see tests/fixtures/README.md.
 
 use std::collections::BTreeMap;
@@ -497,7 +497,7 @@ fn windows_match_selscan_bp_win() {
     }
 }
 
-/// nSL against `selscan --nsl` (v3.1.0, defaults: --max-extend-nsl 100,
+/// nSL against `selscan --nsl` (v3.2.0, defaults: --max-extend-nsl 100,
 /// --gap-scale 20000; tests/fixtures/README.md): the same loci, and every
 /// value within the six significant digits selscan prints.
 #[test]
@@ -729,7 +729,7 @@ fn run_xpehh(input: &Path, pop: &Path, ref_pop: &Path, out: &Path, args: &[&str]
     assert!(status.success());
 }
 
-/// XP-EHH against `selscan --xpehh` (v3.1.0, --pmap --max-extend 200000),
+/// XP-EHH against `selscan --xpehh` (v3.2.0, --pmap --max-extend 200000),
 /// the first 10 samples of tiny.vcf against the last 10: the same loci, and
 /// every value within both tools' printing.
 #[test]
@@ -929,7 +929,7 @@ fn xpehh_norm_matches_selscan_norm() {
     }
 }
 
-/// XP-nSL against `selscan --xpnsl` (v3.1.0, defaults: --max-extend-nsl 100)
+/// XP-nSL against `selscan --xpnsl` (v3.2.0, defaults: --max-extend-nsl 100)
 /// on tiny.vcf's first Mb, for the fixture budget. The reference holds pos,
 /// sL1, sL2, xpnsl after its header (the other columns are XP-EHH's,
 /// checked above).
@@ -986,7 +986,7 @@ fn xpnsl_matches_selscan_reference() {
     }
 }
 
-/// `--wagh` against selscan v3.1.0's on the first Mb of tiny.vcf
+/// `--wagh` against selscan v3.2.0's on the first Mb of tiny.vcf
 /// (tests/fixtures/README.md): XP-EHH and XP-nSL with each population's EHH
 /// over the pairs within its core alleles. The same loci, both integrals and
 /// the score within selscan's six digits.
@@ -1149,7 +1149,7 @@ fn rsb_matches_rehh_reference() {
 }
 
 /// Every statistic, phased and unphased, under a grid of options and on a
-/// genetic map, against selscan v3.1.0 on tiny.vcf (`bench/regen_sweep.py`
+/// genetic map, against selscan v3.2.0 on tiny.vcf (`bench/regen_sweep.py`
 /// holds the grid; tests/fixtures/README.md). Per case: the same number of
 /// loci, and every locus's values within selscan's six digits. All
 /// failing cases are reported together.
@@ -1306,7 +1306,7 @@ fn h12_matches_scikit_allel() {
     }
 }
 
-/// iHH12 against `selscan --ihh12` (v3.1.0, --pmap --max-extend 200000) on
+/// iHH12 against `selscan --ihh12` (v3.2.0, --pmap --max-extend 200000) on
 /// tiny.vcf, trimmed to pos and ihh12 (tests/fixtures/README.md): the same
 /// loci, each within selscan's six digits.
 #[test]
@@ -1445,7 +1445,7 @@ fn ihh12_norm_matches_selscan_norm() {
     assert_eq!(rows(format!("{run}.norm")), rows(format!("{file}.norm")));
 }
 
-/// Unphased iHS and nSL against `selscan --unphased` (v3.1.0; iHS with
+/// Unphased iHS and nSL against `selscan --unphased` (v3.2.0; iHS with
 /// --pmap --max-extend 200000, nSL with defaults) on tiny.vcf written with
 /// `0/1` genotypes, trimmed to the loci of the first Mb and pos, ihh1,
 /// ihh0 (selscan's columns there are log10(iHH / ciHH) of the derived and
@@ -1520,7 +1520,7 @@ fn unphased_matches_selscan_reference() {
     }
 }
 
-/// Unphased XP-EHH and XP-nSL against `selscan --unphased` (v3.1.0; XP-EHH
+/// Unphased XP-EHH and XP-nSL against `selscan --unphased` (v3.2.0; XP-EHH
 /// with --pmap --max-extend 200000, XP-nSL with defaults) on tiny.vcf with
 /// `0/1` genotypes, the first 10 samples against the last 10, trimmed to
 /// the loci in the first Mb and pos, ihh1, ihh2, sL1, sL2: the same loci, each
@@ -1621,7 +1621,7 @@ fn slashed_tiny(dir: &Path) -> std::path::PathBuf {
     vcf
 }
 
-/// `--keep-low-freq` against selscan v3.1.0's on tiny.vcf
+/// `--keep-low-freq` against selscan v3.2.0's on tiny.vcf
 /// (tests/fixtures/README.md): iHS and nSL at --maf 0.1, whose cores of two
 /// and three copies stay in the panel unscored; iHH12 at the default MAF;
 /// unphased iHS at --maf 0.3, where the het rule (1 - MAF) skips cores. The

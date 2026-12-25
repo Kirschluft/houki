@@ -102,6 +102,19 @@ follow [Semantic Versioning](https://semver.org/).
 - The report, the error messages and the help are reworded into plain
   sentences. The outputs and the settings record are unchanged.
 
+### Compatibility
+
+- houki is checked against selscan v3.2.0, with each of its two engines.
+  Every statistic and its normalisation agree to the printed digit, as
+  with v3.1.0.
+
+### Benchmarks
+
+- The comparison includes gensel and tidygensel 0.1.4 and both engines of
+  selscan v3.2.0, and four more cases: all individuals of one chromosome,
+  many populations in one run, two populations, and how far a curve
+  reaches ([docs/benchmarks.md](docs/benchmarks.md)).
+
 ### Changed
 
 - A windows file whose `--winsize` or `--win-step` is not whole kilobases

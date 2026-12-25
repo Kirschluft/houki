@@ -173,7 +173,7 @@ pub fn identical(a: &Locus, b: &Locus) -> bool {
 
 /// iHS by definition: group haplotypes by their alleles over the core and
 /// every site out to `k`, then integrate with selscan's stopping rules
-/// (v3.1.0: a gap over --max-gap before the stop drops the locus).
+/// (v3.2.0: a gap over --max-gap before the stop drops the locus).
 /// Quadratic, and independent of the PBWT.
 /// selscan's homozygosity term of a group of `g` (`twice_num_pair_or_square`):
 /// g(g - 1), or g² with --alt. A class's EHH is the sum over its groups over
@@ -239,7 +239,7 @@ pub fn brute_ihs(p: &Panel, prm: &Params) -> Vec<Locus> {
                 e0p = e0;
             }
             pos_prev = p.coord[site];
-            // Every haplotype distinct (selscan :748).
+            // Every haplotype distinct (selscan :750).
             if (e1 <= cutoff && e0 <= cutoff)
                 || groups.len() == m
                 || p.pos[site].abs_diff(p.pos[core]) >= max_extend_bp
@@ -264,7 +264,7 @@ pub fn brute_ihs(p: &Panel, prm: &Params) -> Vec<Locus> {
         .collect()
 }
 
-/// nSL by definition, as selscan's phased loop (v3.1.0, stats/ihs.cpp:466-765):
+/// nSL by definition, as selscan's phased loop (v3.2.0, stats/ihs.cpp:470-768):
 /// group haplotypes by their alleles from the core out, step one site (scaled
 /// over gaps), with no EHH cutoff, and stop once every haplotype
 /// is unique or `max_extend_sites` out; a gap over --max-gap before that
@@ -334,13 +334,13 @@ pub fn brute_nsl(p: &Panel, prm: &NslParams) -> Vec<Locus> {
         .collect()
 }
 
-/// XP-EHH by definition, as selscan's phased loop (stats/xpihh.cpp:358-601):
+/// XP-EHH by definition, as selscan's phased loop (stats/xpihh.cpp:354-590):
 /// each population's EHH over all its haplotypes, the pooled EHH for the
 /// stop, physical steps scaled over gaps, --max-gap and max-extend. A core
 /// that reaches a sequence end or crosses a gap over the limit is truncated.
 /// Quadratic, and independent of the PBWT.
 pub fn brute_xpehh(p: &Panel, prm: &XpParams) -> Vec<Locus> {
-    // Unphased (selscan 3.1.0 xpihh.cpp:76-358): the samples are
+    // Unphased (selscan 3.2.0 xpihh.cpp:74-349): the samples are
     // individuals, haplotypes 2i and 2i+1, and their symbol the genotype.
     let ploidy = if prm.unphased { 2 } else { 1 };
     let split = p.split.expect("two populations") / ploidy;
@@ -391,7 +391,7 @@ pub fn brute_xpehh(p: &Panel, prm: &XpParams) -> Vec<Locus> {
         let (mut ea, mut eb, mut pooled, mut open) = ehh(&keys);
         let (mut ihh_a, mut ihh_b) = (0.0, 0.0);
         // No variation: every sample of both populations has one symbol
-        // (:697-707); the locus is not written.
+        // (:711-732); the locus is not written.
         if keys.iter().all(|k| *k == keys[0]) {
             return (0.0, 0.0, false);
         }
@@ -427,7 +427,7 @@ pub fn brute_xpehh(p: &Panel, prm: &XpParams) -> Vec<Locus> {
             }
             let (na, nb, np, now) = ehh(&keys);
             // A population whose samples are all distinct is no longer
-            // integrated (xpihh.cpp:240-243).
+            // integrated (xpihh.cpp:329-336).
             if open[0] {
                 ihh_a += 0.5 * (ea + na) * dist;
             }
@@ -537,7 +537,7 @@ pub fn brute_rsb(p: &Panel, prm: &RsbParams) -> Vec<Locus> {
     (0..p.nsites())
         .map(|c| {
             // Unphased, a core where every individual has one genotype is
-            // not scored (xpihh.cpp:697-707).
+            // not scored (xpihh.cpp:716-724).
             if prm.unphased && (0..m).all(|i| symbol(c, i) == symbol(c, 0)) {
                 return Locus {
                     ihh1_left: 0.0,
@@ -564,7 +564,7 @@ pub fn brute_rsb(p: &Panel, prm: &RsbParams) -> Vec<Locus> {
         .collect()
 }
 
-/// iHH12 by its definition, in selscan 3.1.0's order (`integrate::ihh12`):
+/// iHH12 by its definition, in selscan 3.2.0's order (`integrate::ihh12`):
 /// at each step the families of all haplotypes from the core on, EHH and EHH12 from
 /// their sizes, trapezoids over Mb capped at the gap scale; iHH12 in
 /// `ihh1_*`.
@@ -637,7 +637,7 @@ pub fn brute_ihh12(p: &Panel, prm: &Ihh12Params) -> Vec<Locus> {
         .collect()
 }
 
-/// Unphased iHS / nSL as selscan 3.1.0's loop reads (stats/ihs.cpp:72-406),
+/// Unphased iHS / nSL as selscan 3.2.0's loop reads (stats/ihs.cpp:73-428),
 /// step by step, groups by hashing each individual's genotypes from the core
 /// on.
 /// The locus as `scan` gives it: iHH2, ciHH2 in `ihh1_*`, iHH0, ciHH0 in
@@ -665,7 +665,7 @@ pub fn brute_unphased(p: &Panel, prm: &crate::integrate::unphased::UnphasedParam
         let mut last = core;
         let mut path = path.into_iter();
         loop {
-            // A class of fewer than two has no EHH; selscan 3.1.0 tests its
+            // A class of fewer than two has no EHH; selscan 3.2.0 tests its
             // prev_ehh, 1 before the first step and 0 after.
             let ehh = |j: usize| {
                 if norm[j] == 0.0 {
@@ -695,7 +695,7 @@ pub fn brute_unphased(p: &Panel, prm: &crate::integrate::unphased::UnphasedParam
             }
             last = site;
             // A site where every individual has one genotype splits no group
-            // and is otherwise an ordinary step (selscan 3.1.0, B42).
+            // and is otherwise an ordinary step (selscan 3.2.0, B42).
             for (i, key) in keys.iter_mut().enumerate() {
                 key.push(genotype(p, site, i));
             }

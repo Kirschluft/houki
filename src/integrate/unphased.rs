@@ -1,5 +1,5 @@
-//! selscan's unphased iHS and nSL (v3.1.0, `IHS::calc_ehh_unidirection_unphased`,
-//! stats/ihs.cpp:72-406; Szpiech 2024).
+//! selscan's unphased iHS and nSL (v3.2.0, `IHS::calc_ehh_unidirection_unphased`,
+//! stats/ihs.cpp:73-428; Szpiech 2024).
 //!
 //! Individuals, not haplotypes: the panel's haplotypes 2i and 2i+1 are
 //! individual i, whose genotype at a site is their alleles' sum (0, 1, 2;
@@ -19,11 +19,11 @@
 //! - iHS: the EHH of both homozygous classes at or below the cutoff: stop,
 //!   written. A class of fewer than two individuals has no pairs and no
 //!   curve: it adds half of its first step, and its EHH is tested as its
-//!   previous value, 1 before that step and 0 after (:232-243);
+//!   previous value, 1 before that step and 0 after (:234-246);
 //! - the sequence end: not written (unless --trunc-ok);
 //! - a gap of more than --max-gap before the next site: not written;
 //! - the step (a site where every individual has one genotype splits no
-//!   group and is otherwise a step like any other, :296-317): frozen classes
+//!   group and is otherwise a step like any other, :300-315): frozen classes
 //!   add nothing; then every individual distinct, or iHS: --max-extend
 //!   reached (nSL: --max-extend-nsl sites), stop, written.
 //!
@@ -34,7 +34,7 @@
 //! value from the groups at the first step (the scan calls `change` there).
 //!
 //! With --alt every EHH is the squared group frequencies (`Norm`, normaliser
-//! n_k² and (n - n_k)², :126-130): a class of one individual has a curve
+//! n_k² and (n - n_k)², :129-132): a class of one individual has a curve
 //! (EHH 1 for ever), so "fewer than two" above becomes "none".
 //!
 //! One step of selscan's loop is `step_exact`. The lazy scan integrates
@@ -278,7 +278,7 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
 
     /// iHS's stop: both classes' EHH at or below the cutoff; a class of
     /// fewer than two has none, and its previous value is tested (selscan
-    /// 3.1.0, B11), 1 before its first step and 0 after.
+    /// 3.2.0, B11), 1 before its first step and 0 after.
     #[inline]
     fn decayed(&self, c: &UnphasedCore) -> bool {
         let ehh = |k: usize| {

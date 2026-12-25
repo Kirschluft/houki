@@ -1,15 +1,17 @@
 # selscan compatibility
 
-houki follows selscan v3.1.0 for iHS (`--ihs`, `--ihs-detail`, `--pmap`),
+houki follows selscan v3.2.0 for iHS (`--ihs`, `--ihs-detail`, `--pmap`),
 nSL, XP-EHH, XP-nSL, iHH12, unphased iHS and nSL, and their normalisation
 (`selscan norm`). This page shows how to get selscan's files from houki,
 lists every place where the two tools differ, and describes what houki
 adds, including Rsb, which follows rehh.
 
-For every statistic and its normalisation, houki and selscan 3.1.0 write
+For every statistic and its normalisation, houki and selscan 3.2.0 write
 the same loci, with the same values to the precision both tools print.
+selscan has two engines, `--algorithm pbwt` (its default) and `--algorithm
+classic`, and houki agrees with both.
 <!-- gen:compat-run -->
-The real-data comparisons below were run with houki 1.0.0 and selscan v3.1.0
+The real-data comparisons below were run with houki 1.3.0 and selscan v3.2.0
 (`bench/compat.py run`, then `report`).
 <!-- /gen:compat-run -->
 
@@ -175,13 +177,15 @@ houki --xpehh --wagh x.vcf --pop A.txt --ref-pop B.txt --out p --layout plain --
 houki follows selscan's code for every statistic. Distances are in Mb, as
 with `--pmap`, and scores are `log10(ihh1/ihh0)`. Sites below the MAF are
 removed from the panel, and every row at a repeated position is removed
-before the MAF filter. The rules come from these files of selscan 3.1.0.
+before the MAF filter. The rules come from these files of selscan 3.2.0.
+The lines are those of its classic engine, which states each rule in one
+loop.
 
 | Statistic | selscan source |
 |---|---|
-| iHS, nSL | `src/stats/ihs.cpp:466-765` (phased), `72-406` (unphased) |
-| iHH12 | `src/stats/ihh12.cpp:150-269` |
-| XP-EHH, XP-nSL | `src/stats/xpihh.cpp:358-601` (phased), `76-358` (unphased) |
+| iHS, nSL | `src/stats/ihs.cpp:470-768` (phased), `73-428` (unphased) |
+| iHH12 | `src/stats/ihh12.cpp:150-271` |
+| XP-EHH, XP-nSL | `src/stats/xpihh.cpp:354-590` (phased), `74-349` (unphased) |
 | Normalisation and windows | `src/norm.cpp` |
 | Reading the VCF | `src/selscan-data.cpp` |
 
@@ -357,13 +361,13 @@ permutation test).
 <details>
 <summary>Implementation conventions shared with selscan</summary>
 
-The papers leave some choices open. selscan 3.1.0 settles them, and houki
+The papers leave some choices open. selscan 3.2.0 settles them, and houki
 follows selscan. These choices explain most differences from rehh,
 scikit-allel and other implementations.
 
 - **iHS.** Each allele's iHH grows only while its own EHH at the previous
   site is above `--cutoff`. After that it stays frozen, and the curve ends
-  when both alleles are frozen (`stats/ihs.cpp:466-765`).
+  when both alleles are frozen (`stats/ihs.cpp:470-768`).
 - **Sequence ends.** The cutoff is tested before the end of the
   chromosome. A locus whose EHH decays at the last site is therefore
   written, and one that reaches the end first is not.
@@ -375,7 +379,7 @@ scikit-allel and other implementations.
 - **nSL.** There is no EHH cutoff and no freezing. A curve ends once every
   haplotype is distinct, or `--max-extend-nsl` sites out.
 - **iHH12.** There is one curve over all haplotypes, which ends once EHH12
-  is at or below the cutoff (`stats/ihh12.cpp:150-269`). Loci with the
+  is at or below the cutoff (`stats/ihh12.cpp:150-271`). Loci with the
   value 0 are written.
 - **XP-EHH and XP-nSL.** Each population's EHH is not split by the core
   allele and is never frozen, but it stops being integrated once all its
@@ -386,8 +390,10 @@ scikit-allel and other implementations.
 - **Unphased iHS and nSL.** Each homozygous class is compared with the EHH
   of everyone else (cEHH), which starts at 1 and is never frozen. A class
   of fewer than two individuals adds half of its first step and nothing
-  more (`stats/ihs.cpp:72-406`). Unphased XP-EHH and XP-nSL group each
-  population's individuals the same way (`stats/xpihh.cpp:76-358`).
+  more (`stats/ihs.cpp:73-428`). Unphased XP-EHH and XP-nSL group each
+  population's individuals the same way (`stats/xpihh.cpp:74-349`). gensel
+  does not score a core with a class of fewer than two members, so on
+  unphased data it writes fewer loci than selscan and houki.
 - **Normalisation.** Frequency bins are left-closed with a tolerance of
   10⁻⁶ × bins, and bins of fewer than 20 loci are left out. The XP
   statistics and iHH12 use a single bin. `--crit-percent` takes linear
@@ -397,7 +403,7 @@ scikit-allel and other implementations.
 
 ## Verification
 
-houki is compared with selscan 3.1.0 on real data (`bench/compat.py`) and
+houki is compared with selscan 3.2.0 on real data (`bench/compat.py`) and
 on the committed fixtures (`tests/concordance.rs`), at default settings.
 In every comparison both tools write the same loci with identical
 frequencies, and the values agree to the precision both print.
