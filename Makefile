@@ -67,12 +67,14 @@ test-oracle:
 check-fuzz:
 	$(CARGO) check --manifest-path fuzz/Cargo.toml
 
-## test-bench     the A/B comparison's decision rule, the golden gate's own checks and
-##                the readers of bench/scenarios.py (no binary is run)
+## test-bench     the A/B comparison's decision rule, the golden gate's own checks, the
+##                readers of bench/scenarios.py and the list of comparisons the docs
+##                keep (no binary is run)
 test-bench:
 	$(PY) -I bench/quick_test.py
 	$(PY) -I bench/golden_test.py
 	$(PY) -I bench/scenarios_test.py
+	$(PY) -I bench/docgen_test.py
 
 # The scripts also read houki through its help, its settings record and its
 # output columns, so a change to the files that define those runs them too.

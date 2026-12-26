@@ -24,6 +24,9 @@ already has a record for the versions that would run):
   scenarios the cases of bench/scenarios.py: all individuals of one
             chromosome, two populations, 26 populations of one file, and
             the reach of a curve (selscan's classic engine: stage `classic`)
+  phases    load and scan apart, by each tool's own timers (bench/phases.py):
+            chicken chr10, YRI chr22 and 100,000 haplotypes at 1 and 44
+            threads, 1,000,000 haplotypes at 44
   m1        the 1,000,000-haplotype panel: houki at 1 and 22 threads, and
             iHS by selscan, gensel and tidygensel at 1 and 22 threads, each
             under a time limit, with its agreement with houki
@@ -81,8 +84,8 @@ import pins  # noqa: E402
 REPO = pins.REPO
 RES = REPO / "bench/results"
 PY = sys.executable
-STAGES = ("fixtures", "test", "baseline", "compat", "tools", "h2h", "scenarios", "m1", "houki", "stats", "large",
-          "classic", "reproduce", "figures", "docs")
+STAGES = ("fixtures", "test", "baseline", "compat", "tools", "h2h", "scenarios", "phases", "m1", "houki", "stats",
+          "large", "classic", "reproduce", "figures", "docs")
 # Run only when named: hours of selscan's classic engine.
 OPTIONAL = ("classic",)
 OTHERS = tuple(t for t in pins.TOOLS if t != "houki")
@@ -294,6 +297,14 @@ def st_scenarios(a, classic: bool = False) -> None:
     rep = RES / "scenarios" / "report.txt"
     sh([PY, "-I", "bench/scenarios.py", "report"], out=rep)
     say(f"scenarios: report in {rep.relative_to(REPO)}")
+
+
+def st_phases(a) -> None:
+    """Each tool's load and scan apart, on the inputs stage `tools` prepared.
+    A job runs where its tool's version has no record yet."""
+    import phases
+    tools = ",".join(["houki", *[t for t in a.tools if t in phases.TOOLS]])
+    sh([PY, "-I", "bench/phases.py", "run", "--tools", tools, *QUIET])
 
 
 def other_ihs(tool: str, vcf: Path, t: int, out: Path) -> tuple[list, Path]:

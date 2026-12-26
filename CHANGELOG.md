@@ -161,6 +161,14 @@ follow [Semantic Versioning](https://semver.org/).
   reaches ([docs/benchmarks.md](docs/benchmarks.md)).
 - houki's times on that page were measured again with the changes under
   "Speed".
+- "Load and scan" on that page is measured again and has gensel and both
+  engines of selscan. It is generated from the records of `bench/phases.py`,
+  which `make refresh` now runs as its stage `phases`.
+- The README's table of ratios has gensel beside selscan and a row for all
+  individuals of one chromosome.
+- `bench/comparisons.json` lists every case and tool the docs compare.
+  `bench/docgen.py collect` stops when one of them has no record any more,
+  and `make check` fails when the list and the figures disagree.
 
 ### Changed
 

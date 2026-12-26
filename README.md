@@ -27,7 +27,8 @@ houki runs at biobank scale. On a simulated genome of 1,000,000 haplotypes,
 the 22 human autosomes at their real lengths (4.2 million loci, 0.9 TB of
 bgzip VCF), iHS and nSL take 25 minutes at 44 threads with at most 42.9 GiB
 of memory. On one simulated 250 Mb chromosome, selscan takes 79× as long as
-houki ([docs/benchmarks.md](docs/benchmarks.md#chromosome-scale)).
+houki and gensel 4.9×
+([docs/benchmarks.md](docs/benchmarks.md#chromosome-scale)).
 <!-- /gen:readme-large -->
 
 ## Speed
@@ -74,17 +75,19 @@ how to repeat them.
 ### Scaling
 
 <!-- gen:readme-lead -->
-How far houki is ahead depends on the input and on the thread count.
+How houki compares with the other tools that use the PBWT depends on the
+input and on the thread count.
 
-| selscan 3.2.0's time over houki's | 1 thread | 44 threads |
-|---|---:|---:|
-| Chicken chr10, 98 haplotypes | 3.2× | 18× |
-| YRI chromosomes, 240 haplotypes | 2.4× | 28× |
-| Simulated 1 Mb, 1,000,000 haplotypes | 5.3× | 12× |
+| Time over houki's | selscan, 1 thread | 44 threads | gensel, 1 thread | 44 threads |
+|---|---:|---:|---:|---:|
+| Chicken chr10, 98 haplotypes | 3.2× | 18× | 1.2× | 4.0× |
+| YRI chromosomes, 240 haplotypes | 2.4× | 28× | 0.8× | 3.9× |
+| 1000 Genomes chr19, 6,404 haplotypes | 2.5× | 38× | 0.8× | 2.4× |
+| Simulated 1 Mb, 1,000,000 haplotypes | 5.3× | 12× | 1.5× | 2.3× |
 
-The one-thread YRI figure covers chr10 and chr22. On chicken chr10 selscan
-3.2.0 is 1.7× faster at 44 threads than at one, and houki 10×
-([benchmarks.md](docs/benchmarks.md#haplotypes)).
+Under 1× the other tool is the faster one. The one-thread YRI figure covers
+chr10 and chr22. On chicken chr10 selscan 3.2.0 is 1.7× faster at 44 threads
+than at one, and houki 10× ([benchmarks.md](docs/benchmarks.md#haplotypes)).
 <!-- /gen:readme-lead -->
 
 ## Install

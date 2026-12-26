@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The measured numbers in README.md and docs/, generated.
 
-    bench/docgen.py collect [--use selscan=3.0.1,houki=LABEL] [--compat-dir DIR]
+    bench/docgen.py collect [--use selscan=3.0.1,houki=LABEL] [--compat-dir DIR] [--drop]
     bench/docgen.py write
     bench/docgen.py check
 
@@ -21,6 +21,14 @@ figures (run by `make check` and CI, without bench/results/).
 `collect` takes the versions pinned in bench/tools.json (houki: the current
 binary's label, bench/pins.py); `--use` picks others that have records, as
 `bench/tools.py --use` does.
+
+bench/comparisons.json lists every case the docs compare tools on and the
+tools each case has figures for. `collect` stops when a tool of that list
+has no record for a case any more, so a tool or a case cannot leave the
+docs because a run failed or was left out; `--drop` writes the figures
+anyway and takes the lost ones off the list, which then shows in its diff.
+New cases and tools are added to the list as they are collected. `check`
+fails when the list and results.json disagree.
 """
 
 from __future__ import annotations
@@ -40,6 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 REPO = Path(__file__).resolve().parents[1]
 RES = REPO / "bench/results"
 DATA = REPO / "docs/data/results.json"
+MANIFEST = REPO / "bench/comparisons.json"
 SECOND = "nvme_final2e"  # bench/results/portable/<label>.json of the second machine
 FILES = ("README.md", "docs/benchmarks.md", "docs/compatibility.md", "docs/research.md")
 BLOCK = re.compile(r"(<!-- gen:([\w-]+) -->)(.*?)(<!-- /gen:\2 -->)", re.S)
@@ -162,6 +171,24 @@ def collect(a) -> None:
                                   for t, r in c["threads"].items()}}
                   for p, c in base["cases"].items() if p in ("small", *SIM_PANELS)}}
 
+    # each tool's load and scan apart (bench/phases.py): the records of the
+    # versions collected, rehh's read time from the tool comparison
+    pp = RES / "phases" / "phases.json"
+    if pp.exists():
+        ph = {"jobs": {}, "zcat": {}, "hapbinconv": {}}
+        for key, r in json.loads(pp.read_text())["runs"].items():
+            unit, tool, t = key.split("/")
+            if tool in ("zcat", "hapbinconv"):
+                ph[tool][unit] = r["wall"]
+            elif r.get("version") == want.get(tool.removesuffix("-bin")):
+                ph["jobs"].setdefault(f"{unit}/{t}", {})[tool] = {k: r[k] for k in ("wall", "load", "scan")}
+        chosen = tools.selected(db, want)
+        reads = [r["read"] for k, r in chosen.items()
+                 if k.split("/")[1] == "rehh" and "/".join(k.split("/")[::2]) in ph["jobs"] and "read" in r]
+        if reads:
+            ph["rehh_read"] = [min(reads), max(reads)]
+        out["phases"] = ph
+
     # the 1M panel
     m1s = json.loads((RES / "m1" / f"selscan-{want['selscan']}.json").read_text())
     m1h = json.loads((RES / "m1" / f"houki-{want['houki']}.json").read_text())
@@ -229,9 +256,93 @@ def collect(a) -> None:
                          "jobs": {k.split("/", 2)[2]: {x: v[x] for x in ("wall", "load", "scan", "maxrss_mib", "date")}
                                   for k, v in pr["jobs"].items() if k.startswith("diag/m1-10/")}}
 
+    have = comparisons(out)
+    lost = lost_comparisons(read_manifest(), have)
+    if lost and not a.drop:
+        print(f"{DATA.relative_to(REPO)} is not written: {len(lost)} comparison(s) of "
+              f"{MANIFEST.relative_to(REPO)} have no record for the versions collected:", file=sys.stderr)
+        for case, gone in lost.items():
+            print(f"  {case}: {', '.join(gone)}", file=sys.stderr)
+        print("Run what is missing (`make refresh`), or pass --drop to take them out of the docs.",
+              file=sys.stderr)
+        sys.exit(1)
     DATA.parent.mkdir(parents=True, exist_ok=True)
     DATA.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
+    write_manifest(have)
     print(f"wrote {DATA.relative_to(REPO)} ({', '.join(f'{t} {v}' for t, v in want.items())})")
+    for case, gone in lost.items():
+        print(f"dropped from {MANIFEST.relative_to(REPO)}: {case}: {', '.join(gone)}")
+
+
+# -- the comparisons the docs must keep -----------------------------------------
+
+ORDER = (*TOOLS[:6], "hapbin-bin", *TOOLS[6:])
+
+
+def comparisons(d: dict) -> dict[str, list[str]]:
+    """Every case results.json compares tools on -> the tools it has a figure
+    for (a run stopped at its time limit counts: the docs print it so)."""
+    out: dict[str, set] = {}
+
+    def put(case: str, tool: str) -> None:
+        out.setdefault(case, set()).add(tool)
+    for s, per_t in d["tools"]["sets"].items():
+        for t, x in per_t.items():
+            for tool in x["tools"]:
+                put(f"sets/{s}/{t}", tool)
+    for tool, points in d["tools"]["chr10_threads"].items():
+        for t, _ in points:
+            put(f"chr10/{t}", tool)
+    for t, by_tool in d["tools"]["sim"]["ladders"].items():
+        for tool, points in by_tool.items():
+            for p in points:
+                put(f"sim/{p['m']}/{t}", tool)
+    for name, c in d.get("scenarios", {}).get("cases", {}).items():
+        for run, per_t in c["runs"].items():
+            for t, row in per_t.items():
+                for tool in row:
+                    put(f"scenarios/{name}/{run}/{t}", tool)
+    for key in d.get("phases", {}).get("jobs", {}):
+        for tool in d["phases"]["jobs"][key]:
+            put(f"phases/{key}", tool)
+    for key in d["h2h"]:
+        panel, tool, t = key.split("/")
+        put(f"h2h/{panel}/{t}", tool)
+    for job in d["m1"]["houki"]:
+        put(f"m1/{job}", "houki")
+    for tool, jobs in d["m1"].get("tools", {}).items():
+        for job in jobs:
+            put(f"m1/{job}", tool)
+    for job in d["large"]:
+        put(f"large/{job}", "houki")
+    for tool, jobs in d.get("large_tools", {}).items():
+        for job in jobs:
+            put(f"large/{job}", tool)
+    for key in d["compat"]["timings"]:
+        case, tool = key.rsplit(".", 1)
+        put(f"compat/{case}", tool)
+    rank = {k: i for i, k in enumerate(ORDER)}
+    return {case: sorted(ts, key=lambda k: (rank.get(k, len(rank)), k)) for case, ts in sorted(out.items())}
+
+
+def lost_comparisons(listed: dict, have: dict) -> dict[str, list[str]]:
+    """case -> the tools the list names and `have` lacks."""
+    lost = {case: [k for k in ts if k not in have.get(case, [])] for case, ts in listed.items()}
+    return {case: ts for case, ts in lost.items() if ts}
+
+
+def read_manifest() -> dict:
+    return json.loads(MANIFEST.read_text())["cases"] if MANIFEST.exists() else {}
+
+
+def write_manifest(cases: dict) -> None:
+    """One case a line, so that a diff shows what came and what went."""
+    lines = ",\n".join(f"  {json.dumps(case)}: {json.dumps(ts)}" for case, ts in cases.items())
+    comment = ("The comparisons the docs keep: every case docs/data/results.json compares tools on, and "
+               "the tools it has figures for. Written by `bench/docgen.py collect`, which stops when "
+               "one of them has no record any more (--drop lets it go), and compared with "
+               "results.json by `bench/docgen.py check`.")
+    MANIFEST.write_text('{\n "_comment": ' + json.dumps(comment) + ',\n "cases": {\n' + lines + "\n }\n}\n")
 
 
 # -- formatting ----------------------------------------------------------------
@@ -433,28 +544,41 @@ class R:
         return table(["iHS, 44 threads", "Chicken panel", "Human panel"], ["---", "---:", "---:"], rows)
 
     def readme_lead(self) -> str:
-        """How far ahead of selscan houki is, by input and thread count."""
+        """houki against the other tools that use the PBWT, by input and thread
+        count: the other tool's time over houki's."""
         c10 = {k: dict(v) for k, v in self.d["tools"]["chr10_threads"].items()}
         lad = self.d["tools"]["sim"]["ladders"]
         top = max(p["m"] for p in lad["1"]["houki"])
+        others = [k for k in ("selscan", "gensel") if k in self.tools]
 
-        def sim(t):
-            w = {k: {p["m"]: p["wall"] for p in lad[t][k]} for k in ("houki", "selscan")}
-            return ratio(w["selscan"][top], w["houki"][top])
+        def sim(k, t):
+            w = {x: {p["m"]: p.get("wall") for p in lad[t][x]} for x in ("houki", k)}
+            return ratio(w[k][top], w["houki"][top]) if w[k].get(top) else ""
 
-        def human(t):
-            return ratio(self.wall("human", t, "selscan"), self.wall("human", t, "houki"))
+        def human(k, t):
+            return ratio(self.wall("human", t, k), self.wall("human", t, "houki"))
         units = " and ".join(self.t["human"]["1"]["tools"]["houki"]["units"])
-        rows = [["Chicken chr10, 98 haplotypes", ratio(c10["selscan"][1], c10["houki"][1]),
-                 ratio(c10["selscan"][44], c10["houki"][44])],
-                ["YRI chromosomes, 240 haplotypes", human("1"), human("44")],
-                [f"Simulated 1 Mb, {top:,} haplotypes", sim("1"), sim("44")]]
-        head = [f"selscan {self.v['selscan']}'s time over houki's", "1 thread", "44 threads"]
+        rows = [["Chicken chr10, 98 haplotypes", *[ratio(c10[k][t], c10["houki"][t]) for k in others for t in (1, 44)]],
+                ["YRI chromosomes, 240 haplotypes", *[human(k, t) for k in others for t in ("1", "44")]],
+                [f"Simulated 1 Mb, {top:,} haplotypes", *[sim(k, t) for k in others for t in ("1", "44")]]]
+        pooled = self.d.get("scenarios", {}).get("cases", {}).get("pooled")
+        if pooled:
+            runs = pooled["runs"]["ihs"]
+
+            def cell(k, t):
+                x, h = runs.get(t, {}).get(k, {}), runs.get(t, {}).get("houki", {})
+                return ratio(x["wall"], h["wall"]) if "wall" in x and "wall" in h else ""
+            rows.insert(2, [f"1000 Genomes chr19, {pooled['input']['haplotypes']:,} haplotypes",
+                            *[cell(k, t) for k in others for t in ("1", "44")]])
+        head = ["Time over houki's", *[c for k in others for c in (f"{k}, 1 thread", "44 threads")]]
+        under = any(c.startswith("0.") for r in rows for c in r[1:])
         gain = c10["selscan"][1] / c10["selscan"][44]
         return (
-            "How far houki is ahead depends on the input and on the thread count.\n\n"
-            + table(head, ["---", "---:", "---:"], rows)
-            + f"\n\nThe one-thread YRI figure covers {units}. On chicken chr10 selscan "
+            "How houki compares with the other tools that use the PBWT depends on the input and on the "
+            "thread count.\n\n"
+            + table(head, ["---", *["---:"] * (2 * len(others))], rows)
+            + ("\n\nUnder 1× the other tool is the faster one. " if under else "\n\n")
+            + f"The one-thread YRI figure covers {units}. On chicken chr10 selscan "
             f"{self.v['selscan']} is {times(gain)} faster at 44 threads than at one, and houki "
             f"{times(c10['houki'][1] / c10['houki'][44])} "
             "([benchmarks.md](docs/benchmarks.md#haplotypes)).")
@@ -542,6 +666,44 @@ class R:
                 first = False
         return table(["Set", "Tool", "Shared loci", "r", "iHH within 1%", "Median difference"],
                      ["---", "---", "---:", "---:", "---:", "---:"], rows)
+
+    def bench_phases(self) -> str:
+        """Load and scan apart on the widest panel, by each tool's own timers."""
+        ph = self.d["phases"]
+        unit = "sim_m1000000"
+        row = ph["jobs"][f"{unit}/44"]
+        names = {"hapbin-bin": "hapbin, binary input"}
+        cell = lambda x: f"{sig3(x)} s" if x is not None else ""  # noqa: E731
+        rows = [[names.get(k, k), cell(row[k]["load"]), cell(row[k]["scan"]), cell(row[k]["wall"])]
+                for k in ORDER if k in row]
+        untimed = [k for k in ORDER if k in row and row[k]["load"] is None]
+        text = ("Each tool's own timers split its run into reading the input and the scan "
+                f"(`bench/phases.py`). This table is for {int(unit.split('_m')[1]):,} haplotypes (see \"Haplotypes\" "
+                "below) at 44 threads."
+                + (f" {listing(untimed)} prints no timers, so the table has only its wall time."
+                   if untimed else "")
+                + "\n\n" + table(["Tool", "Load", "Scan", "Wall"], ["---", "---:", "---:", "---:"], rows))
+        s, h = row["selscan"], row["houki"]
+        text += (f"\n\nDecompressing the VCF alone with `zcat` on one thread takes {sig3(ph['zcat'][unit])} s. "
+                 f"houki decompresses in parallel and loads in {sig3(h['load'])} s. selscan's load takes "
+                 f"{sig3(s['load'])} s, which is {100 * s['load'] / s['wall']:.0f}% of the run of its default "
+                 "engine.")
+        if "hapbin" in row:
+            text += (" hapbin reads its input as uncompressed text, and its load time here also includes "
+                     "writing the output."
+                     + (f" In its own binary format (made by `hapbinconv` in {ph['hapbinconv'][unit]:.1f} s), "
+                        f"the input loads in {sig3(row['hapbin-bin']['load'])} s." if "hapbin-bin" in row else ""))
+        small = {key: r for key, r in ph["jobs"].items() if not key.startswith(unit)}
+        loads = {k: max(r[k]["load"] for r in small.values() if k in r and r[k]["load"] is not None)
+                 for k in ("houki", "selscan", "hapbin") if any(k in r for r in small.values())}
+        if loads:
+            most = max(loads.values())
+            text += (" On chicken chr10, human chr22 and 100,000 haplotypes, at one and at 44 threads, "
+                     f"{listing(list(loads))} load in "
+                     + ("under a second" if most < 1 else f"at most {sig3(most)} s")
+                     + (f", and rehh takes {ph['rehh_read'][0]:.0f} to {ph['rehh_read'][1]:.0f} s to read "
+                        "the VCF into R." if "rehh_read" in ph else "."))
+        return text
 
     def bench_genome(self) -> str:
         h = self.d["houki"]
@@ -955,9 +1117,11 @@ class R:
                     f"take {duration(a['wall'])} at 44 threads and\n{mem(a['maxrss_mib'])} of memory")
         sel = self.d.get("large_selscan", {}).get("chr250/ihs/44")
         hi = self.large("chr250/ihs/44") or a
+        gen = self.large_tools().get("gensel", {}).get("chr250/ihs/44", {})
+        also = f" and gensel {ratio(gen['wall'], hi['wall'])}" if "wall" in gen else ""
         tail = (f". On one\nsimulated {a['length'] / 1e6:.0f} Mb chromosome, selscan takes {ratio(sel['wall'], hi['wall'])} "
-                "as long as houki" if sel and g else
-                f". selscan takes {ratio(sel['wall'], hi['wall'])} as long" if sel else "")
+                f"as long as houki{also}" if sel and g else
+                f". selscan takes {ratio(sel['wall'], hi['wall'])} as long{also}" if sel else "")
         return f"{what}{tail}\n([docs/benchmarks.md](docs/benchmarks.md#chromosome-scale))."
 
     def bench_threads(self) -> str:
@@ -1110,8 +1274,20 @@ def run_files(check: bool) -> int:
     if not DATA.exists():
         print(f"{DATA.relative_to(REPO)} is missing; run `bench/docgen.py collect`", file=sys.stderr)
         return 1
-    r = R(json.loads(DATA.read_text()))
+    data = json.loads(DATA.read_text())
+    r = R(data)
     bad = 0
+    if check:
+        listed, have = read_manifest(), comparisons(data)
+        gone, new = lost_comparisons(listed, have), lost_comparisons(have, listed)
+        for what, d in (("has no figure in", gone), ("is not listed, but has a figure in", new)):
+            for case, ts in d.items():
+                print(f"{MANIFEST.relative_to(REPO)}: {case}: {', '.join(ts)} {what} "
+                      f"{DATA.relative_to(REPO)}", file=sys.stderr)
+        if gone or new:
+            print("\nThe list of comparisons and the figures disagree; `bench/docgen.py collect` writes both.",
+                  file=sys.stderr)
+            return 1
     for f in FILES:
         p = REPO / f
         old = p.read_text()
@@ -1136,6 +1312,9 @@ def main() -> int:
     ap.add_argument("cmd", choices=("collect", "write", "check"))
     ap.add_argument("--use", default="", help="versions to collect, e.g. selscan=3.0.1 (default: pinned)")
     ap.add_argument("--compat-dir", default="", help="a bench/compat.py results directory")
+    ap.add_argument("--drop", action="store_true",
+                    help="collect although a comparison of bench/comparisons.json has no record any "
+                         "more, and take it off that list")
     a = ap.parse_args()
     if a.cmd == "collect":
         collect(a)

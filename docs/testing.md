@@ -129,8 +129,9 @@ runner, metrics (against `houki norm`), work, errors, SLiM, and the shape
 and merge screens.
 
 **Docs** (`bench/docgen.py check`, `scripts/check_doc_links.py`).
-Generated numbers match `docs/data/results.json`, and links to code lines
-point at their definitions.
+Generated numbers match `docs/data/results.json`, every comparison listed
+in `bench/comparisons.json` has its figures, and links to code lines point
+at their definitions.
 
 `tests/cli.rs` runs the binary as a user would.
 
@@ -506,7 +507,8 @@ resume (`bench/refresh.py --help`). The stages are the selscan and rehh
 fixtures,
 `make test`, the real-data comparison of every statistic
 (`bench/compat.py`), the tool comparison (`bench/tools.py`), the simulated
-panels (`bench/headtohead.py`), the 1M-haplotype panel, the
+panels (`bench/headtohead.py`), the cases of `bench/scenarios.py`, load and
+scan apart (`bench/phases.py`), the 1M-haplotype panel, the
 chromosome-scale panels, houki alone on the chicken genome, houki per
 statistic set, the one-command reproduction, the figures and the docs. Timed jobs wait for a
 quiet machine and run one at a time. Results are kept per tool and
@@ -521,6 +523,14 @@ collect` gathers them from `bench/results/` into the committed
 file. Edit the text around a block, never inside it. `make check` and CI
 run `bench/docgen.py check`, which fails when a block and `results.json`
 disagree.
+
+`bench/comparisons.json` lists every case the docs compare tools on, and
+the tools each case has figures for. `collect` writes it. When a tool of
+the list has no record for a case, `collect` stops and names what is
+missing, so a tool or a case does not leave the docs because a run failed
+or a stage was left out. Run the missing jobs, or pass `--drop` to take
+them out on purpose. The list then loses those lines, and its diff shows
+it. `check` fails when the list and `results.json` disagree.
 
 ### The chromosome-scale panels
 
@@ -621,8 +631,8 @@ sets to each kind of core. `report` prints these below the other jobs.
 4. Review `git diff README.md docs`. Prose outside the generated blocks
    that describes a result (for example "every value within printing") may
    need a hand edit when a result changes.
-5. Commit the pin, the fixtures, `docs/data/results.json`, the docs and the
-   figures together.
+5. Commit the pin, the fixtures, `docs/data/results.json`,
+   `bench/comparisons.json`, the docs and the figures together.
 
 ## Real data
 

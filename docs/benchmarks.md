@@ -216,7 +216,7 @@ of values within 1% and the median relative difference.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/agreement-dark.svg">
-  <img src="figures/agreement.svg" alt="Density of houki's ln(iHH1/iHH0) against selscan's, hapbin's and rehh's on the chicken genome: every locus lies on the diagonal for selscan, with a narrow spread for hapbin and rehh.">
+  <img src="figures/agreement.svg" alt="Density of houki's ln(iHH1/iHH0) against selscan's, gensel's, hapbin's and rehh's on the chicken genome: every locus lies on the diagonal for selscan, with a narrow spread for hapbin and rehh.">
 </picture>
 
 The tests compare every statistic and its normalisation with selscan on a
@@ -225,26 +225,30 @@ committed fixture ([testing.md](testing.md)).
 
 ### Load and scan
 
+<!-- gen:bench-phases -->
 Each tool's own timers split its run into reading the input and the scan
 (`bench/phases.py`). This table is for 1,000,000 haplotypes (see
-"Haplotypes" below) at 44 threads. It was measured with houki 0.1.0 and
-selscan v3.1.0, so its times are not those of the other sections.
+"Haplotypes" below) at 44 threads. gensel prints no timers, so the table has
+only its wall time.
 
 | Tool | Load | Scan | Wall |
 |---|---:|---:|---:|
-| houki 0.1.0 | 0.24 s | 3.85 s | 4.11 s |
-| selscan v3.1.0 | 2.97 s | 26.6 s | 29.6 s |
+| houki | 0.15 s | 0.53 s | 0.71 s |
+| selscan | 3.66 s | 4.96 s | 8.63 s |
+| selscan-classic | 3.66 s | 26.2 s | 29.9 s |
+| gensel | | | 1.72 s |
 | hapbin | 6.18 s | 769 s | 776 s |
 | hapbin, binary input | 0.10 s | 767 s | 767 s |
 
-Decompressing the VCF alone with `zcat` on one thread takes 2.06 s. houki
-decompresses in parallel, while selscan reads at about the speed of `zcat`.
-hapbin reads its input as uncompressed text, and its load time here also
-includes writing the output. In its own binary format (made by
-`hapbinconv` in 6.5 s), the input loads in 0.1 s. On chicken chr10, human
-chr22 and 100,000 haplotypes, at one and at 44 threads, every tool except
-rehh loads in under a second, and rehh takes 12 to 77 s. Between these
-tools the differences are in the scan.
+Decompressing the VCF alone with `zcat` on one thread takes 2.15 s. houki
+decompresses in parallel and loads in 0.15 s. selscan's load takes 3.66 s,
+which is 42% of the run of its default engine. hapbin reads its input as
+uncompressed text, and its load time here also includes writing the output.
+In its own binary format (made by `hapbinconv` in 6.5 s), the input loads in
+0.10 s. On chicken chr10, human chr22 and 100,000 haplotypes, at one and at
+44 threads, houki, selscan and hapbin load in under a second, and rehh takes
+12 to 78 s to read the VCF into R.
+<!-- /gen:bench-phases -->
 
 ## The chicken genome as one file
 

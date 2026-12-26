@@ -8236,6 +8236,235 @@
    }
   }
  },
+ "phases": {
+  "jobs": {
+   "chicken_chr10/1": {
+    "houki": {
+     "wall": 0.4,
+     "load": 0.0321,
+     "scan": 0.3721
+    },
+    "selscan": {
+     "wall": 1.46,
+     "load": 0.07395,
+     "scan": 1.3774600000000001
+    },
+    "hapbin": {
+     "wall": 88.53999999999999,
+     "load": 0.8170999999999964,
+     "scan": 87.7229
+    },
+    "selscan-classic": {
+     "wall": 151.39,
+     "load": 0.078572,
+     "scan": 151.29442799999998
+    },
+    "gensel": {
+     "wall": 0.5,
+     "load": null,
+     "scan": null
+    }
+   },
+   "chicken_chr10/44": {
+    "houki": {
+     "wall": 0.03,
+     "load": 0.0135,
+     "scan": 0.0206
+    },
+    "selscan": {
+     "wall": 0.92,
+     "load": 0.090032,
+     "scan": 0.812925
+    },
+    "hapbin": {
+     "wall": 3.9,
+     "load": 0.8532099999999998,
+     "scan": 3.04679
+    },
+    "hapbin-bin": {
+     "wall": 3.8,
+     "load": 0.7582099999999996,
+     "scan": 3.04179
+    },
+    "selscan-classic": {
+     "wall": 4.88,
+     "load": 0.089605,
+     "scan": 4.772335
+    },
+    "gensel": {
+     "wall": 0.22,
+     "load": null,
+     "scan": null
+    }
+   },
+   "human_chr22/1": {
+    "houki": {
+     "wall": 0.54,
+     "load": 0.1764,
+     "scan": 0.357
+    },
+    "selscan": {
+     "wall": 1.4,
+     "load": 0.317803,
+     "scan": 1.075407
+    },
+    "hapbin": {
+     "wall": 16.57,
+     "load": 0.5245999999999995,
+     "scan": 16.0454
+    },
+    "selscan-classic": {
+     "wall": 21.73,
+     "load": 0.318779,
+     "scan": 21.400221000000002
+    },
+    "gensel": {
+     "wall": 0.44,
+     "load": null,
+     "scan": null
+    }
+   },
+   "human_chr22/44": {
+    "houki": {
+     "wall": 0.04,
+     "load": 0.0209,
+     "scan": 0.0196
+    },
+    "selscan": {
+     "wall": 0.86,
+     "load": 0.366413,
+     "scan": 0.48817200000000005
+    },
+    "hapbin": {
+     "wall": 1.17,
+     "load": 0.5563229999999999,
+     "scan": 0.613677
+    },
+    "hapbin-bin": {
+     "wall": 1.07,
+     "load": 0.44575300000000007,
+     "scan": 0.624247
+    },
+    "selscan-classic": {
+     "wall": 1.12,
+     "load": 0.373226,
+     "scan": 0.739754
+    },
+    "gensel": {
+     "wall": 0.11,
+     "load": null,
+     "scan": null
+    }
+   },
+   "sim_m100000/1": {
+    "houki": {
+     "wall": 0.25,
+     "load": 0.1432,
+     "scan": 0.1093
+    },
+    "selscan": {
+     "wall": 1.24,
+     "load": 0.327599,
+     "scan": 0.9135710000000001
+    },
+    "hapbin": {
+     "wall": 399.9,
+     "load": 0.6049999999999613,
+     "scan": 399.295
+    },
+    "selscan-classic": {
+     "wall": 57.12,
+     "load": 0.394981,
+     "scan": 56.729419
+    },
+    "gensel": {
+     "wall": 0.31,
+     "load": null,
+     "scan": null
+    }
+   },
+   "sim_m100000/44": {
+    "houki": {
+     "wall": 0.1,
+     "load": 0.0257,
+     "scan": 0.069
+    },
+    "selscan": {
+     "wall": 0.85,
+     "load": 0.376583,
+     "scan": 0.47039699999999995
+    },
+    "hapbin": {
+     "wall": 51.52,
+     "load": 0.7627000000000024,
+     "scan": 50.7573
+    },
+    "hapbin-bin": {
+     "wall": 50.65,
+     "load": 0.1524000000000001,
+     "scan": 50.4976
+    },
+    "selscan-classic": {
+     "wall": 2.22,
+     "load": 0.383028,
+     "scan": 1.831592
+    },
+    "gensel": {
+     "wall": 0.15,
+     "load": null,
+     "scan": null
+    }
+   },
+   "sim_m1000000/44": {
+    "houki": {
+     "wall": 0.71,
+     "load": 0.1501,
+     "scan": 0.5303
+    },
+    "selscan": {
+     "wall": 8.63,
+     "load": 3.65894,
+     "scan": 4.9623300000000015
+    },
+    "hapbin": {
+     "wall": 775.55,
+     "load": 6.17999999999995,
+     "scan": 769.37
+    },
+    "hapbin-bin": {
+     "wall": 766.79,
+     "load": 0.10399999999992815,
+     "scan": 766.686
+    },
+    "selscan-classic": {
+     "wall": 29.91,
+     "load": 3.664862,
+     "scan": 26.236238
+    },
+    "gensel": {
+     "wall": 1.72,
+     "load": null,
+     "scan": null
+    }
+   }
+  },
+  "zcat": {
+   "chicken_chr10": 0.03,
+   "human_chr22": 0.27,
+   "sim_m100000": 0.23,
+   "sim_m1000000": 2.15
+  },
+  "hapbinconv": {
+   "chicken_chr10": 0.09,
+   "human_chr22": 0.17,
+   "sim_m100000": 0.72,
+   "sim_m1000000": 6.48
+  },
+  "rehh_read": [
+   12.498,
+   77.541
+  ]
+ },
  "m1": {
   "selscan": {
    "wall": 232.98,
