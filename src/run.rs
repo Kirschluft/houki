@@ -13,7 +13,7 @@ use crate::integrate::xpehh::XpJoint;
 use crate::integrate::xpehh::XpParams;
 use crate::output::{
     self as output, CloseOnDrop, IhsLayout, Ordered, Output, PIECE, Unwritten, format_garud_rows,
-    format_norm_rows, format_rows, norm_header, write_ordered,
+    format_norm_rows, format_rows, norm_header, write_ordered, write_ordered_within,
 };
 use crate::panel::{Panel, min_minor};
 use crate::post::files::normalise_files;
@@ -107,8 +107,8 @@ fn write_chunk_times(
     Ok(())
 }
 
-/// `f(k)` for every panel `k < n`, on up to `threads` threads, in panel
-/// order. Panels are taken in order, one at a time.
+/// `f(k)` for every `k < n` (mostly panels), on up to `threads` threads,
+/// the results in the order of `k`. They are taken in order, one at a time.
 fn per_panel<T: Send>(n: usize, threads: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let out: Vec<std::sync::Mutex<Option<T>>> = (0..n).map(|_| Default::default()).collect();
@@ -129,6 +129,9 @@ fn per_panel<T: Send>(n: usize, threads: usize, f: impl Fn(usize) -> T + Sync) -
         .map(|m| m.into_inner().unwrap().expect("every panel done"))
         .collect()
 }
+
+/// The sites a thread reads at a time when the bins are summed.
+const SUM_PIECE: usize = 1 << 16;
 
 /// Durations of a run's sub-stages, for one line in the log: what a stage
 /// costs is the first thing to know before making it faster.
@@ -370,6 +373,8 @@ struct Scanned<'a> {
     /// With `--density-norm`: per panel, the score to standardise of each
     /// scored site (from `score.start`); NaN where none is written.
     density: Option<Vec<Vec<f64>>>,
+    /// The threads this statistic's normalisation may keep busy.
+    threads: usize,
 }
 
 /// What one statistic's pass took, for the closing sections. A pass that
@@ -387,6 +392,9 @@ struct Pass {
     scan: f64,
     write: f64,
     norm: f64,
+    /// The wall time of a pass's normalisation, on its first statistic:
+    /// less than the sum of `norm` where statistics are normalised at once.
+    norm_wall: f64,
     outcome: Outcome,
 }
 
@@ -827,7 +835,7 @@ fn finish_run(spec: &ScanSpec, passes: &[Pass], t0: Instant, t_load: f64, log: &
             b.row("scan", seconds(p.scan + p.write), scan_row(p));
         }
     }
-    let t_norm = sum(|p| p.norm);
+    let t_norm = sum(|p| p.norm_wall);
     if passes.iter().any(|p| p.outcome.norm.is_some()) {
         b.row(
             "normalise",
@@ -1279,21 +1287,68 @@ where
         write_trace(&stats[0].output.file, log)?;
     }
 
+    let mut passes = finish_stats(spec, population, stats, panels, keep, log)?;
+    if let Some(first) = passes.first_mut() {
+        first.label = stats
+            .iter()
+            .map(|st| st.stat.display())
+            .collect::<Vec<_>>()
+            .join(" + ");
+        first.chunks = chunks;
+        first.plan = t_plan;
+        first.scan = t_scan;
+        first.write = t_write;
+    }
+    Ok(passes)
+}
+
+/// `finish_stat` for every statistic of a pass, as many at once as there
+/// are threads. The threads are divided among those running, so no more
+/// than `spec.threads` are busy, and each statistic's part of the log is
+/// kept until those before it are in.
+fn finish_stats(
+    spec: &ScanSpec,
+    population: Option<&str>,
+    stats: &[&StatSpec],
+    panels: &[Panel],
+    keep: Vec<Keep>,
+    log: &mut RunLog,
+) -> Result<Vec<Pass>, String> {
+    let t0 = Instant::now();
+    let normalised = stats.iter().filter(|st| st.output.norm.is_some()).count();
+    let at_once = normalised.min(spec.threads);
     let mut passes = Vec::new();
-    for (st, keep) in stats.iter().zip(keep) {
-        let mut pass = finish_stat(spec, population, st, panels, keep, log)?;
-        if passes.is_empty() {
-            pass.label = stats
-                .iter()
-                .map(|st| st.stat.display())
-                .collect::<Vec<_>>()
-                .join(" + ");
-            pass.chunks = chunks;
-            pass.plan = t_plan;
-            pass.scan = t_scan;
-            pass.write = t_write;
+    if at_once <= 1 {
+        for (st, keep) in stats.iter().zip(keep) {
+            passes.push(finish_stat(
+                spec,
+                population,
+                st,
+                panels,
+                keep,
+                spec.threads,
+                log,
+            )?);
         }
-        passes.push(pass);
+    } else {
+        let jobs: Vec<Mutex<Option<(Keep, RunLog)>>> = keep
+            .into_iter()
+            .map(|keep| Mutex::new(Some((keep, log.buffered()))))
+            .collect();
+        let done = per_panel(jobs.len(), at_once, |i| {
+            let (keep, mut part) = jobs[i].lock().unwrap().take().expect("each job once");
+            let threads = spec.threads / at_once + usize::from(i < spec.threads % at_once);
+            let pass = finish_stat(spec, population, stats[i], panels, keep, threads, &mut part);
+            (pass, part)
+        });
+        // In order; as one after another, nothing after a failure is told.
+        for (pass, part) in done {
+            log.absorb(part);
+            passes.push(pass?);
+        }
+    }
+    if let Some(first) = passes.first_mut() {
+        first.norm_wall = t0.elapsed().as_secs_f64();
     }
     Ok(passes)
 }
@@ -1575,6 +1630,7 @@ fn finish_stat(
     stat: &StatSpec,
     panels: &[Panel],
     keep: Keep,
+    threads: usize,
     log: &mut RunLog,
 ) -> Result<Pass, String> {
     let label = label(spec, population, stat.stat.name());
@@ -1600,6 +1656,7 @@ fn finish_stat(
                 .map(|m| m.into_inner().unwrap())
                 .collect(),
             density: None,
+            threads,
         };
         if let Some(d) = norm.density {
             run.density = Some(run.density_scores(d));
@@ -2003,9 +2060,18 @@ impl Scanned<'_> {
     /// The written loci of panel `k`, as (site, freq, iHS). With
     /// `--density-norm` the score is the one it standardises.
     fn panel_sites(&self, k: usize) -> impl Iterator<Item = (usize, f64, f64)> + '_ {
+        self.sites_in(k, self.panels[k].score.clone())
+    }
+
+    /// `panel_sites` within `sites` of its scored ones.
+    fn sites_in(
+        &self,
+        k: usize,
+        sites: std::ops::Range<usize>,
+    ) -> impl Iterator<Item = (usize, f64, f64)> + '_ {
         let (p, res) = (&self.panels[k], &self.all[k]);
         let density = self.density.as_ref().map(|d| d[k].as_slice());
-        p.score.clone().filter(|&s| res[s].written()).map(move |s| {
+        sites.filter(|&s| res[s].written()).map(move |s| {
             (
                 s,
                 p.n1[s] as f64 / p.m as f64,
@@ -2020,7 +2086,7 @@ impl Scanned<'_> {
     /// `--density-norm`'s score of every written locus, per panel: the
     /// density is counted over the written loci of the chromosome.
     fn density_scores(&self, spec: DensitySpec) -> Vec<Vec<f64>> {
-        per_panel(self.panels.len(), self.spec.threads, |k| {
+        per_panel(self.panels.len(), self.threads, |k| {
             let (p, res) = (&self.panels[k], &self.all[k]);
             let sites: Vec<usize> = p.score.clone().filter(|&s| res[s].written()).collect();
             let pos: Vec<u64> = sites.iter().map(|&s| p.pos[s]).collect();
@@ -2041,6 +2107,52 @@ impl Scanned<'_> {
         self.panel_sites(k).map(|(_, f, x)| (f, x))
     }
 
+    /// Sum every written locus into its bins, in output order: the sums of
+    /// floating-point numbers depend on it. With several threads the loci's
+    /// frequencies and scores are computed in parallel, a window of pieces
+    /// at a time, and still added one by one in that order.
+    fn sum_loci(&self, sums: &mut GroupSums) {
+        if self.threads <= 1 {
+            for (k, p) in self.panels.iter().enumerate() {
+                for (f, x) in self.panel_loci(k) {
+                    sums.add(&p.chrom, f, x);
+                }
+            }
+            return;
+        }
+        let mut pieces = self.panels.iter().enumerate().flat_map(|(k, p)| {
+            let end = p.score.end;
+            p.score
+                .clone()
+                .step_by(SUM_PIECE)
+                .map(move |lo| (k, lo..(lo + SUM_PIECE).min(end)))
+        });
+        loop {
+            // Sized by sites, so that short panels share the threads.
+            let (mut window, mut sites) = (Vec::new(), 0);
+            while sites < self.threads * SUM_PIECE
+                && let Some((k, range)) = pieces.next()
+            {
+                sites += range.len();
+                window.push((k, range));
+            }
+            if window.is_empty() {
+                return;
+            }
+            let loci = per_panel(window.len(), self.threads, |i| {
+                let (k, range) = &window[i];
+                self.sites_in(*k, range.clone())
+                    .map(|(_, f, x)| (f, x))
+                    .collect::<Vec<_>>()
+            });
+            for (&(k, _), loci) in window.iter().zip(loci) {
+                for (f, x) in loci {
+                    sums.add(&self.panels[k].chrom, f, x);
+                }
+            }
+        }
+    }
+
     /// Normalise every written locus by frequency bin, over all chromosomes
     /// at once, and write them as `selscan norm --ihs` does. Returns the bins
     /// and the cutoffs, for the windows.
@@ -2059,11 +2171,7 @@ impl Scanned<'_> {
                 }
             }
         }
-        for (k, p) in self.panels.iter().enumerate() {
-            for (f, x) in self.panel_loci(k) {
-                sums.add(&p.chrom, f, x);
-            }
-        }
+        self.sum_loci(&mut sums);
         let mut bins = sums.finish();
         if bins.adjusts() {
             // Every written score, for the adjustment over all of them.
@@ -2091,33 +2199,44 @@ impl Scanned<'_> {
             "{}\n",
             norm_header(self.stat.output(), norm.method)
         ))?;
-        let written = write_ordered(&mut w, &self.lens(), self.spec.threads, |k, lo, hi| {
-            let p = &self.panels[k];
-            let first = p.score.start;
-            let (lo, hi) = (first + lo, first + hi);
-            let density = self.density.as_ref().map(|d| d[k].as_slice());
-            // A chromosome with no group had no locus to write.
-            let Some(group) = bins.of(&p.chrom) else {
-                return (Vec::new(), 0);
-            };
-            let (text, rows) = format_norm_rows(
-                self.stat.output(),
-                p,
-                &self.all[k],
-                lo,
-                hi,
-                group,
-                (lower, upper),
-                density,
-            );
-            (encoding.encode(text), rows)
-        })?;
+        // With one thread, as ever: a formatter beside this writer.
+        let write = if self.spec.threads > 1 {
+            write_ordered_within
+        } else {
+            write_ordered
+        };
+        let written = write(
+            &mut w,
+            &self.lens(),
+            self.threads,
+            |k: usize, lo: usize, hi: usize| {
+                let p = &self.panels[k];
+                let first = p.score.start;
+                let (lo, hi) = (first + lo, first + hi);
+                let density = self.density.as_ref().map(|d| d[k].as_slice());
+                // A chromosome with no group had no locus to write.
+                let Some(group) = bins.of(&p.chrom) else {
+                    return (Vec::new(), 0);
+                };
+                let (text, rows) = format_norm_rows(
+                    self.stat.output(),
+                    p,
+                    &self.all[k],
+                    lo,
+                    hi,
+                    group,
+                    (lower, upper),
+                    density,
+                );
+                (encoding.encode(text), rows)
+            },
+        )?;
         w.finish()?;
         stages.mark("write .norm");
 
         // Chromosome by chromosome in parallel: the extreme loci, and the
         // written scores' moments for the report.
-        let per = per_panel(self.panels.len(), self.spec.threads, |k| {
+        let per = per_panel(self.panels.len(), self.threads, |k| {
             let group = bins.of(&self.panels[k].chrom);
             let (mut extreme, mut m) = (0, Moments::default());
             for (z, _) in self
@@ -2174,7 +2293,7 @@ impl Scanned<'_> {
         // the next chromosome, so one maker per chromosome, in parallel and
         // joined in order, makes the same windows as one maker for all.
         let cutoffs = NormFormat::of(self.stat.name()).cutoffs(spec.cutoffs(norm_cutoffs));
-        let per_chrom = per_panel(self.panels.len(), self.spec.threads, |k| {
+        let per_chrom = per_panel(self.panels.len(), self.threads, |k| {
             let p = &self.panels[k];
             let mut maker = WindowMaker::new(*spec, cutoffs);
             // Windows on a region start at the first one that reaches it.

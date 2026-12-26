@@ -58,7 +58,7 @@ pub use integrate::{Gaps, Integrator, LazyIntegrator, Reach, UNLIMITED};
 pub use output::{
     BGZF_EOF, Cells, FloatFormat, IhsLayout, Ordered, Output, PIECE, Unwritten, bgzf,
     density_norm_path, format_norm_rows, format_rows, is_gzip_name, norm_header, norm_path,
-    output_named, output_paths, write_ordered, xp_norm_path,
+    output_named, output_paths, write_ordered, write_ordered_within, xp_norm_path,
 };
 pub use panel::{MB, Panel};
 pub use scan::{Direction, Ihh, Loci, Locus, Outputs, Part, Statistic, scan_direction};

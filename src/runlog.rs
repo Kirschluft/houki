@@ -260,6 +260,8 @@ pub struct RunLog {
     populations: Vec<String>,
     /// The population whose warnings and hints are being raised.
     scope: Option<String>,
+    /// Of a `buffered` log: the text kept for `absorb`.
+    buffer: Option<String>,
 }
 
 /// The Check section's messages: every warning, then every hint, each group
@@ -314,7 +316,31 @@ impl RunLog {
             checks: Vec::new(),
             populations: Vec::new(),
             scope: None,
+            buffer: None,
         })
+    }
+
+    /// A log for work that runs beside other work: it keeps its detail,
+    /// warnings and hints, in this log's scope, until `absorb` adds them.
+    /// Nothing it is given may go to the terminal.
+    pub fn buffered(&self) -> RunLog {
+        RunLog {
+            file: None,
+            path: None,
+            colour: false,
+            checks: Vec::new(),
+            populations: Vec::new(),
+            scope: self.scope.clone(),
+            buffer: Some(String::new()),
+        }
+    }
+
+    /// Add what the `buffered` log `part` kept, as if it had been said here.
+    pub fn absorb(&mut self, part: RunLog) {
+        if let Some(text) = &part.buffer {
+            self.write(text);
+        }
+        self.checks.extend(part.checks);
     }
 
     pub fn path(&self) -> Option<&str> {
@@ -323,6 +349,7 @@ impl RunLog {
 
     /// One line, styled on a terminal, plain in the log.
     fn emit(&mut self, line: &str, style: Option<Style>) {
+        debug_assert!(self.buffer.is_none(), "a buffered log cannot print");
         match style {
             Some(s) if self.colour && !line.is_empty() => {
                 say!("\x1b[{}m{line}\x1b[0m", s.code())
@@ -470,6 +497,9 @@ impl RunLog {
     }
 
     fn write(&mut self, text: &str) {
+        if let Some(buffer) = &mut self.buffer {
+            buffer.push_str(text);
+        }
         if let Some(f) = &mut self.file
             && let Err(e) = f.write_all(text.as_bytes())
         {

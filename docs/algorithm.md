@@ -318,7 +318,7 @@ The output is byte-identical at any thread count. Pair counts are
 integers, so the order in which threads find them does not matter, and the
 output is written in order. Each thread formats its chunk's rows in pieces
 of 4,096 sites ([`PIECE`](../src/output.rs#L86)), and one writer thread
-([`Ordered`](../src/output.rs#L343)) writes the pieces of every output in
+([`Ordered`](../src/output.rs#L379)) writes the pieces of every output in
 order as they become available. Pieces waiting for an earlier one are
 capped at 64 MiB + 4 MiB per thread. Above the cap, a thread waits before
 taking its next chunk. A run keeps no per-site results except what

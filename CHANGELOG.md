@@ -125,6 +125,8 @@ follow [Semantic Versioning](https://semver.org/).
   Before, 500 bp was named `.0kb.windows`. Whole kilobases keep their names.
 - Scores and frequencies are written with less work, so runs that write many
   rows are faster. The outputs are unchanged.
+- With more than one thread, the statistics of a pass are normalised at
+  once, within `--threads`, so normalisation takes less time.
 
 ### Tools
 

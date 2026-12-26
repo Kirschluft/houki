@@ -285,6 +285,37 @@ where
     W: Write,
     F: Fn(usize, usize, usize) -> (Vec<u8>, usize) + Sync,
 {
+    ordered_windows(w, lens, threads, false, format)
+}
+
+/// `write_ordered` on at most `threads` threads, this one among them: it
+/// writes a window and then formats slices of the next with the others.
+pub fn write_ordered_within<W, F>(
+    w: &mut W,
+    lens: &[usize],
+    threads: usize,
+    format: F,
+) -> std::io::Result<usize>
+where
+    W: Write,
+    F: Fn(usize, usize, usize) -> (Vec<u8>, usize) + Sync,
+{
+    ordered_windows(w, lens, threads.max(1), true, format)
+}
+
+/// Both of the above: `threads` workers beside this thread, or with
+/// `within` one fewer and this thread as a worker between its writes.
+fn ordered_windows<W, F>(
+    w: &mut W,
+    lens: &[usize],
+    threads: usize,
+    within: bool,
+    format: F,
+) -> std::io::Result<usize>
+where
+    W: Write,
+    F: Fn(usize, usize, usize) -> (Vec<u8>, usize) + Sync,
+{
     let pieces: Vec<(usize, usize, usize)> = lens
         .iter()
         .enumerate()
@@ -308,20 +339,25 @@ where
         let next = std::sync::atomic::AtomicUsize::new(0);
         let bufs: Vec<std::sync::Mutex<(Vec<u8>, usize)>> =
             window.iter().map(|_| Default::default()).collect();
-        let wrote = std::thread::scope(|sc| {
-            for _ in 0..threads.min(window.len()) {
-                sc.spawn(|| {
-                    loop {
-                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if i >= window.len() {
-                            break;
-                        }
-                        let (k, lo, hi) = window[i];
-                        *bufs[i].lock().unwrap() = format(k, lo, hi);
-                    }
-                });
+        let work = || {
+            loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if i >= window.len() {
+                    break;
+                }
+                let (k, lo, hi) = window[i];
+                *bufs[i].lock().unwrap() = format(k, lo, hi);
             }
-            put(w, std::mem::take(&mut ready))
+        };
+        let wrote = std::thread::scope(|sc| {
+            for _ in 0..(threads - within as usize).min(window.len()) {
+                sc.spawn(work);
+            }
+            let wrote = put(w, std::mem::take(&mut ready));
+            if within {
+                work();
+            }
+            wrote
         });
         wrote?;
         ready = bufs.into_iter().map(|b| b.into_inner().unwrap()).collect();
@@ -1054,6 +1090,10 @@ mod tests {
             let rows = write_ordered(&mut got, &lens, threads, format).unwrap();
             assert_eq!(rows, want_rows);
             assert!(got == want, "{threads} threads");
+            got.clear();
+            let rows = write_ordered_within(&mut got, &lens, threads, format).unwrap();
+            assert_eq!(rows, want_rows);
+            assert!(got == want, "within {threads} threads");
         }
     }
 }

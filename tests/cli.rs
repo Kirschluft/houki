@@ -541,6 +541,86 @@ fn output_is_the_same_at_any_thread_count() {
 }
 
 #[test]
+fn statistics_normalised_at_once_give_the_files_and_log_of_one_thread() {
+    // The statistics of a pass are normalised at once where there are
+    // threads for it: two (iHS and nSL), four (with XP-EHH and XP-nSL, two
+    // passes) and five (the XP pass holds three). Files, and the log but for
+    // times, memory and the plan, are those of one thread.
+    let vcf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny.vcf");
+    let vcf = vcf.to_str().unwrap();
+    let samples = |r: std::ops::Range<usize>| r.map(|i| format!("tsk_{i}\n")).collect::<String>();
+    let two = ["--ihs", "--nsl"];
+    let four = ["--ihs", "--nsl", "--xpehh", "--xpnsl"];
+    let five = ["--ihs", "--nsl", "--xpehh", "--xpnsl", "--rsb"];
+    for stats in [&two[..], &four, &five] {
+        let mut first = None;
+        for threads in ["1", "2", "8"] {
+            let d = dir(&format!("norm_at_once_{}_{threads}", stats.len()));
+            std::fs::write(d.join("a.txt"), samples(0..10)).unwrap();
+            std::fs::write(d.join("b.txt"), samples(10..20)).unwrap();
+            let mut args = vec![vcf, "--gzip", "--out", "o", "--threads", threads];
+            args.extend_from_slice(stats);
+            args.extend(["--pop", "a.txt"]);
+            if stats.len() > 2 {
+                args.extend(["--ref-pop", "b.txt"]);
+            }
+            let (code, err) = run(&d, &args);
+            assert_eq!(code, Some(0), "{err}");
+            let got: Vec<(String, Vec<u8>)> = files(&d)
+                .into_iter()
+                .map(|f| {
+                    let bytes = std::fs::read(d.join(&f)).unwrap();
+                    if f.ends_with(".log") || f.ends_with(".json") {
+                        let text = String::from_utf8(bytes).unwrap();
+                        (f, untimed(&text).into_bytes())
+                    } else {
+                        (f, bytes)
+                    }
+                })
+                .collect();
+            let normalised = got.iter().filter(|(f, _)| f.ends_with(".norm.gz")).count();
+            assert_eq!(normalised, stats.len());
+            match &first {
+                None => first = Some(got),
+                Some(want) => {
+                    let names = |v: &[(String, Vec<u8>)]| -> Vec<String> {
+                        v.iter().map(|(f, _)| f.clone()).collect()
+                    };
+                    assert_eq!(names(&got), names(want));
+                    for ((f, a), (_, b)) in got.iter().zip(want) {
+                        assert!(a == b, "{f}: {threads} threads differ from 1");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A log or settings record without the lines that hold a time, the memory
+/// used, the thread count or how the scan was cut into chunks.
+fn untimed(text: &str) -> String {
+    const VARY: [&str; 9] = [
+        "timings",
+        "norm stages",
+        "threads",
+        "chunk",
+        "waiting at once",
+        "started",
+        "finished",
+        "peak memory",
+        "command",
+    ];
+    text.lines()
+        .filter(|l| !VARY.iter().any(|v| l.contains(v)))
+        .filter(|l| {
+            let first = l.split_whitespace().next();
+            !matches!(first, Some("load" | "scan" | "normalise" | "total"))
+        })
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
+#[test]
 fn a_region_gives_exactly_the_whole_runs_nsl_loci() {
     // nSL's reach is in sites, so a region reads its whole chromosome; the
     // region's loci are those of the whole run.
