@@ -239,6 +239,9 @@ impl Cells {
 
     pub fn float(&mut self, x: f64) -> &mut Cells {
         self.sep();
+        // A negative zero is written as zero: `-0.0 + 0.0` is `0.0`, and
+        // every other value is left as it is.
+        let x = x + 0.0;
         match self.floats {
             FloatFormat::Fixed6 => write!(self.out, "{x:.6}").unwrap(),
         }
@@ -854,6 +857,19 @@ impl Report for Unwritten {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A score of negative zero (unphased iHS where both integrals are 0)
+    /// has no sign in the output; other values keep theirs.
+    #[test]
+    fn a_negative_zero_is_written_without_its_sign() {
+        let mut cells = Cells::new(64, FloatFormat::Fixed6);
+        cells.float(-0.0).float(0.0).float(-1.5).float(2.25);
+        cells.end_row();
+        assert_eq!(
+            cells.into_bytes(),
+            b"0.000000\t0.000000\t-1.500000\t2.250000\n"
+        );
+    }
 
     /// Workers take chunks in order, finish them in a scrambled order (each
     /// sleeps a different time), and push them; with a cap of one chunk most

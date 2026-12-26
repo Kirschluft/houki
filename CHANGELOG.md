@@ -18,6 +18,9 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A score of negative zero is written as `0.000000`. Before, unphased iHS
+  and nSL printed `-0.000000` at loci where both integrals are 0, which is
+  every locus of a panel of two individuals.
 - `houki norm` stops when the rows of a chromosome are not sorted by
   position or come in two blocks. Before, such loci were counted in
   windows that do not hold them, and nothing said so. `--no-windows` reads
