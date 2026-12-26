@@ -246,6 +246,9 @@ found is fixed and kept as a unit test.
   ([`parses_regions`](../src/input/region.rs#L107)).
 - A position near the top of `u64` overflowed the density window
   ([`density_scores_equal_the_brute_force`](../src/post/norm.rs#L1558)).
+- A score file whose first row has an empty chromosome name panicked in
+  the windows
+  ([`windows_take_an_empty_chromosome_name`](../src/post/files.rs#L684)).
 
 ## Golden outputs
 

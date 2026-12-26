@@ -71,6 +71,8 @@ follow [Semantic Versioning](https://semver.org/).
 - A frequency bin whose scores have no spread (all the same, or a MAD of
   0) is not written, in a scan and in `houki norm`, and the report counts
   its loci. Before, its scores were NaN or infinite.
+- `houki norm` makes windows for a score file whose first row has an empty
+  chromosome name. Before, it panicked.
 - `houki norm` refuses a file given twice, a file that is already
   normalised, and a `--log` that names an input. A pattern that also
   matched a `.norm` file used to replace that file before failing.

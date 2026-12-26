@@ -331,10 +331,11 @@ fn write_one(
 ) -> std::io::Result<(FileNorm, usize)> {
     let format = NormFormat::of(stat);
     let mut maker = windows.map(|w| WindowMaker::new(w, format.cutoffs(w.cutoffs((lower, upper)))));
-    let mut chrom = String::new();
-    // For the windows: the chromosomes seen and the last position of the
-    // current one. A locus before the last one would be counted in windows
+    // For the windows: the current chromosome (none before the first row,
+    // which may name an empty one), the chromosomes seen and the last
+    // position of the current one. A locus before the last one would be counted in windows
     // that do not hold it.
+    let mut chrom: Option<String> = None;
     let mut seen = std::collections::HashSet::new();
     let mut last_pos = 0u64;
     let encoding = if out.ends_with(".gz") {
@@ -366,8 +367,9 @@ fn write_one(
         if let Some(m) = &mut maker {
             let mut fields = plain.split('\t');
             let (c, pos) = (fields.next().unwrap_or(""), fields.nth(1).unwrap_or(""));
-            if c != chrom {
+            if chrom.as_deref() != Some(c) {
                 if !seen.insert(c.to_string()) && err.is_none() {
+                    let chrom = chrom.as_deref().unwrap_or_default();
                     err = Some(bad(
                         path,
                         number,
@@ -378,8 +380,8 @@ fn write_one(
                         ),
                     ));
                 }
-                chrom = c.to_string();
-                m.chromosome(&chrom, None);
+                m.chromosome(c, None);
+                chrom = Some(c.to_string());
                 last_pos = 0;
             }
             match pos.parse::<u64>() {
@@ -673,6 +675,22 @@ mod tests {
             let free = norm(std::slice::from_ref(&path), None, NormMethod::default()).unwrap();
             assert_eq!(free.files[0].written, order.len());
         }
+    }
+
+    /// Found by fuzzing: the first row's chromosome was compared with an
+    /// empty name, so a file that begins with one started no chromosome and
+    /// the windows panicked.
+    #[test]
+    fn windows_take_an_empty_chromosome_name() {
+        let path = ihs_file("nameless.ihs.out", "", 30, "");
+        let n = norm(
+            std::slice::from_ref(&path),
+            Some(windows()),
+            NormMethod::default(),
+        )
+        .unwrap();
+        assert_eq!(n.files[0].windows.iter().map(|w| w.n).sum::<usize>(), 30);
+        assert!(n.files[0].windows.iter().all(|w| w.chrom.is_empty()));
     }
 
     #[test]
