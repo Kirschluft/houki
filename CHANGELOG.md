@@ -30,6 +30,11 @@ follow [Semantic Versioning](https://semver.org/).
   length and checksum are checked as before, and a block the decoder
   refuses is read again by the library it replaces, so errors read as
   they did.
+- On several threads a bgzip file is parsed as it is inflated, a block
+  at a time, in place of inflating a whole batch of rows to text first.
+  Wide panels load in about half the time on many threads and hold less
+  memory while they load. The load starts at most one thread per physical
+  core, as the scan does, since more made it slower.
 
 ### Fixed
 

@@ -62,6 +62,19 @@ impl Cores {
     }
 }
 
+/// `threads`, but at most one for each physical core (where they can be
+/// counted): reading a VCF takes longer on both hyperthreads of every core
+/// than on one (1M haplotypes, 44 cores: 0.21 s on 88 threads, 0.19 s on 44).
+pub fn load_threads(threads: usize) -> usize {
+    // Counting them reads a file per CPU: not for a count that is surely
+    // below.
+    let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
+    if threads <= logical / 2 {
+        return threads;
+    }
+    physical_cores().map_or(threads, |cores| threads.min(cores.max(1)))
+}
+
 /// Bytes of the largest cache level CPU 0 reports (Linux sysfs: the last
 /// `cache/index*` of the highest level, e.g. `99840K`); None if unreadable.
 /// The scan's planner sizes its tasks' working sets against it.
@@ -137,6 +150,16 @@ pub fn parse_cpu_list(s: &str) -> Option<Vec<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_load_runs_at_most_a_thread_per_core() {
+        let cores = Cores::detect();
+        let most = cores.physical.unwrap_or(1000);
+        for threads in [1, 2, cores.logical, 1000] {
+            let n = load_threads(threads);
+            assert_eq!(n, threads.min(most), "{threads} on {cores:?}");
+        }
+    }
 
     #[test]
     fn cache_sizes_parse() {

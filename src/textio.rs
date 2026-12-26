@@ -35,9 +35,13 @@ impl Recycle {
     }
 
     /// A buffer of `n` bytes, their content unspecified (a reused buffer
-    /// keeps its old text; only bytes beyond its old length are zeroed).
+    /// keeps its old text; only bytes beyond its old length are zeroed). One
+    /// too small is replaced: a new one comes zeroed from the allocator.
     pub fn take(&self, n: usize) -> Vec<u8> {
         let mut b = self.free.lock().unwrap().pop().unwrap_or_default();
+        if b.capacity() < n {
+            return vec![0; n];
+        }
         b.resize(n, 0);
         b
     }
@@ -185,7 +189,10 @@ pub fn open_reader(raw: Box<dyn Read + Send>, threads: usize) -> std::io::Result
     let mut r = BufReader::with_capacity(1 << 20, raw);
     let head = r.fill_buf()?;
     Ok(if threads > 1 && is_bgzf(head) {
-        Box::new(ParallelText::new(r, threads))
+        // The reader takes large pieces itself (`BlockReader`): after what is
+        // buffered, straight from the input.
+        let head = std::io::Cursor::new(head.to_vec());
+        Box::new(ParallelText::new(head.chain(r.into_inner()), threads))
     } else if is_bgzf(head) {
         Box::new(BlockText::new(r))
     } else if head.starts_with(&[0x1f, 0x8b]) {
@@ -264,8 +271,8 @@ impl BufRead for Prefixed {
 }
 
 impl TextIn for Prefixed {
-    fn set_text_batch(&mut self, bytes: usize) {
-        self.body.set_text_batch(bytes)
+    fn set_row_len(&mut self, bytes: usize) {
+        self.body.set_row_len(bytes)
     }
     fn next_lines(&mut self, bytes: usize) -> std::io::Result<Lines<'_>> {
         if self.pos < self.head.len() {
@@ -293,27 +300,37 @@ fn is_bgzf(head: &[u8]) -> bool {
 ///
 /// A row split between batches is copied to be joined, so a batch narrower
 /// than a few rows copies much of the text (at 1M haplotypes a row is
-/// ~2 MB). So `set_text_batch` raises this once the row width is known
+/// ~2 MB). So `set_row_len` raises this once the row width is known
 /// (`parse_text`); small panels keep the default.
 pub const BGZF_TEXT_BATCH: usize = 1 << 20;
 
 /// Bytes of a plain file per task, by default: as `BGZF_TEXT_BATCH`.
 const PLAIN_TEXT_BATCH: usize = BGZF_TEXT_BATCH;
 
-/// Most blocks in one batch, whatever the byte target asks for.
-const BGZF_MAX_BLOCKS: usize = 2048;
+/// Rows in a batch of BGZF blocks and of a plain file, where rows are wide
+/// (`set_row_len`). A worker holds a plain batch as text, but BGZF one
+/// block of text at a time (`input/blocks.rs`), so more rows cost little
+/// there and fewer of them are split.
+const BGZF_ROWS: usize = 16;
+const PLAIN_ROWS: usize = 4;
+
 /// The most text a BGZF block holds.
 const BGZF_MAX_TEXT: usize = 1 << 16;
 
-/// Most bytes of decompressed text in flight at once, which bounds how far
-/// `set_text_batch` may raise the target.
-const BGZF_IN_FLIGHT_BUDGET: usize = 512 << 20;
+/// Compressed bytes read at a time, which also bounds a batch.
+const BGZF_PIECE: usize = 1 << 20;
+
+/// Most bytes in flight at once, about, which bounds how far `set_row_len`
+/// may raise the target: of a plain file its text, of BGZF what is left of a
+/// batch once parsed.
+const PLAIN_IN_FLIGHT: usize = 512 << 20;
+const BGZF_IN_FLIGHT: usize = 1 << 30;
 
 /// What the block reader hands on: a batch of whole compressed blocks, a
 /// range of a plain file for the worker to read, or why it could not read
 /// the next one.
 pub enum Batch {
-    Blocks(Vec<Vec<u8>>),
+    Blocks(Blocks),
     Range(Arc<File>, u64, usize),
     Failed(std::io::Error),
 }
@@ -333,6 +350,21 @@ impl Batch {
     }
 }
 
+/// Compressed blocks that follow one another in the input, in a piece of it
+/// (`BlockReader`) that other batches may share.
+pub struct Blocks {
+    piece: Arc<Pooled>,
+    /// Each block's deflate data, CRC32 and ISIZE.
+    at: Vec<std::ops::Range<usize>>,
+}
+
+impl Blocks {
+    /// Each block's deflate data, CRC32 and ISIZE.
+    pub fn iter(&self) -> impl Iterator<Item = &[u8]> {
+        self.at.iter().map(|r| &self.piece[r.clone()])
+    }
+}
+
 /// Input split into batches that workers turn into text on their own
 /// (`TextIn::take_batches`, `Batch::into_text`): BGZF in batches of whole
 /// blocks, each of which inflates on its own, or a plain file in byte
@@ -348,11 +380,13 @@ impl Batch {
 pub struct ParallelText {
     /// The batches and their tokens, until `take_batches` hands them over.
     source: Option<(Receiver<Batch>, SyncSender<()>)>,
-    /// Decompressed bytes the block reader aims for per batch; `set_text_batch`
+    /// Decompressed bytes the block reader aims for per batch; `set_row_len`
     /// raises it, and the reader picks the new value up on its next batch.
     target: Arc<AtomicUsize>,
-    /// The least `set_text_batch` sets.
+    /// The least `set_row_len` sets.
     floor: usize,
+    /// The batches are BGZF blocks, not ranges of a plain file.
+    bgzf: bool,
     in_flight: usize,
     text: Vec<u8>,
     pos: usize,
@@ -385,12 +419,20 @@ impl ParallelText {
         threads: usize,
         bytes: usize,
     ) -> ParallelText {
-        let mut input = input;
-        ParallelText::from_source(threads, bytes, move |want| {
-            match read_blocks(&mut input, want) {
-                Ok((blocks, end)) => (Batch::Blocks(blocks), end),
-                Err(e) => (Batch::Failed(e), true),
-            }
+        ParallelText::with_piece(input, threads, bytes, BGZF_PIECE)
+    }
+
+    /// `with_batch`, reading `piece` bytes at a time (tests: small pieces).
+    pub fn with_piece(
+        input: impl Read + Send + 'static,
+        threads: usize,
+        bytes: usize,
+        piece: usize,
+    ) -> ParallelText {
+        let mut blocks = BlockReader::new(input, piece);
+        ParallelText::from_source(threads, bytes, true, move |want| match blocks.next(want) {
+            Ok((blocks, end)) => (Batch::Blocks(blocks), end),
+            Err(e) => (Batch::Failed(e), true),
         })
     }
 
@@ -411,12 +453,17 @@ impl ParallelText {
         let len = file.metadata()?.len();
         let file = Arc::new(file);
         let mut at = 0u64;
-        Ok(ParallelText::from_source(threads, bytes, move |want| {
-            let n = (want as u64).min(len - at);
-            let batch = Batch::Range(Arc::clone(&file), at, n as usize);
-            at += n;
-            (batch, at == len)
-        }))
+        Ok(ParallelText::from_source(
+            threads,
+            bytes,
+            false,
+            move |want| {
+                let n = (want as u64).min(len - at);
+                let batch = Batch::Range(Arc::clone(&file), at, n as usize);
+                at += n;
+                (batch, at == len)
+            },
+        ))
     }
 
     /// Batches from `next(target bytes)`, which says whether it gave the
@@ -424,6 +471,7 @@ impl ParallelText {
     fn from_source(
         threads: usize,
         bytes: usize,
+        bgzf: bool,
         mut next: impl FnMut(usize) -> (Batch, bool) + Send + 'static,
     ) -> ParallelText {
         // Twice the workers: tokens come back in file order, so a slow batch
@@ -451,6 +499,7 @@ impl ParallelText {
             source: Some((batches, tokens)),
             target,
             floor: bytes,
+            bgzf,
             in_flight,
             text: Vec::new(),
             pos: 0,
@@ -507,12 +556,24 @@ impl BufRead for ParallelText {
 }
 
 impl TextIn for ParallelText {
-    /// Raise the batch target, bounded by the in-flight budget so that wide
-    /// rows cannot turn into gigabytes of buffered text. Never lowers it.
-    fn set_text_batch(&mut self, bytes: usize) {
-        let cap = (BGZF_IN_FLIGHT_BUDGET / self.in_flight).max(self.floor);
-        let want = bytes.min(cap).max(self.floor);
-        self.target.fetch_max(want, Ordering::Relaxed);
+    /// Raise the batch target to several rows, bounded so that wide rows
+    /// cannot turn into gigabytes in flight. Never lowers it.
+    fn set_row_len(&mut self, bytes: usize) {
+        let want = if self.bgzf {
+            // Left of a batch are its rows' bits, a sixteenth of their text,
+            // and the text of the rows split at its ends, one on average.
+            let each = BGZF_IN_FLIGHT / self.in_flight;
+            let rows = BGZF_ROWS * bytes;
+            if bytes + rows / 16 <= each {
+                rows
+            } else {
+                each
+            }
+        } else {
+            (PLAIN_ROWS * bytes).min(PLAIN_IN_FLIGHT / self.in_flight)
+        };
+        self.target
+            .fetch_max(want.max(self.floor), Ordering::Relaxed);
     }
 
     fn take_batches(&mut self) -> Option<Batches> {
@@ -710,10 +771,10 @@ pub enum Lines<'a> {
 /// of a plain file), or lines in place (`BlockText`); other input is read as
 /// a stream.
 pub trait TextIn: BufRead + Send {
-    /// Ask for pieces of about `bytes` at a time. A reader that batches its
-    /// input uses this once the caller knows how wide a row is, so that a
-    /// piece holds whole lines; one that does not may ignore it.
-    fn set_text_batch(&mut self, _bytes: usize) {}
+    /// Say that a row is about `bytes` long, once that is known. A reader
+    /// that batches its input makes its batches several rows long; one that
+    /// does not may ignore it.
+    fn set_row_len(&mut self, _bytes: usize) {}
 
     /// The unread text up to and including a line end, the last one the
     /// reader has at hand, at least `bytes` bytes of it if the input has that
@@ -733,8 +794,8 @@ pub trait TextIn: BufRead + Send {
 impl<R: Read + Send> TextIn for BufReader<R> {}
 impl TextIn for &[u8] {}
 impl<T: TextIn + ?Sized> TextIn for Box<T> {
-    fn set_text_batch(&mut self, bytes: usize) {
-        (**self).set_text_batch(bytes)
+    fn set_row_len(&mut self, bytes: usize) {
+        (**self).set_row_len(bytes)
     }
     fn next_lines(&mut self, bytes: usize) -> std::io::Result<Lines<'_>> {
         (**self).next_lines(bytes)
@@ -780,16 +841,40 @@ fn read_block(
         12 => {}
         _ => return Err(bad("truncated block header")),
     }
-    if head[..4] != [0x1f, 0x8b, 8, 4] {
-        return Err(bad(
-            "not a BGZF block (a plain gzip member in a bgzip file?)",
-        ));
-    }
+    check_magic(&head)?;
     let xlen = u16::from_le_bytes([head[10], head[11]]) as usize;
     extra.resize(xlen, 0);
     if read_full(input, extra)? != xlen {
         return Err(bad("truncated extra field"));
     }
+    let rest = block_len(extra)? - 12 - xlen;
+    // A buffer too small is replaced, not grown: nothing of it is kept, and
+    // a new one comes zeroed from the allocator.
+    if block.capacity() < rest {
+        *block = vec![0u8; rest];
+    } else {
+        block.resize(rest, 0);
+    }
+    if read_full(input, block)? != rest {
+        return Err(bad("truncated block"));
+    }
+    checked_text_len(block).map(Some)
+}
+
+/// Whether a block's header, at least 4 bytes of it, starts as BGZF's do.
+fn check_magic(head: &[u8]) -> std::io::Result<()> {
+    if head[..4] != [0x1f, 0x8b, 8, 4] {
+        return Err(bad(
+            "not a BGZF block (a plain gzip member in a bgzip file?)",
+        ));
+    }
+    Ok(())
+}
+
+/// The length of a whole block, from its header's extra field: at least that
+/// of the header, the CRC32 and ISIZE.
+fn block_len(extra: &[u8]) -> std::io::Result<usize> {
+    let xlen = extra.len();
     // Subfields: SI1 SI2 SLEN(2) data; BSIZE is the BC subfield.
     let mut bsize = None;
     let mut i = 0;
@@ -801,27 +886,20 @@ fn read_block(
         i += 4 + slen;
     }
     let total = bsize.ok_or_else(|| bad("no BC subfield"))? + 1;
-    let rest = total
-        .checked_sub(12 + xlen + 8)
-        .ok_or_else(|| bad("block size too small"))?
-        + 8;
-    // A buffer too small is replaced, not grown: nothing of it is kept, and
-    // a new one comes zeroed from the allocator.
-    if block.capacity() < rest {
-        *block = vec![0u8; rest];
-    } else {
-        block.resize(rest, 0);
+    if total < 12 + xlen + 8 {
+        return Err(bad("block size too small"));
     }
-    if read_full(input, block)? != rest {
-        return Err(bad("truncated block"));
-    }
+    Ok(total)
+}
+
+/// `text_len`, at most the format's limit: the text buffers are sized by it,
+/// so a corrupt one must not be believed.
+fn checked_text_len(block: &[u8]) -> std::io::Result<usize> {
     let isize = text_len(block);
-    // The format's limit; the length is also what the text buffers are sized
-    // by, so a corrupt one must not be believed.
     if isize > BGZF_MAX_TEXT {
         return Err(bad("block text longer than 64 KiB"));
     }
-    Ok(Some(isize))
+    Ok(isize)
 }
 
 /// A block's ISIZE, its last four bytes.
@@ -831,19 +909,30 @@ fn text_len(block: &[u8]) -> usize {
 
 /// What inflating BGZF blocks keeps between them: houki's own decoder, and
 /// flate2's for a block that it does not take.
-struct BlockInflater {
+pub(crate) struct BlockInflater {
     own: Inflater,
     z: Decompress,
 }
 
 impl BlockInflater {
-    fn new() -> BlockInflater {
+    pub fn new() -> BlockInflater {
         BlockInflater {
             own: Inflater::new(),
             z: Decompress::new(false),
         }
     }
+
+    /// Inflate a block of a batch (`Blocks::iter`) into the front of `text`,
+    /// which has room for `BGZF_ROOM` bytes; the length of its text.
+    pub fn inflate(&mut self, block: &[u8], text: &mut [u8]) -> std::io::Result<usize> {
+        let len = text_len(block);
+        inflate_block(self, block, text, len)?;
+        Ok(len)
+    }
 }
+
+/// Room for a block's text, and for the decoder to overrun into.
+pub(crate) const BGZF_ROOM: usize = BGZF_MAX_TEXT + inflate::MARGIN;
 
 /// Inflate a block (deflate data, then CRC32 and length of the text) into
 /// `text[..len]`, where `len` is the length the block gives, and check both.
@@ -904,22 +993,106 @@ fn inflate_flate2(
     Ok(())
 }
 
-/// Whole blocks until their text reaches `target` bytes (at least one block,
-/// at most `BGZF_MAX_BLOCKS`), and whether the input ended. Each block's last
-/// four bytes are its ISIZE, so the text is counted without inflating it.
-fn read_blocks(input: &mut impl Read, target: usize) -> std::io::Result<(Vec<Vec<u8>>, bool)> {
-    let mut blocks = Vec::new();
-    let mut extra = Vec::new();
-    let mut text = 0usize;
-    while text < target.max(1) && blocks.len() < BGZF_MAX_BLOCKS {
-        let mut block = Vec::new();
-        let Some(len) = read_block(input, &mut extra, &mut block)? else {
-            return Ok((blocks, true));
-        };
-        text += len;
-        blocks.push(block);
+/// The block at the front of `raw`: the range of its deflate data, CRC32 and
+/// ISIZE. The inner error says what is cut short where `raw` ends too early.
+type BlockAt = Result<std::ops::Range<usize>, &'static str>;
+
+fn block_at(raw: &[u8]) -> std::io::Result<BlockAt> {
+    if raw.len() < 12 {
+        return Ok(Err("truncated block header"));
     }
-    Ok((blocks, false))
+    check_magic(raw)?;
+    let start = 12 + u16::from_le_bytes([raw[10], raw[11]]) as usize;
+    if raw.len() < start {
+        return Ok(Err("truncated extra field"));
+    }
+    let end = block_len(&raw[12..start])?;
+    if raw.len() < end {
+        return Ok(Err("truncated block"));
+    }
+    Ok(Ok(start..end))
+}
+
+/// The most bytes `block_at` needs to see: a whole block, or a header.
+const BGZF_MAX_BLOCK: usize = 12 + (1 << 16);
+
+/// Cuts a BGZF input into batches of whole blocks. The input is read in large
+/// pieces, and a batch is a range of one: a block is neither copied nor
+/// given a buffer of its own, but for one split between two pieces.
+struct BlockReader<R> {
+    input: R,
+    /// Bytes read at a time.
+    size: usize,
+    pool: Arc<Recycle>,
+    /// `piece[pos..end]` is read and not yet in a batch.
+    piece: Arc<Pooled>,
+    pos: usize,
+    end: usize,
+    /// The input has ended.
+    ended: bool,
+}
+
+impl<R: Read> BlockReader<R> {
+    fn new(input: R, size: usize) -> BlockReader<R> {
+        BlockReader {
+            input,
+            size,
+            // More are alive only while the workers lag behind.
+            pool: Recycle::new(64),
+            piece: Arc::new(Pooled::new(Vec::new(), None)),
+            pos: 0,
+            end: 0,
+            ended: false,
+        }
+    }
+
+    /// Whole blocks until their text reaches `target` bytes or the piece at
+    /// hand ends (at least one block, but at the end of the input), and
+    /// whether the input has ended. Each block's last four bytes are its
+    /// ISIZE, so the text is counted without inflating it.
+    fn next(&mut self, target: usize) -> std::io::Result<(Blocks, bool)> {
+        let mut at = Vec::new();
+        let mut text = 0usize;
+        while text < target.max(1) {
+            let raw = &self.piece[self.pos..self.end];
+            // Blocks before one that is damaged are handed on first.
+            let block = match block_at(raw) {
+                Ok(Ok(r)) => checked_text_len(&raw[r.clone()]).map(|len| Ok((r, len))),
+                Ok(Err(what)) => Ok(Err(what)),
+                Err(e) => Err(e),
+            };
+            match block {
+                Ok(Ok((r, len))) => {
+                    text += len;
+                    at.push(self.pos + r.start..self.pos + r.end);
+                    self.pos += r.end;
+                }
+                _ if !at.is_empty() => break,
+                Err(e) => return Err(e),
+                Ok(Err(_)) if !self.ended => self.read_piece()?,
+                Ok(Err(_)) if raw.is_empty() => break,
+                Ok(Err(what)) => return Err(bad(what)),
+            }
+        }
+        let blocks = Blocks {
+            piece: Arc::clone(&self.piece),
+            at,
+        };
+        Ok((blocks, self.ended && self.pos == self.end))
+    }
+
+    /// The next piece, after the start of a block that the last one cut off.
+    fn read_piece(&mut self) -> std::io::Result<()> {
+        let mut buf = self.pool.take(self.size + BGZF_MAX_BLOCK);
+        let left = self.end - self.pos;
+        buf[..left].copy_from_slice(&self.piece[self.pos..self.end]);
+        let room = left + self.size;
+        self.end = left + read_full(&mut self.input, &mut buf[left..room])?;
+        self.pos = 0;
+        self.ended = self.end < room;
+        self.piece = Arc::new(Pooled::new(buf, Some(Arc::clone(&self.pool))));
+        Ok(())
+    }
 }
 
 /// Read until `buf` is full or the input ends; the bytes read.
@@ -942,14 +1115,14 @@ fn read_full(input: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
 /// Not `decompress_vec`: it zero-fills the vector's whole spare capacity on
 /// every call, which over a batch of n blocks is quadratic -- at 1M
 /// haplotypes (8 MB batches) memset was 44% of the run's CPU time.
-pub fn inflate_blocks(blocks: &[Vec<u8>], recycle: &Recycle) -> std::io::Result<Vec<u8>> {
-    let total = blocks.iter().map(|b| text_len(b)).sum();
+fn inflate_blocks(blocks: &Blocks, recycle: &Recycle) -> std::io::Result<Vec<u8>> {
+    let total = blocks.iter().map(text_len).sum();
     // Room past the last block, for the decoder to overrun into. What it
     // writes past any other lands where the next block's text goes.
     let mut text = recycle.take(total + inflate::MARGIN);
     let mut d = BlockInflater::new();
     let mut at = 0;
-    for b in blocks {
+    for b in blocks.iter() {
         let len = text_len(b);
         inflate_block(&mut d, b, &mut text[at..], len)?;
         at += len;
@@ -1182,6 +1355,70 @@ mod tests {
                 .read_to_end(&mut back)
                 .expect_err(what);
             assert_eq!(e.kind(), std::io::ErrorKind::InvalidData, "{what}: {e}");
+        }
+    }
+
+    #[test]
+    fn blocks_split_between_pieces_are_read_whole() {
+        let text = sample(3000);
+        let z = bgzip_in(&text, 700);
+        for piece in [1, 17, 1000, z.len() - 1, z.len(), z.len() + 1] {
+            for target in [1, 5000, usize::MAX] {
+                let mut r = BlockReader::new(&z[..], piece);
+                let recycle = Recycle::new(1);
+                let mut back = Vec::new();
+                loop {
+                    let (blocks, end) = r.next(target).unwrap();
+                    if target == 1 {
+                        assert!(blocks.at.len() <= 1);
+                    }
+                    back.extend(inflate_blocks(&blocks, &recycle).unwrap());
+                    if end {
+                        break;
+                    }
+                }
+                assert!(back == text, "pieces of {piece}, batches of {target}");
+            }
+        }
+    }
+
+    #[test]
+    fn blocks_before_damage_are_handed_on_first() {
+        let text = sample(3000);
+        let z = bgzip_in(&text, 700);
+        let second = u16::from_le_bytes([z[16], z[17]]) as usize + 1;
+        let with = |at: usize, bytes: &[u8]| {
+            let mut z = z.clone();
+            z[at..at + bytes.len()].copy_from_slice(bytes);
+            z
+        };
+        for (bytes, want) in [
+            (z[..second + 5].to_vec(), "truncated block header"),
+            (z[..second + 15].to_vec(), "truncated extra field"),
+            (z[..second + 40].to_vec(), "truncated block"),
+            (with(second + 1, &[0]), "not a BGZF block"),
+            (with(second + 12, b"XX"), "no BC subfield"),
+            (with(second + 16, &[9, 0]), "block size too small"),
+            (
+                with(
+                    second + u16::from_le_bytes([z[second + 16], z[second + 17]]) as usize - 3,
+                    &[255; 4],
+                ),
+                "block text longer than 64 KiB",
+            ),
+        ] {
+            // The one-thread reader says the same.
+            let mut back = Vec::new();
+            let e = block_text(&bytes).read_to_end(&mut back).unwrap_err();
+            assert!(e.to_string().contains(want), "{want}: {e}");
+            for piece in [1, 1000, 1 << 20] {
+                let mut r = BlockReader::new(&bytes[..], piece);
+                let (blocks, end) = r.next(usize::MAX).unwrap();
+                assert!(blocks.at.len() == 1 && !end, "{want}, pieces of {piece}");
+                let e = r.next(usize::MAX).err().expect(want);
+                assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+                assert!(e.to_string().contains(want), "{want}: {e}");
+            }
         }
     }
 
@@ -1423,11 +1660,18 @@ mod tests {
             }
         }
         // Through a batch, where each block has the next one behind it.
-        let (blocks, texts): (Vec<_>, Vec<_>) = raw_blocks().into_iter().unzip();
+        let (mut piece, mut at, mut texts) = (Vec::new(), Vec::new(), Vec::new());
+        for (block, text) in raw_blocks() {
+            at.push(piece.len()..piece.len() + block.len());
+            piece.extend(block);
+            texts.extend(text);
+        }
+        let piece = Arc::new(Pooled::new(piece, None));
+        let blocks = Blocks { piece, at };
         let recycle = Recycle::new(1);
         for _ in 0..2 {
             let text = inflate_blocks(&blocks, &recycle).unwrap();
-            assert!(text == texts.concat());
+            assert!(text == texts);
             recycle.give(text);
         }
     }

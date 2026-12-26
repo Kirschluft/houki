@@ -316,7 +316,7 @@ each. iHH12's largest families are not a sum, so a split updates them under
 the core's lock, and a core whose two largest families became unknown is
 recounted by the whole team, each thread over its block. H12 runs on teams
 the same way, with its groups counted at each window's last site. A scan
-uses at most one thread per physical core.
+uses at most one thread per physical core, and so does reading the VCF.
 
 The output is byte-identical at any thread count. Pair counts are
 integers, so the order in which threads find them does not matter, and the
@@ -330,11 +330,15 @@ normalisation and windows need, which is two totals per site, 16 bytes
 ([`Ihh`](../src/scan/mod.rs#L155)).
 
 Reading is parallel too. A bgzip-compressed VCF is cut into batches of
-whole BGZF blocks and a plain one into byte ranges, and each thread
-inflates or reads a batch and parses its rows
-([`parse`](../src/input/pipeline.rs#L28)). A row split between two batches
-is parsed as soon as both pieces are there. Gzip that is not bgzip, and
-standard input, are read on one thread and parsed on all, in the same way.
+whole BGZF blocks and a plain one into byte ranges, and each thread takes a
+batch and parses its rows ([`parse`](../src/input/pipeline.rs#L29)). A
+bgzip batch is inflated one block at a time into a small window, and the
+rows are parsed from it as they come: a row whose genotypes are all `0|0`,
+`0|1`, `1|0` or `1|1` goes straight into its bits, so its text is never
+held whole, and any other row is gathered and read as text. A row split
+between two batches is parsed as soon as both pieces are there. Gzip that
+is not bgzip, and standard input, are read on one thread and parsed on all,
+in the same way.
 
 The filters that need neighbouring rows (duplicate positions, sort order,
 chromosome runs and MAF) then run in file order. When a row's neighbours in
@@ -344,7 +348,7 @@ around a rejected row go through the ordered filters one by one, and so
 does every row when a region is selected.
 
 With `--pops`, the same parse fills one set of panels for each population
-([`read_vcf_many`](../src/input/vcf.rs#L143)). A row's line, position,
+([`read_vcf_many`](../src/input/vcf.rs#L144)). A row's line, position,
 polarity and genotypes are read once, and each population's bits are
 copied out of the row's. Every population has its own ordered filters,
 which see the rows a parse of that population alone would show them. The
@@ -392,6 +396,8 @@ The modules, in the order data flows through them:
   of a block.
 - `input/pipeline.rs` parses rows on several threads and merges them in
   file order, for every kind of input.
+- `input/blocks.rs` parses the rows of a bgzip batch block by block, as
+  they are inflated.
 - `input/filter.rs` drops duplicate positions, checks sort order and
   chromosome runs, and applies the MAF filter and the region.
 - `input/index.rs` reads a `.tbi` or `.csi` index, so that `--chrom` and
@@ -420,7 +426,7 @@ The modules, in the order data flows through them:
   direction (`drive.rs`), and the eager scan of the trace build and the
   tests (`eager.rs`).
 - `cores.rs` counts the physical cores a run may use, the default for
-  `--threads`.
+  `--threads` and the most that the scan and the load start.
 - `schedule.rs` plans the chunks, decides how many tasks run at once and
   on which teams, and holds the shared queue.
 - `team.rs` runs one direction's scan, or H12's columns, on a team of

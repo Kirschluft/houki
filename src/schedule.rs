@@ -273,7 +273,7 @@ impl Machine {
     /// threads on the Xeon's 44 cores scanned slower than 44 or as fast,
     /// never faster (region split, grid of 2026-11-19; H12, 2026-11-21: scan
     /// 0.25 against 0.35 s on m1-1, 0.20 against 0.33 s on m100k-10). The
-    /// load still uses every thread.
+    /// load has the same cap (`cores::load_threads`).
     pub fn scan_threads(&self, threads: usize) -> usize {
         match self.cores {
             Some(cores) => threads.min(cores.max(1)),

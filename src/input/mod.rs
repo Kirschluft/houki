@@ -1,6 +1,7 @@
 //! Reading VCF input into one panel per chromosome.
 
 mod ancestral;
+mod blocks;
 mod filter;
 mod index;
 mod map;

@@ -120,8 +120,9 @@ pub struct Vcf {
 }
 
 /// Read a VCF file, plain or gzip/bgzip compressed (detected by magic bytes),
-/// on `threads` threads: BGZF is cut into batches of blocks and a plain file
-/// into byte ranges, and each of `threads` workers inflates or reads a batch
+/// on `threads` threads, at most one per physical core
+/// (`cores::load_threads`): BGZF is cut into batches of blocks and a plain
+/// file into byte ranges, and each of the workers inflates or reads a batch
 /// and parses its rows (`pipeline::parse`). `-` reads standard input.
 ///
 /// With `filter.regions` and an index beside a bgzip-compressed file
@@ -149,6 +150,7 @@ pub fn read_vcf_many(
     if filters.is_empty() {
         return Ok(Vec::new());
     }
+    let threads = crate::cores::load_threads(threads);
     let mut index = IndexUse::None;
     // The filters agree on `index` and `regions`.
     let first = &filters[0];
@@ -364,7 +366,7 @@ fn parse_text<R: TextIn>(
 ///
 /// `seek`: the rows start at an index's offset, within a chromosome (true)
 /// or at its first row (`Merger::seek`).
-fn parse_text_many<R: TextIn>(
+pub(super) fn parse_text_many<R: TextIn>(
     mut fh: R,
     filters: &[VcfFilter],
     threads: usize,
@@ -388,13 +390,13 @@ fn parse_text_many<R: TextIn>(
         ));
     }
     // A row is about four bytes per sample ("0|1\t"), so at 500k samples it is
-    // ~2 MB. Ask the reader for several rows at a time: a piece with no line
+    // ~2 MB. Have the reader batch several rows at a time: a piece with no line
     // end in it has to be copied whole to assemble the row, on one thread, and
     // at 1M haplotypes that cost 2.3x in load time and made 22 threads slower
     // than 8. Small panels keep the default,
-    // since `set_text_batch` only ever raises it.
+    // since `set_row_len` only ever raises it.
     let row_bytes = 4 * samples.len() + 64;
-    fh.set_text_batch(4 * row_bytes);
+    fh.set_row_len(row_bytes);
     // The same trap on input the reader cannot batch (plain text, or gzip that
     // cannot be split): grow the piece size, but only if the caller took the
     // default, since the tests pass small sizes on purpose to split rows.
@@ -659,6 +661,19 @@ impl<'a> RowSpec<'a> {
     }
 }
 
+#[cfg(test)]
+impl<'a> RowSpec<'a> {
+    /// Every row and sample, for one target; every row left to the merger.
+    pub(super) fn every_sample(samples: &'a [String]) -> RowSpec<'a> {
+        let target = Target {
+            select: None,
+            m: 2 * samples.len(),
+            presettle: None,
+        };
+        RowSpec::new(samples, vec![target], &[], false, false)
+    }
+}
+
 /// For each column of the file, the targets that read it, each with the
 /// sample's place among those it reads.
 #[derive(Default)]
@@ -742,38 +757,73 @@ fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
 /// chromosome's run. With `spec.ancestral`, a row whose INFO/AA is its ALT
 /// has its alleles swapped, so that `1` is derived.
 pub(super) fn parse_rows(text: &[u8], spec: &RowSpec) -> std::io::Result<Vec<Rows>> {
-    let (samples, wanted) = (spec.samples, spec.wanted);
-    let mut out: Vec<Rows> = spec.targets.iter().map(|_| Rows::default()).collect();
-    // Whether the current chromosome is skipped.
-    let mut skip = false;
-    // With a selection, the row's alleles, packed once for every target.
-    let mut packed = Packed::default();
-    // The targets whose row is not clean, and what a walk finds for them.
-    let mut pending: Vec<usize> = Vec::new();
-    let mut found: Vec<Found> = Vec::new();
+    let mut rows = RowParser::new(spec);
     for line in lines(text) {
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        if line.is_empty() || line[0] == b'#' {
-            continue;
+        if !rows.line(line) {
+            break;
         }
-        // CHROM POS ID REF ALT QUAL FILTER INFO FORMAT, then the genotypes.
-        let mut it = line.splitn(10, |&b| b == b'\t');
-        let chrom = it.next().unwrap_or_default();
+    }
+    Ok(rows.finish())
+}
+
+/// Reads rows one after another into one `Rows` per target: whole lines
+/// (`line`), or clean rows whose words the caller reads (`start`, then
+/// `words` and `end_words`; `input/blocks.rs`).
+pub(super) struct RowParser<'s> {
+    spec: &'s RowSpec<'s>,
+    out: Vec<Rows>,
+    /// Whether the current chromosome is skipped.
+    skip: bool,
+    /// With a selection, the row's alleles, packed once for every target.
+    packed: Packed,
+    /// The targets whose row is not clean, and what a walk finds for them.
+    pending: Vec<usize>,
+    found: Vec<Found>,
+}
+
+/// What a row's fields before its genotypes say.
+pub(super) enum Start<'t> {
+    /// Its position, its polarity and its genotypes, if it has any.
+    Row(u64, Polarity, Option<&'t [u8]>),
+    /// Its chromosome is not read.
+    Skip,
+    /// Its POS is not a number: no row after it is read (`Rows::error`).
+    Unreadable,
+}
+
+impl<'s> RowParser<'s> {
+    pub(super) fn new(spec: &'s RowSpec<'s>) -> RowParser<'s> {
+        RowParser {
+            spec,
+            out: spec.targets.iter().map(|_| Rows::default()).collect(),
+            skip: false,
+            packed: Packed::default(),
+            pending: Vec::new(),
+            found: Vec::new(),
+        }
+    }
+
+    /// The row's tab-separated `fields`: CHROM POS ID REF ALT QUAL FILTER INFO
+    /// FORMAT, then the genotypes as one.
+    #[inline(always)]
+    pub(super) fn start<'t>(&mut self, mut fields: impl Iterator<Item = &'t [u8]>) -> Start<'t> {
+        let (out, wanted) = (&mut self.out, self.spec.wanted);
+        let chrom = fields.next().unwrap_or_default();
         if out[0]
             .chroms
             .last()
             .is_none_or(|(c, _)| c.as_bytes() != chrom)
         {
             let name = String::from_utf8_lossy(chrom);
-            for rows in &mut out {
+            for rows in out.iter_mut() {
                 rows.chroms.push((name.to_string(), rows.pos.len()));
             }
-            skip = !wanted.is_empty() && !wanted.iter().any(|w| w.as_bytes() == chrom);
+            self.skip = !wanted.is_empty() && !wanted.iter().any(|w| w.as_bytes() == chrom);
         }
-        if skip {
-            continue;
+        if self.skip {
+            return Start::Skip;
         }
-        let pos = it.next().unwrap_or_default();
+        let pos = fields.next().unwrap_or_default();
         let Some(p) = std::str::from_utf8(pos)
             .ok()
             .and_then(|s| s.parse::<u64>().ok())
@@ -783,19 +833,36 @@ pub(super) fn parse_rows(text: &[u8], spec: &RowSpec) -> std::io::Result<Vec<Row
                 String::from_utf8_lossy(chrom),
                 String::from_utf8_lossy(pos)
             );
-            for rows in &mut out {
+            for rows in out {
                 rows.error = Some(error.clone());
             }
-            break;
+            return Start::Unreadable;
         };
         // ID REF ALT QUAL FILTER INFO FORMAT; REF, ALT and INFO only for AA.
-        let (pol, gts) = if spec.ancestral {
-            let f: Vec<&[u8]> = it.by_ref().take(7).collect();
+        if self.spec.ancestral {
+            let f: Vec<&[u8]> = fields.by_ref().take(7).collect();
             let field = |k: usize| f.get(k).copied().unwrap_or_default();
-            (polarity(field(1), field(2), field(5)), it.next())
+            Start::Row(p, polarity(field(1), field(2), field(5)), fields.next())
         } else {
-            (Polarity::Unread, it.nth(7))
+            Start::Row(p, Polarity::Unread, fields.nth(7))
+        }
+    }
+
+    /// Read a line, without its line end; false if no more rows are read.
+    #[inline(always)]
+    pub(super) fn line(&mut self, line: &[u8]) -> bool {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.is_empty() || line[0] == b'#' {
+            return true;
+        }
+        let (p, pol, gts) = match self.start(line.splitn(10, |&b| b == b'\t')) {
+            Start::Row(p, pol, gts) => (p, pol, gts),
+            Start::Skip => return true,
+            Start::Unreadable => return false,
         };
+        let (spec, out) = (self.spec, &mut self.out);
+        let samples = spec.samples;
+        let (packed, pending, found) = (&mut self.packed, &mut self.pending, &mut self.found);
         // Unphased, `a/b` is `a|b`: read a copy with the separators made
         // `|`, so that every parser below sees one form.
         let unslashed;
@@ -808,8 +875,8 @@ pub(super) fn parse_rows(text: &[u8], spec: &RowSpec) -> std::io::Result<Vec<Row
         };
         // A selection reads its fields at fixed places: whether the row has
         // them there is checked, and every column read, once for all targets.
-        let fixed = spec.selected && gts.is_some_and(|g| pack_row(g, samples.len(), &mut packed));
-        let row = fixed.then_some(&packed);
+        let fixed = spec.selected && gts.is_some_and(|g| pack_row(g, samples.len(), packed));
+        let row = fixed.then_some(&*packed);
         pending.clear();
         for (t, (rows, target)) in out.iter_mut().zip(&spec.targets).enumerate() {
             match rows.clean(target, samples.len(), spec.selected, row, gts) {
@@ -829,7 +896,7 @@ pub(super) fn parse_rows(text: &[u8], spec: &RowSpec) -> std::io::Result<Vec<Row
             _ => {
                 found.resize_with(spec.targets.len(), Found::default);
                 found.iter_mut().for_each(|f| f.wanted = false);
-                for &t in &pending {
+                for &t in &*pending {
                     let m = spec.targets[t].m;
                     out[t].last_row(m).fill(0);
                     found[t] = Found {
@@ -839,20 +906,84 @@ pub(super) fn parse_rows(text: &[u8], spec: &RowSpec) -> std::io::Result<Vec<Row
                         issue: None,
                     };
                 }
-                genotype_fields_once(gts, samples, &spec.readers, &mut out, &mut found);
-                for &t in &pending {
+                genotype_fields_once(gts, samples, &spec.readers, out, found);
+                for &t in &*pending {
                     let (ones, issue) = (found[t].ones, found[t].issue.take());
                     out[t].add(spec.targets[t].m, p, pol, ones, issue);
                 }
             }
         }
+        true
     }
-    for (rows, target) in out.iter_mut().zip(&spec.targets) {
-        if let Some(min_minor) = target.presettle {
-            rows.presettle(target.m, min_minor);
+
+    /// Sample columns of a row.
+    pub(super) fn samples(&self) -> usize {
+        self.spec.samples.len()
+    }
+
+    /// Whether `start_words` can take a row for the targets: they read
+    /// selections, or there is one.
+    pub(super) fn takes_words(&self) -> bool {
+        self.spec.selected || self.spec.targets.len() == 1
+    }
+
+    /// Make room for the words (`word_err`) of the row just started, every
+    /// sample's, 32 to a word.
+    pub(super) fn start_words(&mut self) {
+        let words = self.samples().div_ceil(32);
+        if self.spec.selected {
+            self.packed.bad.clear();
+            self.packed.words.resize(words, 0);
+        } else {
+            let bits = &mut self.out[0].bits;
+            bits.resize(bits.len() + words, 0);
         }
     }
-    Ok(out)
+
+    /// The words of the row started by `start_words`.
+    #[inline]
+    pub(super) fn words(&mut self) -> &mut [u64] {
+        if self.spec.selected {
+            &mut self.packed.words
+        } else {
+            self.out[0].last_row(self.spec.targets[0].m)
+        }
+    }
+
+    /// The row's words are filled in, `ones` 1s in them: add the row.
+    #[inline]
+    pub(super) fn end_words(&mut self, p: u64, pol: Polarity, ones: u32) {
+        if !self.spec.selected {
+            self.out[0].add(self.spec.targets[0].m, p, pol, ones, None);
+            return;
+        }
+        let n = self.samples();
+        for (rows, target) in self.out.iter_mut().zip(&self.spec.targets) {
+            let ones = rows
+                .clean(target, n, true, Some(&self.packed), None)
+                .expect("no bad column");
+            rows.add(target.m, p, pol, ones, None);
+        }
+    }
+
+    /// Take back `start_words`: the row is not clean, or not whole.
+    pub(super) fn drop_words(&mut self) {
+        if !self.spec.selected {
+            let rows = &mut self.out[0];
+            let row = rows.bits.len() - self.spec.targets[0].m.div_ceil(64);
+            rows.bits.truncate(row);
+        }
+    }
+
+    /// The rows read, those settled that can be (`RowSpec::presettle`).
+    pub(super) fn finish(mut self) -> Vec<Rows> {
+        for (rows, target) in self.out.iter_mut().zip(&self.spec.targets) {
+            if let Some(min_minor) = target.presettle {
+                rows.presettle(target.m, min_minor);
+            }
+        }
+        self.out
+    }
 }
 
 /// The widest row (u64 words) that `Rows::presettle` moves. Moving a kept
@@ -1027,7 +1158,7 @@ fn unslash(gts: &[u8]) -> Vec<u8> {
 /// multiplication by `GATHER` moves it to bit 48 + 4j + i. No two partial
 /// products meet below bit 64, so nothing carries.
 #[inline(always)]
-fn word_err(c: &[u8; 128]) -> (u64, u64) {
+pub(super) fn word_err(c: &[u8; 128]) -> (u64, u64) {
     const PATTERN: u64 = u64::from_le_bytes(*b"0|0\t0|0\t");
     const ONE: u64 = 0x0001_0001_0001_0001; // bit 0 of each allele byte
     const GATHER: u64 = 1 << 48 | 1 << 33 | 1 << 18 | 1 << 3;
@@ -1046,7 +1177,7 @@ fn word_err(c: &[u8; 128]) -> (u64, u64) {
 
 /// `word_err`, None for any other text.
 #[inline(always)]
-fn word(c: &[u8; 128]) -> Option<u64> {
+pub(super) fn word(c: &[u8; 128]) -> Option<u64> {
     let (bits, err) = word_err(c);
     (err == 0).then_some(bits)
 }
@@ -1986,7 +2117,7 @@ mod tests {
         }
     }
 
-    /// BGZF whose batches stay as small as asked (`set_text_batch` ignored),
+    /// BGZF whose batches stay as small as asked (`set_row_len` ignored),
     /// so that rows span several batches.
     struct SmallBatches(crate::textio::ParallelText);
     impl std::io::Read for SmallBatches {

@@ -1,11 +1,12 @@
 //! Rows parsed on several threads and merged in file order: one driver for
 //! every input. A feeder queues the text: batches that the workers turn
-//! into text themselves (BGZF blocks, ranges of a plain file), each cut at
-//! its first and last line end by its worker, with a line split between
-//! batches going back to the queue as a job of its own, ahead of the
-//! batches; or blocks of whole lines read from one stream (gzip, standard
+//! into text themselves (BGZF blocks, read as they are inflated:
+//! `BlockParser`; ranges of a plain file), each cut at its first and last
+//! line end by its worker, with a line split between batches going back to
+//! the queue as a job of its own, ahead of the batches; or blocks of whole lines read from one stream (gzip, standard
 //! input). The calling thread merges (`Mergers`).
 
+use super::blocks::{BlockParser, Parsed};
 use super::filter::Mergers;
 use super::vcf::{RowSpec, Rows, parse_rows};
 use crate::textio::{Batch, Batches, Pooled, Recycle, TextIn, lines_in};
@@ -350,6 +351,7 @@ impl<R: TextIn> Feeder<R> {
 fn work(jobs: &Jobs, done: &Sender<Done>, recycle: &Arc<Recycle>, spec: &RowSpec) {
     // A line split between pieces is joined here, reusing the space.
     let mut line = Vec::new();
+    let mut blocks = BlockParser::new();
     while let Some(job) = jobs.take() {
         let out = match job {
             Job::Text(seq, t, start) => Done::Cut(seq, Ok(cut(t, start, recycle, spec))),
@@ -357,6 +359,10 @@ fn work(jobs: &Jobs, done: &Sender<Done>, recycle: &Arc<Recycle>, spec: &RowSpec
                 let rows = parse_rows(&text, spec);
                 recycle.give(text);
                 Done::Cut(seq, Ok(Cut::whole(rows)))
+            }
+            Job::Batch(seq, Batch::Blocks(b)) => {
+                let parsed = blocks.parse(&b, spec, || recycle.take(0));
+                Done::Cut(seq, parsed.map(|p| Cut::parsed(p, recycle)))
             }
             Job::Batch(seq, batch) => {
                 let text = batch.into_text(recycle);
@@ -378,6 +384,21 @@ impl Cut {
             lines: true,
             rows: Some(rows),
             tail: None,
+        }
+    }
+
+    /// A batch of BGZF blocks, read by `BlockParser`.
+    fn parsed(p: Parsed, recycle: &Arc<Recycle>) -> Cut {
+        let piece = |text: Vec<u8>| {
+            let n = text.len();
+            let text = Pooled::new(text, Some(Arc::clone(recycle)));
+            (n > 0).then(|| (Arc::new(text), 0..n))
+        };
+        Cut {
+            head: piece(p.head),
+            lines: p.rows.is_some(),
+            rows: p.rows.map(Ok),
+            tail: piece(p.tail),
         }
     }
 }
