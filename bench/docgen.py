@@ -560,8 +560,10 @@ class R:
         text = (f"Of the {x['wall']:.2f} s, loading takes {x['load']:.2f} s and the scan {x['scan']:.2f} s. The rest goes\n"
                 "to normalisation and windows.")
         if all(s.get("max_wall") for s in spread):
-            text += (" The runs with more statistics varied more\nbetween repeats on the shared machine ("
-                     + " and ".join(f"{s['wall']:.2f}–{s['max_wall']:.2f} s" for s in spread) + ").")
+            text += (" The runs with more statistics varied more\nbetween repeats ("
+                     + " and ".join(f"{s['wall']:.2f}–{s['max_wall']:.2f} s" for s in spread)
+                     + "), because the disks\nthat take their output slow down when large files are written "
+                     "one after the other.")
         one = h["defaults/ihs/1"]
         text += (f" `--ihs`\nwith every default at one thread takes {one['wall']:.1f} s "
                  f"(minimum of {['zero', 'one', 'two', 'three', 'four', 'five'][one.get('n') or 3]}).")
@@ -894,7 +896,7 @@ class R:
                     ["---", "---", "---", "---:", "---:", "---:", "---:", "---:"],
                     [r[:-1] for r in rows])
         notes.append(f"Loading takes {100 * a['load'] / a['wall']:.0f}% of the 44-thread run, in which houki decompresses "
-                     f"and\nparses {a['vcf_bytes'] / a['load'] / 1e6:.0f} MB of bgzip per second ({a['rows'] * a['haplotypes'] * 2 / a['load'] / 1e9:.1f} GB of VCF text).")
+                     f"and\nparses {a['vcf_bytes'] / a['load'] / 1e6:,.0f} MB of bgzip per second ({a['rows'] * a['haplotypes'] * 2 / a['load'] / 1e9:.1f} GB of VCF text).")
         if ai:
             notes.append(f"At 44 threads, iHS alone takes as long as iHS with nSL ({hms(ai['wall'])}), because\n"
                          "both share one pass.")
@@ -912,13 +914,18 @@ class R:
                 got = ("all of them" if c['shared'] == c['selscan'] else f"{c['shared']:,}")
                 notes.append(f"Of selscan's {c['selscan']:,} loci, houki reports {got}, with iHS "
                              f"within\n{e1(c['ihs_abs_max'])} and iHH within {e1(c['ihh_rel_max'])} relative.")
-        notes.append("The 250 Mb file had just been written and was read from the file-system cache,\nnot from disk.")
+        notes.append("The 250 Mb file was read from the file-system cache, not from disk.")
         if g:
+            cached, disks = a['vcf_bytes'] / a['load'], g['vcf_bytes'] / g['load']
+            # Within a fifth of the cached rate, the disks do not hold the load back.
+            rate = (f"houki still loaded it at the same rate\n({disks / 1e6:.0f} MB of bgzip per second), "
+                    "so loading is limited by decompression and parsing,\nnot by the disks."
+                    if disks >= 0.8 * cached else
+                    f"There houki loaded {disks / 1e6:.0f} MB of bgzip per second,\nso the disks limit "
+                    "the genome's load, not decompression and parsing.")
             notes.append(f"The genome's {g['vcf_bytes'] / 1e12:.1f} TB do not fit in that cache "
                          f"({self.d['host'].get('mem_gib', '?')} GiB of memory), so it was\nread mostly from "
-                         "hard drives in a ZFS pool. houki still loaded it at the same rate\n"
-                         f"({g['vcf_bytes'] / g['load'] / 1e6:.0f} MB of bgzip per second), so loading is limited by "
-                         "decompression and parsing,\nnot by the disks. The genome takes "
+                         f"hard drives in a ZFS pool. {rate} The genome takes "
                          f"{g['wall'] / a['wall']:.1f}× as long as the chromosome and has "
                          f"{g['loci'] / a['loci']:.1f}× its loci.")
         return f"{head}\n\n{tab}\n\n" + " ".join(notes)

@@ -398,7 +398,7 @@ it scans by groups, then one update per split and one integrator step per
 core whose pairs changed. On the 100-haplotype benchmark panel `dense`, the
 family walk (below) makes 3.42 × 10⁹ family visits and 1.94 × 10⁸
 integrator steps. The incremental scan makes 1.91 × 10⁷ split updates and
-1.67 × 10⁷ steps, in 5.5% of the processor cycles.
+1.67 × 10⁷ steps.
 
 ## The family walk
 

@@ -35,12 +35,20 @@ follow [Semantic Versioning](https://semver.org/).
   Wide panels load in about half the time on many threads and hold less
   memory while they load. The load starts at most one thread per physical
   core, as the scan does, since more made it slower.
+- The scan does less work per site. A split is applied only to the loci
+  whose curves are still being integrated, and what it costs a run of
+  neighbouring loci is worked out once. Small panels gain most. The
+  outputs are unchanged.
 - On panels of 10,000 haplotypes and more, iHS and nSL scan groups of
   haplotypes that no locus still being integrated can tell apart. A site
   then costs about the count of its rarer allele, not the number of
   haplotypes, and wide simulated panels scan several times faster. Where a
   panel has too many groups for that to pay, the scan goes on as before.
   The outputs are unchanged.
+- Scores and frequencies are written with less work, so runs that write many
+  rows are faster. The outputs are unchanged.
+- With more than one thread, the statistics of a pass are normalised at
+  once, within `--threads`, so normalisation takes less time.
 
 ### Fixed
 
@@ -149,20 +157,14 @@ follow [Semantic Versioning](https://semver.org/).
   selscan v3.2.0, and four more cases: all individuals of one chromosome,
   many populations in one run, two populations, and how far a curve
   reaches ([docs/benchmarks.md](docs/benchmarks.md)).
+- houki's times on that page were measured again with the changes under
+  "Speed".
 
 ### Changed
 
 - A windows file whose `--winsize` or `--win-step` is not whole kilobases
   carries the length in base pairs: `.500bp.windows`, `.1500bp.1kbstep.windows`.
   Before, 500 bp was named `.0kb.windows`. Whole kilobases keep their names.
-- The scan does less work per site. A split is applied only to the loci
-  whose curves are still being integrated, and what it costs a run of
-  neighbouring loci is worked out once. Small panels gain most. The
-  outputs are unchanged.
-- Scores and frequencies are written with less work, so runs that write many
-  rows are faster. The outputs are unchanged.
-- With more than one thread, the statistics of a pass are normalised at
-  once, within `--threads`, so normalisation takes less time.
 
 ### Tools
 

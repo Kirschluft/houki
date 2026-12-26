@@ -1,7 +1,7 @@
 {
   "_comment": "The versions of the other tools that the benchmarks and the compatibility checks run. Edit a version here, then `make refresh TOOLS=<tool>` (docs/testing.md, \"A new version of another tool\"). flake.nix reads gensel, tidygensel, tidypopgen, hapbin and rehh from this file; `make tools` builds selscan into vendor/selscan-<version>. gensel.tidygensel is the commit of the kernel that gensel's release pins as a submodule, and the R package tidygensel is pinned to the same commit. tidypopgen is the package tidygensel reads its data through, at the development commit its authors timed it with. houki.timing: the date of the last change that made houki faster without changing its output; bump it to have `make refresh` re-time houki.",
   "houki": {
-    "timing": "2026-12-24"
+    "timing": "2026-12-26"
   },
   "selscan": {
     "version": "3.2.0",

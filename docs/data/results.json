@@ -7,7 +7,7 @@
   "tidygensel": "0.1.4",
   "hapbin": "1.3.0",
   "rehh": "3.2.3",
-  "houki": "1.3.0+18d3a493c3@2026-12-24"
+  "houki": "1.3.0+18d3a493c3@2026-12-26"
  },
  "pinned": {
   "selscan": "3.2.0",
@@ -32,7 +32,7 @@
    "tidygensel": "0.1.4",
    "hapbin": "1.3.0",
    "rehh": "3.2.3",
-   "houki": "1.3.0+18d3a493c3@2026-12-24"
+   "houki": "1.3.0+18d3a493c3@2026-12-26"
   },
   "sets": {
    "chicken": {
@@ -43,11 +43,11 @@
         "chr10",
         "chr22"
        ],
-       "wall": 0.63,
-       "cpu": 0.6200000000000001,
-       "maxrss_mib": 46.3,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 0.45,
+       "cpu": 0.45,
+       "maxrss_mib": 42.4,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -183,11 +183,11 @@
        "units": [
         "chr10"
        ],
-       "wall": 0.29,
-       "cpu": 0.5800000000000001,
-       "maxrss_mib": 43.3,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 0.21,
+       "cpu": 0.42000000000000004,
+       "maxrss_mib": 41.1,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -316,11 +316,11 @@
        "units": [
         "chr10"
        ],
-       "wall": 0.16,
-       "cpu": 0.62,
-       "maxrss_mib": 34.7,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 0.12,
+       "cpu": 0.45,
+       "maxrss_mib": 36.5,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -449,11 +449,11 @@
        "units": [
         "chr10"
        ],
-       "wall": 0.1,
-       "cpu": 0.7000000000000001,
-       "maxrss_mib": 38.6,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 0.08,
+       "cpu": 0.55,
+       "maxrss_mib": 34.1,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -582,11 +582,11 @@
        "units": [
         "chr10"
        ],
-       "wall": 0.07,
-       "cpu": 0.8400000000000001,
-       "maxrss_mib": 44.8,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 0.05,
+       "cpu": 0.62,
+       "maxrss_mib": 40.1,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -715,11 +715,11 @@
        "units": [
         "chr10"
        ],
-       "wall": 0.06,
-       "cpu": 0.94,
-       "maxrss_mib": 50.3,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 0.05,
+       "cpu": 0.7100000000000001,
+       "maxrss_mib": 41.6,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -848,11 +848,11 @@
        "units": [
         "chr10"
        ],
-       "wall": 0.05,
-       "cpu": 1.03,
-       "maxrss_mib": 49.4,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 0.04,
+       "cpu": 0.76,
+       "maxrss_mib": 47.1,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -1013,11 +1013,11 @@
         "chr9",
         "chrZ"
        ],
-       "wall": 1.69,
-       "cpu": 44.03,
-       "maxrss_mib": 251.0,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 1.31,
+       "cpu": 32.69,
+       "maxrss_mib": 227.7,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -1370,11 +1370,11 @@
        "units": [
         "chr10"
        ],
-       "wall": 0.05,
-       "cpu": 1.09,
-       "maxrss_mib": 59.1,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 0.03,
+       "cpu": 0.76,
+       "maxrss_mib": 54.7,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -1503,11 +1503,11 @@
        "units": [
         "chr10"
        ],
-       "wall": 0.05,
-       "cpu": 1.07,
-       "maxrss_mib": 53.3,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 0.03,
+       "cpu": 0.76,
+       "maxrss_mib": 53.1,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -1639,11 +1639,11 @@
         "chr10",
         "chr22"
        ],
-       "wall": 3.3200000000000003,
-       "cpu": 3.3099999999999996,
-       "maxrss_mib": 90.0,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 2.38,
+       "cpu": 2.38,
+       "maxrss_mib": 87.8,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -1801,11 +1801,11 @@
         "chr22",
         "chrX"
        ],
-       "wall": 2.43,
-       "cpu": 81.49,
-       "maxrss_mib": 130.7,
-       "first": "2026-12-24",
-       "last": "2026-12-24"
+       "wall": 1.83,
+       "cpu": 62.48,
+       "maxrss_mib": 113.4,
+       "first": "2026-12-26",
+       "last": "2026-12-26"
       },
       "selscan": {
        "units": [
@@ -2112,98 +2112,98 @@
      {
       "m": 10,
       "wall": 0.0,
-      "maxrss_mib": 4.9,
-      "started": "2026-12-24"
+      "maxrss_mib": 5.0,
+      "started": "2026-12-26"
      },
      {
       "m": 20,
       "wall": 0.0,
-      "maxrss_mib": 4.9,
-      "started": "2026-12-24"
+      "maxrss_mib": 4.3,
+      "started": "2026-12-26"
      },
      {
       "m": 50,
       "wall": 0.0,
-      "maxrss_mib": 4.9,
-      "started": "2026-12-24"
+      "maxrss_mib": 5.0,
+      "started": "2026-12-26"
      },
      {
       "m": 100,
       "wall": 0.0,
-      "maxrss_mib": 4.9,
-      "started": "2026-12-24"
+      "maxrss_mib": 5.0,
+      "started": "2026-12-26"
      },
      {
       "m": 250,
-      "wall": 0.01,
-      "maxrss_mib": 4.9,
-      "started": "2026-12-24"
+      "wall": 0.0,
+      "maxrss_mib": 5.0,
+      "started": "2026-12-26"
      },
      {
       "m": 500,
       "wall": 0.01,
-      "maxrss_mib": 4.9,
-      "started": "2026-12-24"
+      "maxrss_mib": 5.0,
+      "started": "2026-12-26"
      },
      {
       "m": 1000,
       "wall": 0.01,
-      "maxrss_mib": 5.6,
-      "started": "2026-12-24"
+      "maxrss_mib": 5.7,
+      "started": "2026-12-26"
      },
      {
       "m": 2500,
-      "wall": 0.03,
-      "maxrss_mib": 6.3,
-      "started": "2026-12-24"
+      "wall": 0.02,
+      "maxrss_mib": 5.7,
+      "started": "2026-12-26"
      },
      {
       "m": 5000,
       "wall": 0.04,
-      "maxrss_mib": 7.0,
-      "started": "2026-12-24"
+      "maxrss_mib": 6.3,
+      "started": "2026-12-26"
      },
      {
       "m": 10000,
-      "wall": 0.08,
-      "maxrss_mib": 7.7,
-      "started": "2026-12-24"
+      "wall": 0.03,
+      "maxrss_mib": 7.0,
+      "started": "2026-12-26"
      },
      {
       "m": 25000,
-      "wall": 0.18,
-      "maxrss_mib": 10.4,
-      "started": "2026-12-24"
+      "wall": 0.07,
+      "maxrss_mib": 10.5,
+      "started": "2026-12-26"
      },
      {
       "m": 50000,
-      "wall": 0.36,
-      "maxrss_mib": 15.3,
-      "started": "2026-12-24"
+      "wall": 0.13,
+      "maxrss_mib": 14.6,
+      "started": "2026-12-26"
      },
      {
       "m": 100000,
-      "wall": 0.72,
-      "maxrss_mib": 25.6,
-      "started": "2026-12-24"
+      "wall": 0.25,
+      "maxrss_mib": 24.9,
+      "started": "2026-12-26"
      },
      {
       "m": 250000,
-      "wall": 1.74,
-      "maxrss_mib": 55.8,
-      "started": "2026-12-24"
+      "wall": 0.6,
+      "maxrss_mib": 55.1,
+      "started": "2026-12-26"
      },
      {
       "m": 500000,
-      "wall": 3.49,
-      "maxrss_mib": 105.5,
-      "started": "2026-12-24"
+      "wall": 1.21,
+      "maxrss_mib": 106.3,
+      "started": "2026-12-26"
      },
      {
       "m": 1000000,
-      "wall": 7.2,
-      "maxrss_mib": 206.2,
-      "started": "2026-12-24"
+      "wall": 2.43,
+      "maxrss_mib": 207.7,
+      "started": "2026-12-26"
      }
     ],
     "selscan": [
@@ -2787,98 +2787,98 @@
       {
        "m": 10,
        "wall": 0.0,
-       "maxrss_mib": 4.9,
-       "started": "2026-12-24"
+       "maxrss_mib": 5.0,
+       "started": "2026-12-26"
       },
       {
        "m": 20,
        "wall": 0.0,
-       "maxrss_mib": 4.9,
-       "started": "2026-12-24"
+       "maxrss_mib": 4.3,
+       "started": "2026-12-26"
       },
       {
        "m": 50,
        "wall": 0.0,
-       "maxrss_mib": 4.9,
-       "started": "2026-12-24"
+       "maxrss_mib": 5.0,
+       "started": "2026-12-26"
       },
       {
        "m": 100,
        "wall": 0.0,
-       "maxrss_mib": 4.9,
-       "started": "2026-12-24"
+       "maxrss_mib": 5.0,
+       "started": "2026-12-26"
       },
       {
        "m": 250,
-       "wall": 0.01,
-       "maxrss_mib": 4.9,
-       "started": "2026-12-24"
+       "wall": 0.0,
+       "maxrss_mib": 5.0,
+       "started": "2026-12-26"
       },
       {
        "m": 500,
        "wall": 0.01,
-       "maxrss_mib": 4.9,
-       "started": "2026-12-24"
+       "maxrss_mib": 5.0,
+       "started": "2026-12-26"
       },
       {
        "m": 1000,
        "wall": 0.01,
-       "maxrss_mib": 5.6,
-       "started": "2026-12-24"
+       "maxrss_mib": 5.7,
+       "started": "2026-12-26"
       },
       {
        "m": 2500,
-       "wall": 0.03,
-       "maxrss_mib": 6.3,
-       "started": "2026-12-24"
+       "wall": 0.02,
+       "maxrss_mib": 5.7,
+       "started": "2026-12-26"
       },
       {
        "m": 5000,
        "wall": 0.04,
-       "maxrss_mib": 7.0,
-       "started": "2026-12-24"
+       "maxrss_mib": 6.3,
+       "started": "2026-12-26"
       },
       {
        "m": 10000,
-       "wall": 0.08,
-       "maxrss_mib": 7.7,
-       "started": "2026-12-24"
+       "wall": 0.03,
+       "maxrss_mib": 7.0,
+       "started": "2026-12-26"
       },
       {
        "m": 25000,
-       "wall": 0.18,
-       "maxrss_mib": 10.4,
-       "started": "2026-12-24"
+       "wall": 0.07,
+       "maxrss_mib": 10.5,
+       "started": "2026-12-26"
       },
       {
        "m": 50000,
-       "wall": 0.36,
-       "maxrss_mib": 15.3,
-       "started": "2026-12-24"
+       "wall": 0.13,
+       "maxrss_mib": 14.6,
+       "started": "2026-12-26"
       },
       {
        "m": 100000,
-       "wall": 0.72,
-       "maxrss_mib": 25.6,
-       "started": "2026-12-24"
+       "wall": 0.25,
+       "maxrss_mib": 24.9,
+       "started": "2026-12-26"
       },
       {
        "m": 250000,
-       "wall": 1.74,
-       "maxrss_mib": 55.8,
-       "started": "2026-12-24"
+       "wall": 0.6,
+       "maxrss_mib": 55.1,
+       "started": "2026-12-26"
       },
       {
        "m": 500000,
-       "wall": 3.49,
-       "maxrss_mib": 105.5,
-       "started": "2026-12-24"
+       "wall": 1.21,
+       "maxrss_mib": 106.3,
+       "started": "2026-12-26"
       },
       {
        "m": 1000000,
-       "wall": 7.2,
-       "maxrss_mib": 206.2,
-       "started": "2026-12-24"
+       "wall": 2.43,
+       "maxrss_mib": 207.7,
+       "started": "2026-12-26"
       }
      ],
      "selscan": [
@@ -3462,97 +3462,97 @@
        "m": 10,
        "wall": 0.0,
        "maxrss_mib": 4.3,
-       "started": "2026-12-24"
+       "started": "2026-12-26"
       },
       {
        "m": 20,
        "wall": 0.0,
-       "maxrss_mib": 5.0,
-       "started": "2026-12-24"
+       "maxrss_mib": 4.3,
+       "started": "2026-12-26"
       },
       {
        "m": 50,
        "wall": 0.0,
-       "maxrss_mib": 5.0,
-       "started": "2026-12-24"
+       "maxrss_mib": 4.3,
+       "started": "2026-12-26"
       },
       {
        "m": 100,
        "wall": 0.0,
        "maxrss_mib": 5.0,
-       "started": "2026-12-24"
+       "started": "2026-12-26"
       },
       {
        "m": 250,
        "wall": 0.0,
        "maxrss_mib": 5.0,
-       "started": "2026-12-24"
+       "started": "2026-12-26"
       },
       {
        "m": 500,
        "wall": 0.01,
-       "maxrss_mib": 5.7,
-       "started": "2026-12-24"
+       "maxrss_mib": 5.0,
+       "started": "2026-12-26"
       },
       {
        "m": 1000,
        "wall": 0.01,
-       "maxrss_mib": 6.3,
-       "started": "2026-12-24"
+       "maxrss_mib": 5.7,
+       "started": "2026-12-26"
       },
       {
        "m": 2500,
        "wall": 0.01,
-       "maxrss_mib": 9.1,
-       "started": "2026-12-24"
+       "maxrss_mib": 6.4,
+       "started": "2026-12-26"
       },
       {
        "m": 5000,
        "wall": 0.02,
-       "maxrss_mib": 15.9,
-       "started": "2026-12-24"
+       "maxrss_mib": 7.7,
+       "started": "2026-12-26"
       },
       {
        "m": 10000,
-       "wall": 0.03,
-       "maxrss_mib": 21.3,
-       "started": "2026-12-24"
+       "wall": 0.02,
+       "maxrss_mib": 9.6,
+       "started": "2026-12-26"
       },
       {
        "m": 25000,
-       "wall": 0.08,
-       "maxrss_mib": 22.0,
-       "started": "2026-12-24"
+       "wall": 0.03,
+       "maxrss_mib": 13.2,
+       "started": "2026-12-26"
       },
       {
        "m": 50000,
-       "wall": 0.14,
-       "maxrss_mib": 29.6,
-       "started": "2026-12-24"
+       "wall": 0.05,
+       "maxrss_mib": 22.8,
+       "started": "2026-12-26"
       },
       {
        "m": 100000,
-       "wall": 0.23,
-       "maxrss_mib": 40.7,
-       "started": "2026-12-24"
+       "wall": 0.09,
+       "maxrss_mib": 37.9,
+       "started": "2026-12-26"
       },
       {
        "m": 250000,
-       "wall": 0.44,
-       "maxrss_mib": 87.4,
-       "started": "2026-12-24"
+       "wall": 0.19,
+       "maxrss_mib": 86.1,
+       "started": "2026-12-26"
       },
       {
        "m": 500000,
-       "wall": 0.82,
-       "maxrss_mib": 193.4,
-       "started": "2026-12-24"
+       "wall": 0.37,
+       "maxrss_mib": 162.1,
+       "started": "2026-12-26"
       },
       {
        "m": 1000000,
-       "wall": 1.58,
-       "maxrss_mib": 369.7,
-       "started": "2026-12-24"
+       "wall": 0.73,
+       "maxrss_mib": 298.9,
+       "started": "2026-12-26"
       }
      ],
      "selscan": [
@@ -4142,97 +4142,97 @@
        "m": 10,
        "wall": 0.0,
        "maxrss_mib": 5.0,
-       "started": "2026-12-24"
+       "started": "2026-12-26"
       },
       {
        "m": 20,
        "wall": 0.0,
        "maxrss_mib": 5.0,
-       "started": "2026-12-24"
+       "started": "2026-12-26"
       },
       {
        "m": 50,
        "wall": 0.0,
        "maxrss_mib": 5.0,
-       "started": "2026-12-24"
+       "started": "2026-12-26"
       },
       {
        "m": 100,
        "wall": 0.0,
        "maxrss_mib": 5.0,
-       "started": "2026-12-24"
+       "started": "2026-12-26"
       },
       {
        "m": 250,
-       "wall": 0.01,
+       "wall": 0.0,
        "maxrss_mib": 5.0,
-       "started": "2026-12-24"
+       "started": "2026-12-26"
       },
       {
        "m": 500,
-       "wall": 0.01,
+       "wall": 0.0,
        "maxrss_mib": 5.7,
-       "started": "2026-12-24"
+       "started": "2026-12-26"
       },
       {
        "m": 1000,
        "wall": 0.01,
-       "maxrss_mib": 6.3,
-       "started": "2026-12-24"
+       "maxrss_mib": 5.7,
+       "started": "2026-12-26"
       },
       {
        "m": 2500,
        "wall": 0.02,
-       "maxrss_mib": 9.8,
-       "started": "2026-12-24"
+       "maxrss_mib": 6.4,
+       "started": "2026-12-26"
       },
       {
        "m": 5000,
-       "wall": 0.03,
-       "maxrss_mib": 15.9,
-       "started": "2026-12-24"
+       "wall": 0.02,
+       "maxrss_mib": 7.0,
+       "started": "2026-12-26"
       },
       {
        "m": 10000,
-       "wall": 0.04,
-       "maxrss_mib": 26.0,
-       "started": "2026-12-24"
+       "wall": 0.02,
+       "maxrss_mib": 9.6,
+       "started": "2026-12-26"
       },
       {
        "m": 25000,
-       "wall": 0.08,
-       "maxrss_mib": 49.5,
-       "started": "2026-12-24"
+       "wall": 0.03,
+       "maxrss_mib": 12.5,
+       "started": "2026-12-26"
       },
       {
        "m": 50000,
-       "wall": 0.15,
-       "maxrss_mib": 52.4,
-       "started": "2026-12-24"
+       "wall": 0.05,
+       "maxrss_mib": 29.0,
+       "started": "2026-12-26"
       },
       {
        "m": 100000,
-       "wall": 0.2,
-       "maxrss_mib": 72.7,
-       "started": "2026-12-24"
+       "wall": 0.09,
+       "maxrss_mib": 54.3,
+       "started": "2026-12-26"
       },
       {
        "m": 250000,
-       "wall": 0.32,
-       "maxrss_mib": 151.8,
-       "started": "2026-12-24"
+       "wall": 0.19,
+       "maxrss_mib": 129.1,
+       "started": "2026-12-26"
       },
       {
        "m": 500000,
-       "wall": 0.52,
-       "maxrss_mib": 334.2,
-       "started": "2026-12-24"
+       "wall": 0.37,
+       "maxrss_mib": 240.3,
+       "started": "2026-12-26"
       },
       {
        "m": 1000000,
-       "wall": 0.94,
-       "maxrss_mib": 573.2,
-       "started": "2026-12-24"
+       "wall": 0.7,
+       "maxrss_mib": 473.5,
+       "started": "2026-12-26"
       }
      ],
      "selscan": [
@@ -4821,98 +4821,98 @@
       {
        "m": 10,
        "wall": 0.0,
-       "maxrss_mib": 3.6,
-       "started": "2026-12-24"
+       "maxrss_mib": 5.0,
+       "started": "2026-12-26"
       },
       {
        "m": 20,
        "wall": 0.0,
        "maxrss_mib": 5.0,
-       "started": "2026-12-24"
+       "started": "2026-12-26"
       },
       {
        "m": 50,
        "wall": 0.0,
-       "maxrss_mib": 4.3,
-       "started": "2026-12-24"
+       "maxrss_mib": 5.0,
+       "started": "2026-12-26"
       },
       {
        "m": 100,
        "wall": 0.0,
-       "maxrss_mib": 5.0,
-       "started": "2026-12-24"
+       "maxrss_mib": 3.6,
+       "started": "2026-12-26"
       },
       {
        "m": 250,
        "wall": 0.0,
-       "maxrss_mib": 5.7,
-       "started": "2026-12-24"
+       "maxrss_mib": 5.0,
+       "started": "2026-12-26"
       },
       {
        "m": 500,
-       "wall": 0.01,
+       "wall": 0.0,
        "maxrss_mib": 5.7,
-       "started": "2026-12-24"
+       "started": "2026-12-26"
       },
       {
        "m": 1000,
        "wall": 0.01,
-       "maxrss_mib": 6.3,
-       "started": "2026-12-24"
+       "maxrss_mib": 6.4,
+       "started": "2026-12-26"
       },
       {
        "m": 2500,
-       "wall": 0.02,
-       "maxrss_mib": 9.1,
-       "started": "2026-12-24"
+       "wall": 0.01,
+       "maxrss_mib": 5.6,
+       "started": "2026-12-26"
       },
       {
        "m": 5000,
-       "wall": 0.03,
-       "maxrss_mib": 15.7,
-       "started": "2026-12-24"
+       "wall": 0.02,
+       "maxrss_mib": 7.0,
+       "started": "2026-12-26"
       },
       {
        "m": 10000,
-       "wall": 0.04,
-       "maxrss_mib": 27.6,
-       "started": "2026-12-24"
+       "wall": 0.02,
+       "maxrss_mib": 8.9,
+       "started": "2026-12-26"
       },
       {
        "m": 25000,
-       "wall": 0.09,
-       "maxrss_mib": 55.8,
-       "started": "2026-12-24"
+       "wall": 0.03,
+       "maxrss_mib": 13.1,
+       "started": "2026-12-26"
       },
       {
        "m": 50000,
-       "wall": 0.17,
-       "maxrss_mib": 88.8,
-       "started": "2026-12-24"
+       "wall": 0.06,
+       "maxrss_mib": 23.9,
+       "started": "2026-12-26"
       },
       {
        "m": 100000,
-       "wall": 0.13,
-       "maxrss_mib": 128.7,
-       "started": "2026-12-24"
+       "wall": 0.09,
+       "maxrss_mib": 65.2,
+       "started": "2026-12-26"
       },
       {
        "m": 250000,
-       "wall": 0.25,
-       "maxrss_mib": 275.8,
-       "started": "2026-12-24"
+       "wall": 0.2,
+       "maxrss_mib": 160.3,
+       "started": "2026-12-26"
       },
       {
        "m": 500000,
-       "wall": 0.41,
-       "maxrss_mib": 577.9,
-       "started": "2026-12-24"
+       "wall": 0.37,
+       "maxrss_mib": 310.5,
+       "started": "2026-12-26"
       },
       {
        "m": 1000000,
-       "wall": 0.88,
-       "maxrss_mib": 927.0,
-       "started": "2026-12-24"
+       "wall": 0.73,
+       "maxrss_mib": 665.4,
+       "started": "2026-12-26"
       }
      ],
      "selscan": [
@@ -5504,43 +5504,43 @@
    "houki": [
     [
      1,
-     0.55
+     0.4
     ],
     [
      2,
-     0.29
+     0.21
     ],
     [
      4,
-     0.16
+     0.12
     ],
     [
      8,
-     0.1
+     0.08
     ],
     [
      16,
-     0.07
+     0.05
     ],
     [
      22,
-     0.06
+     0.05
     ],
     [
      32,
-     0.05
+     0.04
     ],
     [
      44,
-     0.05
+     0.04
     ],
     [
      64,
-     0.05
+     0.03
     ],
     [
      88,
-     0.05
+     0.03
     ]
    ],
    "selscan": [
@@ -5799,7 +5799,7 @@
  },
  "scenarios": {
   "versions": {
-   "houki": "1.3.0+18d3a493c3@2026-12-24",
+   "houki": "1.3.0+18d3a493c3@2026-12-26",
    "selscan": "3.2.0",
    "selscan-classic": "3.2.0",
    "gensel": "0.1.4",
@@ -5817,11 +5817,11 @@
      "ihs": {
       "1": {
        "houki": {
-        "wall": 25.13,
-        "cpu": 25.07,
-        "maxrss_mib": 157.5,
+        "wall": 11.73,
+        "cpu": 11.719999999999999,
+        "maxrss_mib": 157.4,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 29.18,
@@ -5888,11 +5888,11 @@
       },
       "8": {
        "houki": {
-        "wall": 3.17,
-        "cpu": 25.610000000000003,
-        "maxrss_mib": 150.0,
+        "wall": 1.59,
+        "cpu": 12.85,
+        "maxrss_mib": 146.6,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 17.47,
@@ -5959,11 +5959,11 @@
       },
       "22": {
        "houki": {
-        "wall": 1.43,
-        "cpu": 31.18,
-        "maxrss_mib": 182.0,
+        "wall": 0.72,
+        "cpu": 15.43,
+        "maxrss_mib": 150.4,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 16.94,
@@ -6030,11 +6030,11 @@
       },
       "44": {
        "houki": {
-        "wall": 0.94,
-        "cpu": 36.79,
-        "maxrss_mib": 221.2,
+        "wall": 0.44,
+        "cpu": 17.77,
+        "maxrss_mib": 155.1,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 16.74,
@@ -6140,11 +6140,11 @@
      "vcf": {
       "1": {
        "houki": {
-        "wall": 44.37,
-        "cpu": 44.47,
-        "maxrss_mib": 261.3,
+        "wall": 23.33,
+        "cpu": 23.459999999999997,
+        "maxrss_mib": 262.6,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "gensel": {
         "wall": 24.97,
@@ -6181,11 +6181,11 @@
       },
       "8": {
        "houki": {
-        "wall": 6.03,
-        "cpu": 48.38,
-        "maxrss_mib": 256.0,
+        "wall": 3.47,
+        "cpu": 27.79,
+        "maxrss_mib": 281.3,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "gensel": {
         "wall": 5.31,
@@ -6222,11 +6222,11 @@
       },
       "22": {
        "houki": {
-        "wall": 2.88,
-        "cpu": 60.64,
-        "maxrss_mib": 279.9,
+        "wall": 1.96,
+        "cpu": 33.25,
+        "maxrss_mib": 287.7,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "gensel": {
         "wall": 3.58,
@@ -6263,11 +6263,11 @@
       },
       "44": {
        "houki": {
-        "wall": 1.77,
-        "cpu": 68.06,
-        "maxrss_mib": 341.8,
+        "wall": 1.46,
+        "cpu": 37.209999999999994,
+        "maxrss_mib": 311.4,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "gensel": {
         "wall": 3.0,
@@ -6306,11 +6306,11 @@
      "cut": {
       "1": {
        "houki": {
-        "wall": 68.75,
-        "cpu": 68.7,
-        "maxrss_mib": 76.6,
+        "wall": 51.3,
+        "cpu": 51.269999999999996,
+        "maxrss_mib": 75.8,
         "commands": 26,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 112.03,
@@ -6345,11 +6345,11 @@
       },
       "8": {
        "houki": {
-        "wall": 9.570000000000002,
-        "cpu": 76.78,
-        "maxrss_mib": 58.7,
+        "wall": 8.24,
+        "cpu": 65.86,
+        "maxrss_mib": 53.2,
         "commands": 26,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 86.69999999999999,
@@ -6384,11 +6384,11 @@
       },
       "22": {
        "houki": {
-        "wall": 4.6000000000000005,
-        "cpu": 94.57,
-        "maxrss_mib": 67.8,
+        "wall": 3.9500000000000015,
+        "cpu": 81.26999999999998,
+        "maxrss_mib": 65.4,
         "commands": 26,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 86.41999999999999,
@@ -6423,11 +6423,11 @@
       },
       "44": {
        "houki": {
-        "wall": 3.1299999999999994,
-        "cpu": 109.05,
-        "maxrss_mib": 105.3,
+        "wall": 2.4300000000000006,
+        "cpu": 89.49999999999999,
+        "maxrss_mib": 74.4,
         "commands": 26,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 87.52999999999997,
@@ -6482,11 +6482,11 @@
      "xpehh,xpnsl": {
       "1": {
        "houki": {
-        "wall": 11.3,
-        "cpu": 11.35,
-        "maxrss_mib": 539.8,
+        "wall": 9.01,
+        "cpu": 9.049999999999999,
+        "maxrss_mib": 529.0,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 35.730000000000004,
@@ -6553,11 +6553,11 @@
       },
       "8": {
        "houki": {
-        "wall": 1.47,
-        "cpu": 11.8,
-        "maxrss_mib": 278.0,
+        "wall": 1.25,
+        "cpu": 9.95,
+        "maxrss_mib": 271.1,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 22.619999999999997,
@@ -6624,11 +6624,11 @@
       },
       "22": {
        "houki": {
-        "wall": 0.68,
-        "cpu": 14.47,
-        "maxrss_mib": 291.8,
+        "wall": 0.57,
+        "cpu": 12.05,
+        "maxrss_mib": 287.4,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 21.83,
@@ -6695,11 +6695,11 @@
       },
       "44": {
        "houki": {
-        "wall": 0.42,
-        "cpu": 16.52,
-        "maxrss_mib": 330.0,
+        "wall": 0.34,
+        "cpu": 13.540000000000001,
+        "maxrss_mib": 285.4,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 21.44,
@@ -6798,11 +6798,11 @@
      "50000": {
       "1": {
        "houki": {
-        "wall": 27.54,
-        "cpu": 27.520000000000003,
-        "maxrss_mib": 135.2,
+        "wall": 6.81,
+        "cpu": 6.8100000000000005,
+        "maxrss_mib": 137.2,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 34.34,
@@ -6871,11 +6871,11 @@
      "100000": {
       "1": {
        "houki": {
-        "wall": 27.55,
-        "cpu": 27.54,
-        "maxrss_mib": 135.2,
+        "wall": 6.81,
+        "cpu": 6.8,
+        "maxrss_mib": 138.6,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 34.27,
@@ -6944,11 +6944,11 @@
      "250000": {
       "1": {
        "houki": {
-        "wall": 27.59,
-        "cpu": 27.57,
-        "maxrss_mib": 136.9,
+        "wall": 6.9,
+        "cpu": 6.88,
+        "maxrss_mib": 137.3,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 34.23,
@@ -7017,11 +7017,11 @@
      "500000": {
       "1": {
        "houki": {
-        "wall": 27.97,
-        "cpu": 27.95,
-        "maxrss_mib": 136.4,
+        "wall": 6.97,
+        "cpu": 6.949999999999999,
+        "maxrss_mib": 137.1,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 34.49,
@@ -7090,11 +7090,11 @@
      "1000000": {
       "1": {
        "houki": {
-        "wall": 28.19,
-        "cpu": 28.17,
-        "maxrss_mib": 136.7,
+        "wall": 7.17,
+        "cpu": 7.16,
+        "maxrss_mib": 138.3,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 34.51,
@@ -7163,11 +7163,11 @@
      "2000000": {
       "1": {
        "houki": {
-        "wall": 28.91,
-        "cpu": 28.89,
-        "maxrss_mib": 136.3,
+        "wall": 9.82,
+        "cpu": 9.809999999999999,
+        "maxrss_mib": 138.2,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 34.95,
@@ -7224,11 +7224,11 @@
      "5000000": {
       "1": {
        "houki": {
-        "wall": 30.43,
-        "cpu": 30.400000000000002,
-        "maxrss_mib": 136.4,
+        "wall": 10.55,
+        "cpu": 10.54,
+        "maxrss_mib": 137.4,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 35.75,
@@ -7292,11 +7292,11 @@
      "10": {
       "1": {
        "houki": {
-        "wall": 1.64,
-        "cpu": 1.63,
-        "maxrss_mib": 15.3,
+        "wall": 0.75,
+        "cpu": 0.75,
+        "maxrss_mib": 14.6,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 1.85,
@@ -7365,11 +7365,11 @@
      "25": {
       "1": {
        "houki": {
-        "wall": 1.67,
-        "cpu": 1.66,
+        "wall": 0.77,
+        "cpu": 0.76,
         "maxrss_mib": 15.3,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 1.87,
@@ -7438,11 +7438,11 @@
      "50": {
       "1": {
        "houki": {
-        "wall": 1.7,
-        "cpu": 1.69,
-        "maxrss_mib": 15.4,
+        "wall": 0.8,
+        "cpu": 0.8,
+        "maxrss_mib": 15.0,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 1.89,
@@ -7511,11 +7511,11 @@
      "100": {
       "1": {
        "houki": {
-        "wall": 1.74,
-        "cpu": 1.74,
-        "maxrss_mib": 15.9,
+        "wall": 0.85,
+        "cpu": 0.85,
+        "maxrss_mib": 15.2,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 1.96,
@@ -7584,11 +7584,11 @@
      "250": {
       "1": {
        "houki": {
-        "wall": 1.9,
-        "cpu": 1.89,
-        "maxrss_mib": 15.3,
+        "wall": 0.95,
+        "cpu": 0.95,
+        "maxrss_mib": 14.3,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 2.12,
@@ -7657,11 +7657,11 @@
      "500": {
       "1": {
        "houki": {
-        "wall": 2.02,
-        "cpu": 2.01,
+        "wall": 1.02,
+        "cpu": 1.01,
         "maxrss_mib": 14.6,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 2.39,
@@ -7730,11 +7730,11 @@
      "1000": {
       "1": {
        "houki": {
-        "wall": 2.13,
-        "cpu": 2.13,
-        "maxrss_mib": 14.6,
+        "wall": 1.09,
+        "cpu": 1.08,
+        "maxrss_mib": 15.7,
         "commands": 1,
-        "started": "2026-12-24"
+        "started": "2026-12-26"
        },
        "selscan": {
         "wall": 2.7,
@@ -7806,95 +7806,95 @@
  },
  "compat": {
   "versions": {
-   "houki": "1.3.0+18d3a493c3@2026-12-24",
+   "houki": "1.3.0+18d3a493c3@2026-12-26",
    "selscan": "3.2.0"
   },
   "dates": [
-   "2026-12-24"
+   "2026-12-26"
   ],
   "timings": {
    "ihh12.chr10.houki": {
-    "wall": 0.1,
-    "cpu": 0.72
+    "wall": 0.09,
+    "cpu": 0.67
    },
    "ihh12.chr10.selscan": {
-    "wall": 0.79,
-    "cpu": 1.74
+    "wall": 0.99,
+    "cpu": 1.95
    },
    "ihh12.chr16.houki": {
     "wall": 0.02,
-    "cpu": 0.09000000000000001
+    "cpu": 0.08
    },
    "ihh12.chr16.selscan": {
-    "wall": 0.08,
-    "cpu": 0.2
+    "wall": 0.09,
+    "cpu": 0.21
    },
    "ihh12.yri22.houki": {
-    "wall": 0.25,
-    "cpu": 2.02
+    "wall": 0.22,
+    "cpu": 1.77
    },
    "ihh12.yri22.selscan": {
-    "wall": 2.0,
-    "cpu": 3.66
+    "wall": 2.07,
+    "cpu": 3.62
    },
    "unph.chr10.ihs.houki": {
     "wall": 0.09,
-    "cpu": 0.6499999999999999
+    "cpu": 0.6299999999999999
    },
    "unph.chr10.ihs.selscan": {
-    "wall": 0.86,
-    "cpu": 1.6
+    "wall": 1.05,
+    "cpu": 1.79
    },
    "unph.chr10.nsl.houki": {
-    "wall": 0.07,
-    "cpu": 0.47000000000000003
+    "wall": 0.06,
+    "cpu": 0.42
    },
    "unph.chr10.nsl.selscan": {
-    "wall": 0.91,
-    "cpu": 1.3399999999999999
+    "wall": 1.11,
+    "cpu": 1.62
    },
    "unph.chr16.nsl.houki": {
     "wall": 0.01,
-    "cpu": 0.06999999999999999
+    "cpu": 0.060000000000000005
    },
    "unph.chr16.nsl.selscan": {
-    "wall": 0.07,
-    "cpu": 0.14
+    "wall": 0.09,
+    "cpu": 0.16
    },
    "unph.yri22.ihs.houki": {
-    "wall": 0.25,
-    "cpu": 1.94
+    "wall": 0.22,
+    "cpu": 1.69
    },
    "unph.yri22.ihs.selscan": {
-    "wall": 2.02,
-    "cpu": 3.43
+    "wall": 2.1,
+    "cpu": 3.54
    },
    "unph.yri22.nsl.houki": {
-    "wall": 0.26,
-    "cpu": 2.02
+    "wall": 0.23,
+    "cpu": 1.79
    },
    "unph.yri22.nsl.selscan": {
-    "wall": 1.99,
-    "cpu": 3.36
+    "wall": 2.13,
+    "cpu": 3.5100000000000002
    },
    "xpehh.houki": {
-    "wall": 0.47,
-    "cpu": 6.47
+    "wall": 0.45,
+    "cpu": 5.140000000000001
    },
    "xpehh.selscan": {
-    "wall": 5.6,
-    "cpu": 16.2
+    "wall": 5.84,
+    "cpu": 16.240000000000002
    },
    "xpnsl_raw.houki": {
-    "wall": 0.16,
-    "cpu": 5.77
+    "wall": 0.12,
+    "cpu": 4.29
    },
    "xpnsl_raw.selscan": {
-    "wall": 5.03,
-    "cpu": 13.57
+    "wall": 5.4,
+    "cpu": 13.88
    }
   },
-  "selscan_genome_ihs": 42.72,
+  "selscan_genome_ihs": 50.089999999999996,
   "loci": {
    "ihh12": {
     "chr16": {
@@ -8029,9 +8029,9 @@
  },
  "baseline": {
   "meta": {
-   "houki": "1.3.0+18d3a493c3@2026-12-24",
-   "git": "d29f34a",
-   "timestamp": "2026-12-24T19:20:43",
+   "houki": "1.3.0+18d3a493c3@2026-12-26",
+   "git": "db06dce",
+   "timestamp": "2026-12-26T08:54:57",
    "cpu": "Intel(R) Xeon(R) w9-3575X",
    "cpus": 88
   },
@@ -8039,81 +8039,81 @@
    "cohort": {
     "scaling": {
      "1": 1.0,
-     "22": 9.578,
-     "44": 11.382,
-     "8": 4.683,
-     "88": 9.551
+     "22": 8.551,
+     "44": 8.037,
+     "8": 4.966,
+     "88": 8.335
     },
     "threads": {
      "1": {
-      "wall": 1.0392,
-      "maxrss_mib": 23.2,
-      "load": 0.7176,
-      "total": 1.0369
+      "wall": 0.4951,
+      "maxrss_mib": 22.4,
+      "load": 0.3693,
+      "total": 0.493
      },
      "22": {
-      "wall": 0.1085,
-      "maxrss_mib": 49.0,
-      "load": 0.0485,
-      "total": 0.1053
+      "wall": 0.0579,
+      "maxrss_mib": 57.9,
+      "load": 0.034,
+      "total": 0.0531
      },
      "44": {
-      "wall": 0.0913,
-      "maxrss_mib": 96.4,
-      "load": 0.0414,
-      "total": 0.0876
+      "wall": 0.0616,
+      "maxrss_mib": 105.3,
+      "load": 0.0385,
+      "total": 0.0571
      },
      "8": {
-      "wall": 0.2219,
-      "maxrss_mib": 26.3,
-      "load": 0.101,
-      "total": 0.2178
+      "wall": 0.0997,
+      "maxrss_mib": 29.7,
+      "load": 0.0579,
+      "total": 0.0949
      },
      "88": {
-      "wall": 0.1088,
-      "maxrss_mib": 197.5,
-      "load": 0.0556,
-      "total": 0.1031
+      "wall": 0.0594,
+      "maxrss_mib": 106.0,
+      "load": 0.0368,
+      "total": 0.0544
      }
     }
    },
    "dense": {
     "scaling": {
      "1": 1.0,
-     "22": 9.338,
-     "44": 13.558,
-     "8": 5.992,
-     "88": 12.703
+     "22": 7.822,
+     "44": 9.789,
+     "8": 5.797,
+     "88": 9.405
     },
     "threads": {
      "1": {
-      "wall": 0.423,
-      "maxrss_mib": 32.0,
-      "load": 0.0428,
-      "total": 0.4209
+      "wall": 0.3113,
+      "maxrss_mib": 33.9,
+      "load": 0.0313,
+      "total": 0.3093
      },
      "22": {
-      "wall": 0.0453,
-      "maxrss_mib": 48.3,
-      "load": 0.0104,
-      "total": 0.0414
+      "wall": 0.0398,
+      "maxrss_mib": 49.0,
+      "load": 0.0128,
+      "total": 0.0366
      },
      "44": {
-      "wall": 0.0312,
-      "maxrss_mib": 49.0,
-      "load": 0.0109,
-      "total": 0.0289
+      "wall": 0.0318,
+      "maxrss_mib": 50.3,
+      "load": 0.0155,
+      "total": 0.0296
      },
      "8": {
-      "wall": 0.0706,
-      "maxrss_mib": 23.2,
-      "load": 0.0105,
-      "total": 0.0656
+      "wall": 0.0537,
+      "maxrss_mib": 23.1,
+      "load": 0.0081,
+      "total": 0.0509
      },
      "88": {
-      "wall": 0.0333,
-      "maxrss_mib": 53.8,
-      "load": 0.0128,
+      "wall": 0.0331,
+      "maxrss_mib": 53.1,
+      "load": 0.0164,
       "total": 0.0309
      }
     }
@@ -8121,116 +8121,116 @@
    "long": {
     "scaling": {
      "1": 1.0,
-     "22": 15.276,
-     "44": 21.609,
-     "8": 7.478,
-     "88": 18.982
+     "22": 13.923,
+     "44": 17.729,
+     "8": 7.378,
+     "88": 18.155
     },
     "threads": {
      "1": {
-      "wall": 3.4034,
-      "maxrss_mib": 233.4,
-      "load": 0.3476,
-      "total": 3.3996
+      "wall": 2.4909,
+      "maxrss_mib": 228.5,
+      "load": 0.253,
+      "total": 2.4878
      },
      "22": {
-      "wall": 0.2228,
-      "maxrss_mib": 128.8,
-      "load": 0.0299,
-      "total": 0.218
+      "wall": 0.1789,
+      "maxrss_mib": 125.6,
+      "load": 0.0331,
+      "total": 0.1732
      },
      "44": {
-      "wall": 0.1575,
-      "maxrss_mib": 146.6,
-      "load": 0.0413,
-      "total": 0.1509
+      "wall": 0.1405,
+      "maxrss_mib": 152.8,
+      "load": 0.0477,
+      "total": 0.134
      },
      "8": {
-      "wall": 0.4551,
-      "maxrss_mib": 120.5,
-      "load": 0.0508,
-      "total": 0.4496
+      "wall": 0.3376,
+      "maxrss_mib": 123.0,
+      "load": 0.0374,
+      "total": 0.3323
      },
      "88": {
-      "wall": 0.1793,
-      "maxrss_mib": 242.2,
-      "load": 0.0597,
-      "total": 0.17
+      "wall": 0.1372,
+      "maxrss_mib": 151.4,
+      "load": 0.0444,
+      "total": 0.1288
      }
     }
    },
    "mid": {
     "scaling": {
      "1": 1.0,
-     "22": 6.276,
-     "44": 7.581,
-     "8": 4.306,
-     "88": 5.098
+     "22": 4.664,
+     "44": 5.053,
+     "8": 3.731,
+     "88": 5.04
     },
     "threads": {
      "1": {
-      "wall": 0.2661,
-      "maxrss_mib": 23.2,
-      "load": 0.0884,
-      "total": 0.2637
+      "wall": 0.1996,
+      "maxrss_mib": 22.4,
+      "load": 0.0488,
+      "total": 0.1969
      },
      "22": {
-      "wall": 0.0424,
-      "maxrss_mib": 38.0,
-      "load": 0.0118,
-      "total": 0.0398
+      "wall": 0.0428,
+      "maxrss_mib": 53.1,
+      "load": 0.0143,
+      "total": 0.0396
      },
      "44": {
-      "wall": 0.0351,
-      "maxrss_mib": 88.8,
-      "load": 0.0156,
-      "total": 0.0326
+      "wall": 0.0395,
+      "maxrss_mib": 97.1,
+      "load": 0.0222,
+      "total": 0.0369
      },
      "8": {
-      "wall": 0.0618,
-      "maxrss_mib": 23.2,
-      "load": 0.0158,
-      "total": 0.0582
+      "wall": 0.0535,
+      "maxrss_mib": 24.2,
+      "load": 0.0114,
+      "total": 0.0507
      },
      "88": {
-      "wall": 0.0522,
-      "maxrss_mib": 176.2,
-      "load": 0.0303,
-      "total": 0.0488
+      "wall": 0.0396,
+      "maxrss_mib": 95.7,
+      "load": 0.0222,
+      "total": 0.0371
      }
     }
    },
    "small": {
     "scaling": {
      "1": 1.0,
-     "22": 3.172,
-     "4": 2.115,
-     "8": 2.743
+     "22": 3.009,
+     "4": 1.929,
+     "8": 2.216
     },
     "threads": {
      "1": {
-      "wall": 0.0406,
-      "maxrss_mib": 23.2,
-      "load": 0.0041,
-      "total": 0.039
+      "wall": 0.0328,
+      "maxrss_mib": 22.4,
+      "load": 0.0035,
+      "total": 0.0298
      },
      "22": {
-      "wall": 0.0128,
-      "maxrss_mib": 23.2,
-      "load": 0.0044,
-      "total": 0.0103
+      "wall": 0.0109,
+      "maxrss_mib": 22.4,
+      "load": 0.0039,
+      "total": 0.0091
      },
      "4": {
-      "wall": 0.0192,
-      "maxrss_mib": 23.2,
-      "load": 0.0045,
-      "total": 0.0171
+      "wall": 0.017,
+      "maxrss_mib": 22.4,
+      "load": 0.0043,
+      "total": 0.0133
      },
      "8": {
       "wall": 0.0148,
-      "maxrss_mib": 23.2,
-      "load": 0.0031,
-      "total": 0.0124
+      "maxrss_mib": 22.4,
+      "load": 0.0041,
+      "total": 0.0117
      }
     }
    }
@@ -8247,28 +8247,28 @@
   },
   "houki": {
    "ihs/1": {
-    "wall": 166.64999999999998,
-    "load": 112.0,
-    "scan": 54.25,
-    "maxrss_mib": 1816.4,
+    "wall": 48.78,
+    "load": 38.45,
+    "scan": 10.25,
+    "maxrss_mib": 1817.9,
     "n": 2,
-    "date": "2026-12-25"
+    "date": "2026-12-26"
    },
    "ihs,nsl/1": {
-    "wall": 164.07,
-    "load": 111.0,
-    "scan": 52.2,
-    "maxrss_mib": 1815.5,
+    "wall": 48.96,
+    "load": 38.5,
+    "scan": 10.4,
+    "maxrss_mib": 1818.5,
     "n": 3,
-    "date": "2026-12-25"
+    "date": "2026-12-26"
    },
    "ihs,nsl/22": {
-    "wall": 14.62,
-    "load": 6.7,
-    "scan": 7.78,
-    "maxrss_mib": 2239.7,
+    "wall": 3.81,
+    "load": 1.92,
+    "scan": 1.81,
+    "maxrss_mib": 2159.0,
     "n": 3,
-    "date": "2026-12-25"
+    "date": "2026-12-26"
    }
   },
   "concordance": {
@@ -8281,8 +8281,8 @@
    "freq_differs": 0,
    "ihh_rel_max": 6.663330275772248e-05,
    "ihs_abs_max": 5.000000000032756e-06,
-   "houki_version": "1.3.0+18d3a493c3@2026-12-24",
-   "date": "2026-12-25",
+   "houki_version": "1.3.0+18d3a493c3@2026-12-26",
+   "date": "2026-12-26",
    "selscan_version": "3.2.0"
   },
   "tools": {
@@ -8358,54 +8358,54 @@
  },
  "large": {
   "chr250/ihs,nsl/44": {
-   "wall": 240.18,
-   "load": 124.0,
-   "scan": 115.0,
+   "wall": 42.15,
+   "load": 27.8,
+   "scan": 13.0,
    "rows": 1789792,
    "loci": 367094,
    "vcf_bytes": 74031947171,
-   "maxrss_mib": 44527.3,
+   "maxrss_mib": 44656.0,
    "files": 1,
-   "date": "2026-12-25",
+   "date": "2026-12-26",
    "haplotypes": 1000000,
    "length": 250000000
   },
   "chr250/ihs,nsl/22": {
-   "wall": 364.79,
-   "load": 168.0,
-   "scan": 195.0,
+   "wall": 68.43,
+   "load": 47.5,
+   "scan": 19.7,
    "rows": 1789792,
    "loci": 367094,
    "vcf_bytes": 74031947171,
-   "maxrss_mib": 44275.0,
+   "maxrss_mib": 44207.7,
    "files": 1,
-   "date": "2026-12-25",
+   "date": "2026-12-26",
    "haplotypes": 1000000,
    "length": 250000000
   },
   "chr250/ihs/1": {
-   "wall": 4108.0,
-   "load": 2777.0,
-   "scan": 1330.0,
+   "wall": 1209.03,
+   "load": 953.0,
+   "scan": 255.0,
    "rows": 1789792,
    "loci": 367094,
    "vcf_bytes": 74031947171,
-   "maxrss_mib": 43847.8,
+   "maxrss_mib": 43834.3,
    "files": 1,
-   "date": "2026-12-25",
+   "date": "2026-12-26",
    "haplotypes": 1000000,
    "length": 250000000
   },
   "genome/ihs,nsl/44": {
-   "wall": 2746.58,
-   "load": 1394.7,
-   "scan": 1334.4,
+   "wall": 1511.39,
+   "load": 1313.3,
+   "scan": 180.72,
    "rows": 20590137,
    "loci": 4218812,
    "vcf_bytes": 850272891680,
-   "maxrss_mib": 43975.9,
+   "maxrss_mib": 43911.9,
    "files": 22,
-   "date": "2026-12-25",
+   "date": "2026-12-26",
    "haplotypes": 1000000,
    "length": 2875001522
   }
@@ -8429,8 +8429,8 @@
    "freq_differs": 0,
    "ihh_rel_max": 8.686555101098993e-05,
    "ihs_abs_max": 5.000000000032756e-06,
-   "houki_version": "1.3.0+18d3a493c3@2026-12-24",
-   "date": "2026-12-25"
+   "houki_version": "1.3.0+18d3a493c3@2026-12-26",
+   "date": "2026-12-26"
   }
  },
  "large_tools": {
@@ -8467,369 +8467,369 @@
  },
  "houki": {
   "ihs-no-norm/22": {
-   "wall": 1.77,
-   "load": 0.2,
-   "scan": 1.53,
-   "maxrss_mib": 485.4,
+   "wall": 1.41,
+   "load": 0.22,
+   "scan": 1.14,
+   "maxrss_mib": 489.2,
    "n": 5,
-   "max_wall": 1.97,
-   "date": "2026-12-25"
+   "max_wall": 1.52,
+   "date": "2026-12-26"
   },
   "ihs-no-norm/44": {
-   "wall": 1.17,
-   "load": 0.22,
-   "scan": 0.89,
-   "maxrss_mib": 592.4,
+   "wall": 0.95,
+   "load": 0.24,
+   "scan": 0.66,
+   "maxrss_mib": 585.5,
    "n": 5,
-   "max_wall": 1.2,
-   "date": "2026-12-25"
+   "max_wall": 0.97,
+   "date": "2026-12-26"
   },
   "ihs-no-norm/88": {
-   "wall": 1.23,
-   "load": 0.28,
-   "scan": 0.89,
-   "maxrss_mib": 637.2,
+   "wall": 0.95,
+   "load": 0.23,
+   "scan": 0.66,
+   "maxrss_mib": 590.6,
    "n": 5,
-   "max_wall": 1.26,
-   "date": "2026-12-25"
+   "max_wall": 0.98,
+   "date": "2026-12-26"
   },
   "defaults/ihs/44": {
-   "wall": 1.9,
+   "wall": 1.47,
    "load": 0.25,
-   "scan": 0.95,
-   "maxrss_mib": 757.5,
+   "scan": 0.7,
+   "maxrss_mib": 757.9,
    "n": 5,
-   "max_wall": 1.97,
-   "date": "2026-12-25"
+   "max_wall": 1.5,
+   "date": "2026-12-26"
   },
   "defaults/ihs,nsl/44": {
-   "wall": 4.24,
-   "load": 0.23,
-   "scan": 1.53,
-   "maxrss_mib": 1113.4,
+   "wall": 1.98,
+   "load": 0.28,
+   "scan": 1.04,
+   "maxrss_mib": 1085.4,
    "n": 5,
-   "max_wall": 8.25,
-   "date": "2026-12-25"
+   "max_wall": 3.97,
+   "date": "2026-12-26"
   },
   "defaults/ihs,nsl,ihh12,h12/44": {
-   "wall": 5.12,
-   "load": 0.28,
-   "scan": 2.48,
-   "maxrss_mib": 1071.6,
+   "wall": 4.33,
+   "load": 0.26,
+   "scan": 2.11,
+   "maxrss_mib": 1081.1,
    "n": 5,
-   "max_wall": 10.2,
-   "date": "2026-12-25"
+   "max_wall": 8.23,
+   "date": "2026-12-26"
   },
   "defaults/ihs/1": {
-   "wall": 35.13,
-   "load": 2.81,
-   "scan": 27.0,
-   "maxrss_mib": 919.9,
+   "wall": 24.29,
+   "load": 2.12,
+   "scan": 19.3,
+   "maxrss_mib": 913.5,
    "n": 3,
-   "max_wall": 35.23,
-   "date": "2026-12-25"
+   "max_wall": 25.39,
+   "date": "2026-12-26"
   }
  },
- "houki_ladder_date": "2026-12-25",
+ "houki_ladder_date": "2026-12-26",
  "stats": {
-  "version": "1.3.0+18d3a493c3@2026-12-24",
+  "version": "1.3.0+18d3a493c3@2026-12-26",
   "jobs": {
    "chr10/ihs/1": {
-    "wall": 0.6,
-    "load": 0.04,
-    "scan": 0.56,
-    "maxrss_mib": 51.8,
+    "wall": 0.43,
+    "load": 0.03,
+    "scan": 0.4,
+    "maxrss_mib": 48.6,
     "n": 5,
-    "max_wall": 0.87,
-    "date": "2026-12-25"
+    "max_wall": 0.61,
+    "date": "2026-12-26"
    },
    "chr10/nsl/1": {
-    "wall": 0.34,
-    "load": 0.04,
-    "scan": 0.3,
-    "maxrss_mib": 50.4,
+    "wall": 0.24,
+    "load": 0.03,
+    "scan": 0.21,
+    "maxrss_mib": 46.5,
     "n": 5,
-    "max_wall": 0.41,
-    "date": "2026-12-25"
+    "max_wall": 0.24,
+    "date": "2026-12-26"
    },
    "chr10/ihs,nsl/1": {
-    "wall": 0.81,
-    "load": 0.04,
-    "scan": 0.77,
-    "maxrss_mib": 84.8,
+    "wall": 0.56,
+    "load": 0.03,
+    "scan": 0.53,
+    "maxrss_mib": 83.7,
     "n": 5,
-    "max_wall": 0.84,
-    "date": "2026-12-25"
+    "max_wall": 0.66,
+    "date": "2026-12-26"
    },
    "chr10/ihh12/1": {
-    "wall": 0.64,
-    "load": 0.04,
-    "scan": 0.6,
-    "maxrss_mib": 51.8,
+    "wall": 0.56,
+    "load": 0.03,
+    "scan": 0.53,
+    "maxrss_mib": 48.6,
     "n": 5,
-    "max_wall": 0.67,
-    "date": "2026-12-25"
+    "max_wall": 0.57,
+    "date": "2026-12-26"
    },
    "chr10/h12/1": {
-    "wall": 0.08,
-    "load": 0.04,
+    "wall": 0.07,
+    "load": 0.03,
     "scan": 0.04,
     "maxrss_mib": 13.7,
     "n": 5,
-    "max_wall": 0.08,
-    "date": "2026-12-25"
+    "max_wall": 0.07,
+    "date": "2026-12-26"
    },
    "chr10/ihs,nsl,ihh12,h12/1": {
-    "wall": 1.44,
-    "load": 0.04,
-    "scan": 1.4,
-    "maxrss_mib": 84.2,
+    "wall": 1.12,
+    "load": 0.03,
+    "scan": 1.09,
+    "maxrss_mib": 84.0,
     "n": 5,
-    "max_wall": 1.47,
-    "date": "2026-12-25"
+    "max_wall": 1.15,
+    "date": "2026-12-26"
    },
    "chr10/xpehh/1": {
-    "wall": 0.55,
-    "load": 0.06,
-    "scan": 0.5,
-    "maxrss_mib": 57.1,
+    "wall": 0.39,
+    "load": 0.03,
+    "scan": 0.36,
+    "maxrss_mib": 56.9,
     "n": 5,
-    "max_wall": 0.59,
-    "date": "2026-12-25"
+    "max_wall": 0.41,
+    "date": "2026-12-26"
    },
    "chr10/xpnsl/1": {
-    "wall": 0.43,
-    "load": 0.05,
-    "scan": 0.38,
-    "maxrss_mib": 55.6,
+    "wall": 0.29,
+    "load": 0.03,
+    "scan": 0.26,
+    "maxrss_mib": 53.2,
     "n": 5,
-    "max_wall": 0.43,
-    "date": "2026-12-25"
+    "max_wall": 0.3,
+    "date": "2026-12-26"
    },
    "chr10/rsb/1": {
-    "wall": 0.66,
-    "load": 0.06,
-    "scan": 0.61,
-    "maxrss_mib": 63.9,
+    "wall": 0.47,
+    "load": 0.03,
+    "scan": 0.44,
+    "maxrss_mib": 59.2,
     "n": 5,
-    "max_wall": 0.72,
-    "date": "2026-12-25"
+    "max_wall": 0.51,
+    "date": "2026-12-26"
    },
    "chr10/xpehh,xpnsl/1": {
-    "wall": 0.79,
-    "load": 0.06,
-    "scan": 0.74,
-    "maxrss_mib": 91.2,
+    "wall": 0.53,
+    "load": 0.03,
+    "scan": 0.5,
+    "maxrss_mib": 90.9,
     "n": 5,
-    "max_wall": 0.83,
-    "date": "2026-12-25"
+    "max_wall": 0.57,
+    "date": "2026-12-26"
    },
    "chr10/xpehh,xpnsl,rsb/1": {
-    "wall": 1.22,
-    "load": 0.06,
-    "scan": 1.16,
-    "maxrss_mib": 139.3,
+    "wall": 0.83,
+    "load": 0.03,
+    "scan": 0.79,
+    "maxrss_mib": 138.5,
     "n": 5,
-    "max_wall": 1.23,
-    "date": "2026-12-25"
+    "max_wall": 0.85,
+    "date": "2026-12-26"
    },
    "chr10/xpehh,xpnsl,rsb/separate/1": {
-    "wall": 1.54,
-    "load": 0.06,
-    "scan": 1.49,
-    "maxrss_mib": 63.6,
+    "wall": 1.08,
+    "load": 0.03,
+    "scan": 1.05,
+    "maxrss_mib": 59.6,
     "n": 5,
-    "max_wall": 1.59,
-    "date": "2026-12-25"
+    "max_wall": 1.2,
+    "date": "2026-12-26"
    },
    "chr10/unphased/ihs/1": {
-    "wall": 0.62,
-    "load": 0.04,
-    "scan": 0.58,
-    "maxrss_mib": 75.2,
+    "wall": 0.49,
+    "load": 0.03,
+    "scan": 0.46,
+    "maxrss_mib": 70.9,
     "n": 5,
-    "max_wall": 0.63,
-    "date": "2026-12-25"
+    "max_wall": 0.54,
+    "date": "2026-12-26"
    },
    "chr10/unphased/ihs,nsl/1": {
-    "wall": 1.02,
-    "load": 0.05,
-    "scan": 0.98,
-    "maxrss_mib": 74.8,
+    "wall": 0.8,
+    "load": 0.03,
+    "scan": 0.76,
+    "maxrss_mib": 74.1,
     "n": 5,
-    "max_wall": 1.08,
-    "date": "2026-12-25"
+    "max_wall": 0.81,
+    "date": "2026-12-26"
    },
    "chr10/unphased/rsb/1": {
-    "wall": 0.59,
-    "load": 0.06,
-    "scan": 0.54,
-    "maxrss_mib": 60.3,
+    "wall": 0.42,
+    "load": 0.04,
+    "scan": 0.39,
+    "maxrss_mib": 58.9,
     "n": 5,
-    "max_wall": 0.61,
-    "date": "2026-12-25"
+    "max_wall": 0.5,
+    "date": "2026-12-26"
    },
    "chr10/unphased/xpehh,xpnsl,rsb/1": {
-    "wall": 1.04,
-    "load": 0.06,
-    "scan": 0.98,
-    "maxrss_mib": 139.3,
+    "wall": 0.67,
+    "load": 0.04,
+    "scan": 0.63,
+    "maxrss_mib": 137.8,
     "n": 5,
-    "max_wall": 1.06,
-    "date": "2026-12-25"
+    "max_wall": 0.68,
+    "date": "2026-12-26"
    },
    "genome/ihs/44": {
-    "wall": 1.17,
-    "load": 0.23,
-    "scan": 0.89,
-    "maxrss_mib": 590.2,
+    "wall": 0.94,
+    "load": 0.24,
+    "scan": 0.64,
+    "maxrss_mib": 591.4,
     "n": 5,
-    "max_wall": 1.18,
-    "date": "2026-12-25"
+    "max_wall": 0.99,
+    "date": "2026-12-26"
    },
    "genome/nsl/44": {
-    "wall": 0.78,
+    "wall": 0.67,
     "load": 0.25,
-    "scan": 0.48,
-    "maxrss_mib": 523.7,
+    "scan": 0.37,
+    "maxrss_mib": 531.5,
     "n": 5,
-    "max_wall": 0.83,
-    "date": "2026-12-25"
+    "max_wall": 0.74,
+    "date": "2026-12-26"
    },
    "genome/ihs,nsl/44": {
-    "wall": 1.53,
-    "load": 0.23,
-    "scan": 1.25,
-    "maxrss_mib": 729.2,
-    "n": 5,
-    "max_wall": 2.21,
-    "date": "2026-12-25"
-   },
-   "genome/ihh12/44": {
     "wall": 1.22,
     "load": 0.25,
-    "scan": 0.92,
-    "maxrss_mib": 574.8,
+    "scan": 0.91,
+    "maxrss_mib": 737.8,
     "n": 5,
-    "max_wall": 1.24,
-    "date": "2026-12-25"
+    "max_wall": 2.2,
+    "date": "2026-12-26"
+   },
+   "genome/ihh12/44": {
+    "wall": 1.12,
+    "load": 0.24,
+    "scan": 0.82,
+    "maxrss_mib": 562.3,
+    "n": 5,
+    "max_wall": 1.14,
+    "date": "2026-12-26"
    },
    "genome/h12/44": {
-    "wall": 0.37,
-    "load": 0.25,
-    "scan": 0.1,
-    "maxrss_mib": 510.8,
+    "wall": 0.36,
+    "load": 0.24,
+    "scan": 0.09,
+    "maxrss_mib": 483.7,
     "n": 5,
     "max_wall": 0.38,
-    "date": "2026-12-25"
+    "date": "2026-12-26"
    },
    "genome/ihs,nsl,ihh12,h12/44": {
-    "wall": 2.58,
+    "wall": 2.15,
     "load": 0.25,
-    "scan": 2.2800000000000002,
-    "maxrss_mib": 713.7,
+    "scan": 1.84,
+    "maxrss_mib": 739.1,
     "n": 5,
-    "max_wall": 3.01,
-    "date": "2026-12-25"
+    "max_wall": 2.19,
+    "date": "2026-12-26"
    },
    "genome/xpehh/44": {
-    "wall": 1.13,
-    "load": 0.27,
-    "scan": 0.8,
-    "maxrss_mib": 650.0,
+    "wall": 0.92,
+    "load": 0.26,
+    "scan": 0.6,
+    "maxrss_mib": 654.9,
     "n": 5,
-    "max_wall": 1.24,
-    "date": "2026-12-25"
+    "max_wall": 0.98,
+    "date": "2026-12-26"
    },
    "genome/xpnsl/44": {
-    "wall": 0.9,
-    "load": 0.25,
-    "scan": 0.59,
-    "maxrss_mib": 578.9,
+    "wall": 0.82,
+    "load": 0.27,
+    "scan": 0.49,
+    "maxrss_mib": 612.5,
     "n": 5,
-    "max_wall": 0.95,
-    "date": "2026-12-25"
+    "max_wall": 1.91,
+    "date": "2026-12-26"
    },
    "genome/rsb/44": {
-    "wall": 1.27,
-    "load": 0.25,
-    "scan": 0.96,
-    "maxrss_mib": 681.1,
+    "wall": 1.04,
+    "load": 0.26,
+    "scan": 0.71,
+    "maxrss_mib": 692.6,
     "n": 5,
-    "max_wall": 1.3,
-    "date": "2026-12-25"
+    "max_wall": 1.41,
+    "date": "2026-12-26"
    },
    "genome/xpehh,xpnsl/44": {
-    "wall": 1.56,
-    "load": 0.25,
-    "scan": 1.25,
-    "maxrss_mib": 804.2,
+    "wall": 1.2,
+    "load": 0.26,
+    "scan": 0.88,
+    "maxrss_mib": 887.4,
     "n": 5,
-    "max_wall": 2.73,
-    "date": "2026-12-25"
+    "max_wall": 3.83,
+    "date": "2026-12-26"
    },
    "genome/xpehh,xpnsl,rsb/44": {
-    "wall": 2.56,
-    "load": 0.25,
-    "scan": 2.24,
-    "maxrss_mib": 1018.5,
+    "wall": 2.17,
+    "load": 0.28,
+    "scan": 1.82,
+    "maxrss_mib": 1149.9,
     "n": 5,
-    "max_wall": 7.61,
-    "date": "2026-12-25"
+    "max_wall": 7.31,
+    "date": "2026-12-26"
    },
    "genome/xpehh,xpnsl,rsb/separate/44": {
-    "wall": 2.81,
-    "load": 0.25,
-    "scan": 2.48,
-    "maxrss_mib": 678.7,
+    "wall": 2.24,
+    "load": 0.27,
+    "scan": 1.9,
+    "maxrss_mib": 744.2,
     "n": 5,
-    "max_wall": 8.11,
-    "date": "2026-12-25"
+    "max_wall": 6.94,
+    "date": "2026-12-26"
    },
    "genome/unphased/ihs/44": {
-    "wall": 1.2,
-    "load": 0.25,
-    "scan": 0.87,
-    "maxrss_mib": 671.7,
+    "wall": 0.99,
+    "load": 0.23,
+    "scan": 0.69,
+    "maxrss_mib": 692.5,
     "n": 5,
-    "max_wall": 1.29,
-    "date": "2026-12-25"
+    "max_wall": 1.03,
+    "date": "2026-12-26"
    },
    "genome/unphased/ihs,nsl/44": {
-    "wall": 1.79,
-    "load": 0.22,
-    "scan": 1.48,
-    "maxrss_mib": 670.0,
+    "wall": 1.49,
+    "load": 0.24,
+    "scan": 1.17,
+    "maxrss_mib": 693.3,
     "n": 5,
-    "max_wall": 1.82,
-    "date": "2026-12-25"
+    "max_wall": 1.69,
+    "date": "2026-12-26"
    },
    "genome/unphased/rsb/44": {
-    "wall": 1.13,
-    "load": 0.24,
-    "scan": 0.83,
-    "maxrss_mib": 674.9,
+    "wall": 0.94,
+    "load": 0.26,
+    "scan": 0.61,
+    "maxrss_mib": 689.9,
     "n": 5,
-    "max_wall": 1.19,
-    "date": "2026-12-25"
+    "max_wall": 1.22,
+    "date": "2026-12-26"
    },
    "genome/unphased/xpehh,xpnsl,rsb/44": {
-    "wall": 2.32,
-    "load": 0.24,
-    "scan": 2.01,
-    "maxrss_mib": 1072.2,
+    "wall": 2.09,
+    "load": 0.26,
+    "scan": 1.77,
+    "maxrss_mib": 1191.8,
     "n": 5,
-    "max_wall": 7.46,
-    "date": "2026-12-25"
+    "max_wall": 6.81,
+    "date": "2026-12-26"
    }
   }
  },
  "reproduce": {
-  "date": "2026-12-25",
+  "date": "2026-12-26",
   "threads": 44,
   "selscan": "3.2.0",
-  "houki": "1.3.0+18d3a493c3@2026-12-24",
-  "text": "1000 Genomes chr22, YRI, 240 haplotypes; iHS, unstandardised; 44 threads\ntool               wall (s)   peak (MiB)       loci\nhouki                  0.09           84     125371\nselscan 3.2.0          2.12           70     125371\n\nselscan takes 24 times as long as houki.\nOf 125371 selscan loci, 125371 are in houki's output; iHH1 and iHH0 are within 1% of\nselscan's at 100.00% of them; the largest difference in iHS is 5.0e-06."
+  "houki": "1.3.0+18d3a493c3@2026-12-26",
+  "text": "1000 Genomes chr22, YRI, 240 haplotypes; iHS, unstandardised; 44 threads\ntool               wall (s)   peak (MiB)       loci\nhouki                  0.08           21     125371\nselscan 3.2.0          2.20           72     125371\n\nselscan takes 28 times as long as houki.\nOf 125371 selscan loci, 125371 are in houki's output; iHH1 and iHH0 are within 1% of\nselscan's at 100.00% of them; the largest difference in iHS is 5.0e-06."
  },
  "second": {
   "host": {
