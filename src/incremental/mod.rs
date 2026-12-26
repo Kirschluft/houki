@@ -33,11 +33,15 @@
 //! | `LargestFamilies` | `IncrementalTop` | iHH12 | pairs, and its largest families |
 //! | `Genotypes` | `IncrementalGeno` | unphased iHS, nSL | pairs by the core's genotype |
 //! | `GenotypePops` | `IncrementalGenoPops` | unphased XP-EHH, XP-nSL | pairs of individuals within each population and pooled |
+//!
+//! On wide panels `Alleles` has an equal that is not an `Engine`: `Grouped`
+//! runs the same step over groups of haplotypes in place of haplotypes.
 
 mod alleles;
 pub(crate) mod cores;
 mod geno;
 mod geno_pops;
+mod grouped;
 mod pops;
 mod top;
 mod walk;
@@ -45,6 +49,8 @@ mod walk;
 pub use alleles::Alleles;
 pub use geno::Genotypes;
 pub use geno_pops::GenotypePops;
+pub(crate) use grouped::Grouped;
+pub use grouped::{GroupedUse, Grouping};
 pub use pops::Pops;
 pub use top::{LargestFamilies, PairsTop};
 pub(crate) use walk::{BIG, big_maxima, reach_left_big, reach_right_big};
@@ -85,6 +91,15 @@ pub trait Rule: Split {
     /// What an integrator reads of core `c`, with `d` the committed
     /// divergence column (iHH12 recounts a core from it).
     fn read_state(state: &mut Self::State, c: usize, d: &[u32]) -> Self::Sums;
+    /// `LazyEngine::drive_alone` of `Engine<Self>`.
+    fn drive_alone<M: Members<Engine = Engine<Self>, Pairs = Self::Sums>>(
+        p: &Panel,
+        order: &[usize],
+        ncores: usize,
+        members: &mut M,
+    ) {
+        crate::scan::drive(p, order, ncores, members)
+    }
 }
 
 /// The incremental engine of rule `R`: the PBWT columns, each core's state,
@@ -267,6 +282,15 @@ impl<R: Rule> LazyEngine for Engine<R> {
         let visited = self.visited(c);
         let d = &self.columns.pbwt.d;
         (R::read_state(&mut self.states[c], c, d), visited)
+    }
+
+    fn drive_alone<M: Members<Engine = Self, Pairs = Self::Sums>>(
+        p: &Panel,
+        order: &[usize],
+        ncores: usize,
+        members: &mut M,
+    ) {
+        R::drive_alone(p, order, ncores, members)
     }
 
     fn drive_team<M: Members<Engine = Self, Pairs = Self::Sums>>(

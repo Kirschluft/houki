@@ -412,6 +412,7 @@ impl Statistic for Params {
     type Out = Locus;
     type Half = Half;
     const TEAMS: Option<Teams> = Some(Teams::CACHE);
+    const GROUPED: bool = true;
 
     fn reach(&self) -> Reach {
         Reach::bp(self.max_extend_bp)
@@ -450,6 +451,7 @@ impl Statistic for IhsNsl {
     type Out = (Locus, Locus);
     type Half = (Half, Half);
     const TEAMS: Option<Teams> = Some(Teams::CACHE);
+    const GROUPED: bool = true;
 
     fn reach(&self) -> Reach {
         self.ihs.reach().union(self.nsl.reach())
@@ -495,6 +497,7 @@ mod tests {
     //! scan against brute force on random panels.
 
     use super::*;
+    use crate::incremental::{GroupedUse, Grouping};
     use crate::integrate::UNLIMITED;
     use crate::testutil::{HAND, brute_ihs, close, identical, ihs_params, panel, random_panel};
 
@@ -562,6 +565,26 @@ mod tests {
 
     #[test]
     fn scan_matches_brute_force() {
+        scan_equals_brute_force();
+    }
+
+    #[test]
+    fn grouped_scan_matches_brute_force() {
+        // Over groups of haplotypes to the end, and left on the way.
+        for leave in [0, 3] {
+            let grouping = Grouping {
+                leave,
+                ..Grouping::ON
+            };
+            grouping.with(scan_equals_brute_force);
+            let used = GroupedUse::take();
+            // The trace build integrates eagerly, without groups.
+            let grouped = used.tasks > 0 && (used.left > 0) == (leave > 0);
+            assert!(grouped || crate::trace::ENABLED);
+        }
+    }
+
+    fn scan_equals_brute_force() {
         // 70 haplotypes crosses a u64 word boundary in the bitset.
         for (seed, m) in [(1, 8), (2, 12), (3, 30), (4, 70)] {
             let p = random_panel(seed, m, 60);

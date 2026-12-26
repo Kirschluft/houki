@@ -2,6 +2,7 @@
 //! options are checked. The command line (src/main.rs) only builds the specs.
 
 use crate::garud::GarudParams;
+use crate::incremental::GroupedUse;
 use crate::input::{FloorReport, GeneticMap, Vcf, VcfFilter, read_vcf, read_vcf_many};
 use crate::integrate::ihh12::Ihh12Params;
 use crate::integrate::ihs::IhsNsl;
@@ -1248,12 +1249,12 @@ where
     let rows = Rows::new(panels, stats, &keep, &ordered);
     // A panic in a scan worker, for the test of how the run ends then.
     let fail = std::env::var_os("HOUKI_TEST_PANIC").is_some();
-    let peak = std::thread::scope(|sc| {
+    let (peak, grouped) = std::thread::scope(|sc| {
         let writer = sc.spawn(|| ordered.run(&mut files));
         // Closed also when a worker panics: the writer waits for the close,
         // and the scope for the writer, so the run would never end.
         let closing = CloseOnDrop(&ordered);
-        scan_chunks(
+        let grouped = scan_chunks(
             panels,
             &schedule,
             s,
@@ -1266,11 +1267,15 @@ where
             },
         );
         drop(closing);
-        writer.join().expect("the writer thread panicked")
+        let peak = writer.join().expect("the writer thread panicked");
+        (peak, grouped)
     });
     drop(rows);
     progress.finish();
     let t_scan = t_scan_start.elapsed().as_secs_f64();
+    if let Some(line) = grouped_line(&grouped) {
+        log.detail(format!("{label}{line}"));
+    }
     let t_write_start = Instant::now();
     let peak = close_outputs(files, stats, peak)?;
     let t_write = t_write_start.elapsed().as_secs_f64();
@@ -1371,6 +1376,19 @@ fn plan_line(label: &str, schedule: &Schedule, panels: &[Panel]) -> String {
             panels.len()
         )
     }
+}
+
+/// The report's line on a pass scanned by groups of haplotypes
+/// (`incremental::Grouped`), if it was.
+fn grouped_line(used: &GroupedUse) -> Option<String> {
+    let GroupedUse { tasks, left, most } = *used;
+    let after = match left {
+        0 => String::new(),
+        _ => format!(", too many in {left}, which went on without"),
+    };
+    (tasks > 0).then(|| {
+        format!("{tasks} task(s) scanned groups of haplotypes, at most {most} at a site{after}")
+    })
 }
 
 /// Each statistic's output file, its header written.

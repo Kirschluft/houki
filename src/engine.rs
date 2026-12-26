@@ -40,6 +40,18 @@ pub trait LazyEngine {
     /// The sums of the core of step `c`, which is not retired, and the splits
     /// applied to it at the last step (counted only in a counters build).
     fn sums(&mut self, c: usize) -> (Self::Sums, u64);
+    /// Scan with this engine on the calling thread: `scan::drive`, unless
+    /// the engine has a cheaper equal for the panel.
+    fn drive_alone<M: crate::scan::Members<Engine = Self, Pairs = Self::Sums>>(
+        p: &crate::panel::Panel,
+        order: &[usize],
+        ncores: usize,
+        members: &mut M,
+    ) where
+        Self: Sized,
+    {
+        crate::scan::drive(p, order, ncores, members)
+    }
     /// `scan::drive` with this engine on a team of `k` threads that split
     /// the haplotypes (src/team.rs). An engine without a team step runs on
     /// the calling thread alone.

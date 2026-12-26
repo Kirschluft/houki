@@ -3133,6 +3133,39 @@ fn a_run_ends_when_a_worker_panics_and_goes_on_without_stderr() {
     );
 }
 
+/// The scan by groups of haplotypes (HOUKI_TEST_GROUPED makes it, on any
+/// panel) writes what the plain scan does, whether it keeps its groups or
+/// leaves them, and the log says so.
+#[test]
+fn grouped_scans_write_the_same_files_and_are_logged() {
+    let d = dir("grouped");
+    let vcf = fixture();
+    let scan = |grouping: &str, threads: &str| {
+        let r = Command::new(env!("CARGO_BIN_EXE_houki"))
+            .current_dir(&d)
+            .args(["--ihs", "--nsl", vcf.to_str().unwrap(), "--out", "g"])
+            .args(["--threads", threads])
+            .env("HOUKI_TEST_GROUPED", grouping)
+            .output()
+            .unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        let read = |name: &str| std::fs::read_to_string(d.join(name)).unwrap();
+        (read("g.ihs.out"), read("g.nsl.out"), read("g.log"))
+    };
+    let said = "scanned groups of haplotypes, at most";
+    let (ihs, nsl, log) = scan("off", "1");
+    assert!(ihs.lines().count() > 10 && !log.contains(said), "{log}");
+    for (grouping, left) in [("0:0", false), ("0:2", true), ("on", true)] {
+        for threads in ["1", "3"] {
+            let what = format!("{grouping}, {threads} threads");
+            let (a, b, log) = scan(grouping, threads);
+            assert!(a == ihs && b == nsl, "{what}");
+            assert!(log.contains(said), "{what}: {log}");
+            assert_eq!(log.contains("which went on without"), left, "{what}: {log}");
+        }
+    }
+}
+
 /// Run houki with standard error closed (`2>&-`), where a shell is there
 /// to close it; elsewhere with a pipe whose reader has gone.
 fn without_stderr(cwd: &Path, args: &[&str]) -> Option<i32> {

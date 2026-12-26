@@ -126,10 +126,12 @@ records the prefix counts that the pair-count engines read.
 The pair-count engines implement [`LazyEngine`](../src/engine.rs#L20). At
 each site, they update the pair counts of every active core and report
 which cores changed. One engine,
-[`Engine`](../src/incremental/mod.rs#L92), does this for every statistic,
-and a [`Rule`](../src/incremental/mod.rs#L75) says what a core keeps and
-what a split takes away. The rule for iHS and nSL,
-[`Alleles`](../src/incremental/alleles.rs#L14), keeps each core's pair
+[`Engine`](../src/incremental/mod.rs#L107), does this for every statistic,
+and a [`Rule`](../src/incremental/mod.rs#L81) says what a core keeps and
+what a split takes away. On wide panels iHS and nSL use a second engine,
+which works on groups of haplotypes and is described below. The rule for
+iHS and nSL,
+[`Alleles`](../src/incremental/alleles.rs#L15), keeps each core's pair
 count per allele and subtracts what each split loses. At each site, before
 the PBWT update, it works on the previous order (`a`, `d`).
 
@@ -157,6 +159,31 @@ the PBWT update, it works on the previous order (`a`, `d`).
 [`for_each_segment`](../src/incremental/walk.rs#L30) finds the splits and
 their runs of cores, in the same way for every rule.
 
+### Groups of haplotypes
+
+On a wide panel, most neighbours in the sorted order carry the same
+alleles over the whole stretch that any active core still looks at. Take
+the oldest core whose curve is still being integrated. Neighbours whose
+`d` is no later than that core agree at every site since it, so no active
+core has a family that ends between them. From 10,000 haplotypes on, iHS
+and nSL keep one entry for each such group, with its size, and for each
+haplotype only the number of its group
+([`Grouped`](../src/incremental/grouped.rs#L304)).
+
+At a site, the scan counts the carriers of the rarer allele in each group
+and cuts the groups that hold both alleles in two. It then updates the
+order and the pair counts over the groups in the way described above, with
+sizes in place of positions. A split takes zeros × ones pairs, which the
+sizes give, so the pair counts are the same and the output is unchanged.
+As old cores finish, neighbouring groups that no core can tell apart any
+more are merged.
+
+A site then costs the count of its rarer allele plus the number of groups,
+not the number of haplotypes. How many groups there are depends on the
+data. Once they number more than a sixth of the haplotypes, the labels
+cost more than they save, and the scan goes on without them, from the same
+order, to the end of its task.
+
 ### Integrating only where EHH changes
 
 A core's EHH changes only at its first step and at the sites where its
@@ -176,7 +203,7 @@ The rules of each statistic live in an integrator. The scan uses
 [`LazyIntegrator`](../src/integrate/mod.rs#L384). The trace build and the
 tests use [`Integrator`](../src/integrate/mod.rs#L244), which visits every
 core at every step. [`Steps`](../src/integrate/steps.rs#L9) holds the
-shared step lengths, and [`halves`](../src/scan/drive.rs#L58) runs one
+shared step lengths, and [`halves`](../src/scan/drive.rs#L59) runs one
 direction of a chunk. Each allele's curve stops at the EHH cutoff, the
 core stops when both have, and gap scaling, `--max-extend` and truncation
 at chromosome ends apply as in a step-by-step integration.
@@ -185,7 +212,7 @@ at chromosome ends apply as in a step-by-step integration.
 a step comes from a [`Distance`](../src/integrate/ihs.rs#L43), which is
 [`Physical`](../src/integrate/ihs.rs#L61) in Mb, or
 [`Genetic`](../src/integrate/ihs.rs#L80) from `--map`. How far a curve may
-reach is always physical. [`Nsl`](../src/integrate/nsl.rs#L60) counts
+reach is always physical. [`Nsl`](../src/integrate/nsl.rs#L68) counts
 steps in sites. Every statistic shares one
 [`Gaps`](../src/integrate/mod.rs#L25). `--gap-scale` shortens a step
 across a long gap, with a formula that depends on what the step measures,
@@ -206,11 +233,11 @@ the chicken panel. The trace build integrates step by step.
 ### Several statistics in one pass
 
 iHS and nSL count the same pairs, by the core's allele, so
-`houki --ihs --nsl` scans once ([`IhsNsl`](../src/integrate/ihs.rs#L444)).
+`houki --ihs --nsl` scans once ([`IhsNsl`](../src/integrate/ihs.rs#L445)).
 One PBWT and one engine per direction ([`drive`](../src/scan/drive.rs#L1))
 hand each core's changed counts to both integrators
-([`Members`](../src/scan/drive.rs#L14), a pair of
-[`Lazy`](../src/scan/drive.rs#L37)), each with its own step lengths and
+([`Members`](../src/scan/drive.rs#L15), a pair of
+[`Lazy`](../src/scan/drive.rs#L38)), each with its own step lengths and
 stops. A core leaves the engine when both are done with it. The chunk
 overlap covers both reaches ([`Reach`](../src/integrate/mod.rs#L313)`::Both`,
 the reach in bp and in sites). The output is byte-identical to separate
@@ -264,7 +291,7 @@ Chromosomes are independent. Each is split into chunks, and each chunk
 into two tasks, one per direction, because a core's rightward and leftward
 curves share nothing until its locus is joined. The tasks of all
 chromosomes share one queue in output order
-([`scan_panels`](../src/schedule.rs#L707)), so a thread moves on to another
+([`scan_panels`](../src/schedule.rs#L861)), so a thread moves on to another
 chromosome instead of waiting behind a short one. Of a chunk's two
 directions, the longer is taken first.
 
@@ -275,13 +302,13 @@ Large chunks come first and small ones fill the end, and since each chunk
 re-reads its overlap, a few large chunks cost least. No chunk is larger
 than an equal share of all sites, or smaller than half its overlap, unless
 the input is too short to give every thread a task at that size
-([`plan_panels`](../src/schedule.rs#L150)).
+([`plan_panels`](../src/schedule.rs#L160)).
 
 A chunk must also read the sites its cores' curves can reach beyond its
 edges. A finite `--max-extend` bounds that reach, so the overlap is
 bounded too. Each statistic states its reach
 ([`Statistic`](../src/scan/mod.rs#L1)), in bp for iHS and in sites for
-nSL, and [`extend_bounds`](../src/schedule.rs#L25) turns it into the sites
+nSL, and [`extend_bounds`](../src/schedule.rs#L28) turns it into the sites
 to read. Each direction needs only its own side. A core's families depend
 only on the sites from the core on, so the rightward scan of a chunk can
 start at its first core. Overlap sites update the PBWT but start no cores,
@@ -291,13 +318,22 @@ bound and runs on one thread.
 
 A task works on about 20 bytes per haplotype, for the PBWT's columns and
 the prefix counts. No more tasks run at once than the last-level cache
-holds ([`Schedule`](../src/schedule.rs#L290)). Beyond that, they compete
-for memory bandwidth, and more threads would be slower. When this, or a
-short input, leaves at least a team's worth or half of the threads idle,
-and there are at least 100,000 haplotypes, a team of threads shares one
-task instead ([`choose_teams`](../src/schedule.rs#L531)). On 8 threads and
-a 36 MB cache, which holds one task of 1,000,000 haplotypes, that is one
-team of 8. The team splits the PBWT order into blocks, one per thread
+holds ([`Schedule`](../src/schedule.rs#L335)). Beyond that, they compete
+for memory bandwidth, and more threads would be slower. A task that scans
+groups of haplotypes reads the labels of a site's carriers, not whole
+columns, and is counted as 2 bytes per haplotype, so many more of them run
+at once. Each runs on one thread, and on a short input its chunks are at
+least a quarter of the overlap.
+
+When the cache, or a short input, leaves at least a team's worth or half
+of the threads idle, and there are at least 100,000 haplotypes, a team of
+threads shares one task instead
+([`choose_teams`](../src/schedule.rs#L677)). On 8 threads and a 36 MB
+cache, which holds one task of 1,000,000 haplotypes, that is one team of
+8. iHS and nSL take teams only on a short input whose haplotypes fall into
+many groups, which the plan finds by counting the distinct haplotypes over
+64 sites in four places, and under `--team`. The team splits the PBWT
+order into blocks, one per thread
 ([`team.rs`](../src/team.rs)), and at each site every thread does three
 things.
 
@@ -357,18 +393,19 @@ populations are then scanned one after another, each on all threads.
 ### Cost
 
 Per site, the scan costs one pass over the haplotypes for the PBWT and the
-change positions, one update per split, and one integrator step per core
-whose pairs changed. On the 100-haplotype benchmark panel `dense`, the
+change positions, or over the rarer allele's carriers and the groups where
+it scans by groups, then one update per split and one integrator step per
+core whose pairs changed. On the 100-haplotype benchmark panel `dense`, the
 family walk (below) makes 3.42 × 10⁹ family visits and 1.94 × 10⁸
 integrator steps. The incremental scan makes 1.91 × 10⁷ split updates and
 1.67 × 10⁷ steps, in 5.5% of the processor cycles.
 
 ## The family walk
 
-[`FamilyWalk`](../src/engine.rs#L86) lists every family of every active
+[`FamilyWalk`](../src/engine.rs#L98) lists every family of every active
 core at every site instead of updating counts. It is kept for the work
 trace and for statistics that need the family lists themselves, and it
-implements [`PairEngine`](../src/engine.rs#L59). At each site, it does
+implements [`PairEngine`](../src/engine.rs#L71). At each site, it does
 five things.
 
 1. **Update the PBWT.**
@@ -415,8 +452,10 @@ The modules, in the order data flows through them:
   `FamilyWalk`.
 - `incremental/` has the pair-count engine `Engine` and its rules, one
   file each: `Alleles` (iHS, nSL), `Pops` (XP), `LargestFamilies` (iHH12),
-  `Genotypes` (unphased iHS, nSL) and `GenotypePops` (unphased XP). It also has the split walk
-  and the bit sets of the cores still integrated and of those a step changed.
+  `Genotypes` (unphased iHS, nSL) and `GenotypePops` (unphased XP). It
+  also has `Grouped`, the engine of iHS and nSL over groups of haplotypes,
+  the split walk, and the bit sets of the cores still integrated and of
+  those a step changed.
 - `families.rs` has the family walk's descent, used by the trace build.
 - `integrate/` has the `Integrator` and `LazyIntegrator` traits, the
   shared step lengths, and one file per statistic with its rules and its
@@ -427,8 +466,9 @@ The modules, in the order data flows through them:
   tests (`eager.rs`).
 - `cores.rs` counts the physical cores a run may use, the default for
   `--threads` and the most that the scan and the load start.
-- `schedule.rs` plans the chunks, decides how many tasks run at once and
-  on which teams, and holds the shared queue.
+- `schedule.rs` plans the chunks, decides how many tasks run at once,
+  whether they scan by groups and on which teams, and holds the shared
+  queue.
 - `team.rs` runs one direction's scan, or H12's columns, on a team of
   threads that split the haplotypes.
 - `garud.rs` computes H1, H12, H123 and H2/H1 in windows of sites.

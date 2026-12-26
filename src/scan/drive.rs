@@ -5,6 +5,7 @@
 
 use crate::counters;
 use crate::engine::LazyEngine;
+use crate::incremental::{Grouped, Incremental};
 use crate::integrate::{LazyIntegrator, Steps};
 use crate::panel::Panel;
 
@@ -171,13 +172,62 @@ impl<A: Members, B: Members<Pairs = A::Pairs>> Members for (A, B) {
 /// the first `ncores` steps are cores; the scan stops once every core is
 /// done for every member.
 pub fn drive<M: Members>(p: &Panel, order: &[usize], ncores: usize, members: &mut M) {
+    let mut at = Reached::default();
+    let mut engine = M::Engine::for_panel(p);
+    steps(&mut engine, p, order, ncores, members, &mut at, |_| false);
+    members.finish(at.lo, at.last);
+}
+
+/// `drive` over groups of haplotypes, and without them from the step at
+/// which they are too many (`Grouped`).
+pub fn drive_grouped<M: Members<Engine = Incremental, Pairs = [u64; 2]>>(
+    p: &Panel,
+    order: &[usize],
+    ncores: usize,
+    members: &mut M,
+) {
+    let mut at = Reached::default();
+    let mut engine = Grouped::for_panel(p);
+    steps(&mut engine, p, order, ncores, members, &mut at, |e| {
+        e.crowded()
+    });
+    let left = engine.crowded();
+    engine.used(left).add();
+    if left {
+        let mut engine = engine.ungroup();
+        steps(&mut engine, p, order, ncores, members, &mut at, |_| false);
+    }
+    members.finish(at.lo, at.last);
+}
+
+/// How far one direction's scan has come.
+#[derive(Default)]
+struct Reached {
+    /// Its next step.
+    step: usize,
+    /// The oldest core not done.
+    lo: usize,
+    /// The last step taken.
+    last: usize,
+}
+
+/// `drive`'s steps from `at` on, with `engine`: to the end, or up to the
+/// step after which `stop(engine)` is true.
+#[inline(always)]
+fn steps<E: LazyEngine<Sums = M::Pairs>, M: Members>(
+    engine: &mut E,
+    p: &Panel,
+    order: &[usize],
+    ncores: usize,
+    members: &mut M,
+    at: &mut Reached,
+    stop: impl Fn(&E) -> bool,
+) {
     let nsites = order.len();
     let ncores = ncores.min(nsites);
-    let mut engine = M::Engine::for_panel(p);
-
-    let mut lo = 0usize; // oldest core not done
-    let mut last = 0usize;
-    for step in 0..nsites {
+    let mut lo = at.lo;
+    let mut last = at.last;
+    for step in at.step..nsites {
         while lo < ncores && lo < step && members.done(lo) {
             lo += 1;
         }
@@ -216,8 +266,13 @@ pub fn drive<M: Members>(p: &Panel, order: &[usize], ncores: usize, members: &mu
             members.change(p, c, step, site, pairs);
         }
         members.after(p, step, site);
+        if stop(engine) {
+            at.step = step + 1;
+            break;
+        }
     }
-    members.finish(lo, last);
+    at.lo = lo;
+    at.last = last;
 }
 
 /// `drive` on the team the scheduler set for this thread (`team::size`), or
@@ -227,7 +282,7 @@ fn drive_here<M: Members>(p: &Panel, order: &[usize], ncores: usize, members: &m
     if team > 1 {
         M::Engine::drive_team(p, order, ncores, members, team);
     } else {
-        drive(p, order, ncores, members);
+        M::Engine::drive_alone(p, order, ncores, members);
     }
 }
 

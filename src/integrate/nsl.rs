@@ -43,6 +43,7 @@ impl Statistic for NslParams {
     type Out = Locus;
     type Half = Half;
     const TEAMS: Option<Teams> = Some(Teams::CACHE);
+    const GROUPED: bool = true;
 
     fn reach(&self) -> Reach {
         match self.max_extend_sites {
@@ -214,6 +215,7 @@ impl<H: Homozygosity> LazyIntegrator for Nsl<H> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::incremental::{GroupedUse, Grouping};
     use crate::testutil::{brute_nsl, close, random_panel};
 
     #[test]
@@ -247,6 +249,24 @@ mod tests {
 
     #[test]
     fn nsl_scan_matches_brute_force() {
+        scan_equals_brute_force();
+    }
+
+    #[test]
+    fn grouped_nsl_scan_matches_brute_force() {
+        // Over groups of haplotypes to the end, and left on the way.
+        for leave in [0, 3] {
+            let grouping = Grouping {
+                leave,
+                ..Grouping::ON
+            };
+            grouping.with(scan_equals_brute_force);
+            let used = GroupedUse::take();
+            assert!(used.tasks > 0 && (used.left > 0) == (leave > 0));
+        }
+    }
+
+    fn scan_equals_brute_force() {
         // Few haplotypes reach "all unique" within a few sites; many do not.
         for (seed, m) in [(1, 8), (2, 12), (3, 30), (4, 70)] {
             let p = random_panel(seed, m, 80);

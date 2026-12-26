@@ -35,6 +35,12 @@ follow [Semantic Versioning](https://semver.org/).
   Wide panels load in about half the time on many threads and hold less
   memory while they load. The load starts at most one thread per physical
   core, as the scan does, since more made it slower.
+- On panels of 10,000 haplotypes and more, iHS and nSL scan groups of
+  haplotypes that no locus still being integrated can tell apart. A site
+  then costs about the count of its rarer allele, not the number of
+  haplotypes, and wide simulated panels scan several times faster. Where a
+  panel has too many groups for that to pay, the scan goes on as before.
+  The outputs are unchanged.
 
 ### Fixed
 
