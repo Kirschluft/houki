@@ -2,6 +2,7 @@
 //! (VCF, map, iHS outputs) and output (.out, .norm, .windows, log tables)
 //! shares.
 
+use crate::inflate::{self, Inflater};
 use crate::output::{BGZF_EOF, bgzf};
 use flate2::bufread::MultiGzDecoder;
 use flate2::{Decompress, FlushDecompress, Status};
@@ -540,14 +541,15 @@ impl TextIn for ParallelText {
 pub struct BlockText<R> {
     input: R,
     /// `text[pos..end]` is inflated and unread. The rest is room for more,
-    /// kept initialised so that a block inflates into it as it is.
+    /// kept initialised so that a block inflates into it as it is, and holds
+    /// nothing: inflating may write past a block's text.
     text: Vec<u8>,
     pos: usize,
     end: usize,
     /// One compressed block, and its header's extra field.
     block: Vec<u8>,
     extra: Vec<u8>,
-    z: Decompress,
+    inflater: BlockInflater,
     /// The input has ended, or failed.
     done: bool,
 }
@@ -562,7 +564,7 @@ impl<R: Read> BlockText<R> {
             end: 0,
             block: Vec::new(),
             extra: Vec::new(),
-            z: Decompress::new(false),
+            inflater: BlockInflater::new(),
             done: false,
         }
     }
@@ -582,10 +584,17 @@ impl<R: Read> BlockText<R> {
             return Ok(false);
         };
         let end = self.end + len;
-        if end > self.text.len() {
-            self.text.resize(end.max(2 * self.text.len()), 0);
+        // Room past the block, for the decoder to overrun into.
+        let room = end + inflate::MARGIN;
+        if room > self.text.len() {
+            self.text.resize(room.max(2 * self.text.len()), 0);
         }
-        inflate_block(&mut self.z, &self.block, &mut self.text[self.end..end])?;
+        inflate_block(
+            &mut self.inflater,
+            &self.block,
+            &mut self.text[self.end..],
+            len,
+        )?;
         self.end = end;
         Ok(true)
     }
@@ -820,11 +829,62 @@ fn text_len(block: &[u8]) -> usize {
     u32::from_le_bytes(block[block.len() - 4..].try_into().unwrap()) as usize
 }
 
+/// What inflating BGZF blocks keeps between them: houki's own decoder, and
+/// flate2's for a block that it does not take.
+struct BlockInflater {
+    own: Inflater,
+    z: Decompress,
+}
+
+impl BlockInflater {
+    fn new() -> BlockInflater {
+        BlockInflater {
+            own: Inflater::new(),
+            z: Decompress::new(false),
+        }
+    }
+}
+
 /// Inflate a block (deflate data, then CRC32 and length of the text) into
-/// `out`, which has the length the block gives, and check both.
-fn inflate_block(z: &mut Decompress, block: &[u8], out: &mut [u8]) -> std::io::Result<()> {
+/// `text[..len]`, where `len` is the length the block gives, and check both.
+/// What `text` holds past `len` may be overwritten; `inflate::MARGIN` bytes
+/// of room there make decoding faster.
+///
+/// `inflate::Inflater` goes first. A block that it refuses, or whose text
+/// does not match, is decoded again by flate2, whose verdict and error
+/// message are taken.
+fn inflate_block(
+    d: &mut BlockInflater,
+    block: &[u8],
+    text: &mut [u8],
+    len: usize,
+) -> std::io::Result<()> {
     let (data, tail) = block.split_at(block.len() - 8);
     let want_crc = u32::from_le_bytes(tail[..4].try_into().unwrap());
+    if d.own.inflate(data, text) == Ok(len) && crc32(&text[..len]) == want_crc {
+        return Ok(());
+    }
+    inflate_flate2(&mut d.z, data, want_crc, &mut text[..len])?;
+    debug_assert!(
+        false,
+        "flate2 takes a block that inflate::Inflater does not"
+    );
+    Ok(())
+}
+
+fn crc32(text: &[u8]) -> u32 {
+    let mut crc = flate2::Crc::new();
+    crc.update(text);
+    crc.sum()
+}
+
+/// `inflate_block` by flate2 alone, into `out` of the block's text length.
+fn inflate_flate2(
+    z: &mut Decompress,
+    data: &[u8],
+    want_crc: u32,
+    out: &mut [u8],
+) -> std::io::Result<()> {
     z.reset(false);
     let before = z.total_out();
     let status = z.decompress(data, out, FlushDecompress::Finish);
@@ -838,9 +898,7 @@ fn inflate_block(z: &mut Decompress, block: &[u8], out: &mut [u8]) -> std::io::R
         Ok(_) => return Err(bad("deflate data ends early")),
         Err(e) => return Err(bad(&e.to_string())),
     }
-    let mut crc = flate2::Crc::new();
-    crc.update(&out[..written]);
-    if written != out.len() || crc.sum() != want_crc {
+    if written != out.len() || crc32(&out[..written]) != want_crc {
         return Err(bad("block length or CRC32 does not match"));
     }
     Ok(())
@@ -885,14 +943,18 @@ fn read_full(input: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
 /// every call, which over a batch of n blocks is quadratic -- at 1M
 /// haplotypes (8 MB batches) memset was 44% of the run's CPU time.
 pub fn inflate_blocks(blocks: &[Vec<u8>], recycle: &Recycle) -> std::io::Result<Vec<u8>> {
-    let mut text = recycle.take(blocks.iter().map(|b| text_len(b)).sum());
-    let mut z = Decompress::new(false);
+    let total = blocks.iter().map(|b| text_len(b)).sum();
+    // Room past the last block, for the decoder to overrun into. What it
+    // writes past any other lands where the next block's text goes.
+    let mut text = recycle.take(total + inflate::MARGIN);
+    let mut d = BlockInflater::new();
     let mut at = 0;
     for b in blocks {
-        let end = at + text_len(b);
-        inflate_block(&mut z, b, &mut text[at..end])?;
-        at = end;
+        let len = text_len(b);
+        inflate_block(&mut d, b, &mut text[at..], len)?;
+        at += len;
     }
+    text.truncate(total);
     Ok(text)
 }
 
@@ -1295,5 +1357,129 @@ mod tests {
         let mut back = Vec::new();
         block_text(&bgzf(&text)).read_to_end(&mut back).unwrap();
         assert!(back == text);
+    }
+
+    /// Blocks as `read_block` gives them (deflate data, CRC32, length) of
+    /// texts of several kinds, at several levels, with each block's text.
+    fn raw_blocks() -> Vec<(Vec<u8>, Vec<u8>)> {
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let mut random = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x >> 16
+        };
+        let mut texts = vec![vec![], b"x\n".to_vec(), vec![b'0'; BGZF_MAX_TEXT]];
+        texts.push((0..BGZF_MAX_TEXT).map(|_| random() as u8).collect());
+        texts.extend(sample(5000).chunks(0xff00).map(<[u8]>::to_vec));
+        for fields in [5, 100, 3000] {
+            let mut table = Vec::new();
+            while table.len() < 0xff00 {
+                for i in 0..fields {
+                    let a = if random() % 50 == 0 { "0|1" } else { "0|0" };
+                    table.extend_from_slice(a.as_bytes());
+                    table.push(if i + 1 < fields { b'\t' } else { b'\n' });
+                }
+            }
+            table.truncate(0xff00);
+            texts.push(table);
+        }
+        let mut blocks = Vec::new();
+        for text in texts {
+            for level in [0, 1, 6, 9] {
+                let mut data = vec![0; 2 * text.len() + 1000];
+                let mut z = flate2::Compress::new(flate2::Compression::new(level), false);
+                let status = z.compress(&text, &mut data, flate2::FlushCompress::Finish);
+                assert_eq!(status.unwrap(), Status::StreamEnd);
+                data.truncate(z.total_out() as usize);
+                data.extend(crc32(&text).to_le_bytes());
+                data.extend((text.len() as u32).to_le_bytes());
+                blocks.push((data, text.clone()));
+            }
+        }
+        blocks
+    }
+
+    /// `block` by flate2 alone: the text, or the error's message.
+    fn by_flate2(block: &[u8]) -> Result<Vec<u8>, String> {
+        let (data, tail) = block.split_at(block.len() - 8);
+        let crc = u32::from_le_bytes(tail[..4].try_into().unwrap());
+        let mut out = vec![0; text_len(block)];
+        inflate_flate2(&mut Decompress::new(false), data, crc, &mut out)
+            .map_err(|e| e.to_string())?;
+        Ok(out)
+    }
+
+    #[test]
+    fn inflate_block_gives_flate2s_text() {
+        let mut d = BlockInflater::new();
+        for (block, text) in raw_blocks() {
+            let len = text_len(&block);
+            assert!(by_flate2(&block).unwrap() == text);
+            for slack in [0, 1, inflate::MARGIN, 1000] {
+                let mut out = vec![0xA5; len + slack];
+                inflate_block(&mut d, &block, &mut out, len).unwrap();
+                assert!(out[..len] == text, "{len} bytes, {slack} spare");
+            }
+        }
+        // Through a batch, where each block has the next one behind it.
+        let (blocks, texts): (Vec<_>, Vec<_>) = raw_blocks().into_iter().unzip();
+        let recycle = Recycle::new(1);
+        for _ in 0..2 {
+            let text = inflate_blocks(&blocks, &recycle).unwrap();
+            assert!(text == texts.concat());
+            recycle.give(text);
+        }
+    }
+
+    #[test]
+    fn inflate_block_names_damage_as_flate2_does() {
+        let text = b"0|0\t0|1\t".repeat(500);
+        let mut d = vec![0; 2 * text.len()];
+        let mut z = flate2::Compress::new(flate2::Compression::new(6), false);
+        z.compress(&text, &mut d, flate2::FlushCompress::Finish)
+            .unwrap();
+        d.truncate(z.total_out() as usize);
+        let block = |data: &[u8], crc: u32, len: usize| {
+            [data, &crc.to_le_bytes(), &(len as u32).to_le_bytes()].concat()
+        };
+        let (crc, len) = (crc32(&text), text.len());
+        let mismatch = "BGZF: block length or CRC32 does not match";
+        let mut inflater = BlockInflater::new();
+        let mut check = |block: &[u8], want: &str| {
+            assert_eq!(by_flate2(block).unwrap_err(), want);
+            let len = text_len(block);
+            for slack in [0, inflate::MARGIN] {
+                let mut out = vec![0; len + slack];
+                let e = inflate_block(&mut inflater, block, &mut out, len).unwrap_err();
+                assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+                assert_eq!(e.to_string(), want);
+            }
+        };
+        check(&block(&d, crc ^ 1, len), mismatch);
+        check(&block(&d, crc, len - 1), mismatch);
+        check(&block(&d, crc, len + 1), mismatch);
+        check(
+            &block(&d[..d.len() / 2], crc, len),
+            "BGZF: deflate data ends early",
+        );
+        check(&block(&[], crc, len), "BGZF: deflate data ends early");
+        // Block type 3.
+        check(
+            &block(&[7, 0], crc, len),
+            "BGZF: deflate decompression error: invalid block type",
+        );
+        // Whatever one damaged byte does, both agree.
+        let good = block(&d, crc, len);
+        for i in 0..d.len() {
+            let mut bad = good.clone();
+            bad[i] ^= 0x10;
+            let mut out = vec![0; len + inflate::MARGIN];
+            // A flip that leaves the text as it was (in the padding) is no damage.
+            let got = inflate_block(&mut inflater, &bad, &mut out, len)
+                .map(|()| out[..len].to_vec())
+                .map_err(|e| e.to_string());
+            assert!(got == by_flate2(&bad), "byte {i}");
+        }
     }
 }

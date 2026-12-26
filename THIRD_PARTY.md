@@ -24,7 +24,7 @@ with them. Every licence is compatible with GPL-3.0-or-later.
 | utf8parse | 0.2.2 | Apache-2.0 OR MIT | command line |
 | strsim | 0.11.1 | MIT | command line |
 | flate2 | 1.1.10 | Apache-2.0 OR MIT | reading and writing gzip |
-| zlib-rs | 0.6.8 | Zlib | flate2's decompression, in Rust |
+| zlib-rs | 0.6.8 | Zlib | flate2's decompression, in Rust: gzip that is not bgzip, and a bgzip block houki's own decoder refuses |
 | itoa | 1.0.18 | Apache-2.0 OR MIT | writing numbers |
 | clap_derive | 4.6.7 | Apache-2.0 OR MIT | compile time only |
 | heck | 0.5.0 | Apache-2.0 OR MIT | compile time only |

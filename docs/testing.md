@@ -215,6 +215,9 @@ compile against the library, and CI runs it.
 - [`vcf_file`](../fuzz/fuzz_targets/vcf_file.rs) reads a `.vcf.gz` and the
   `.tbi` or `.csi` beside it, covering gzip and BGZF decoding, the index
   and seeking to a region.
+- [`inflate`](../fuzz/fuzz_targets/inflate.rs) inflates any bytes as a
+  DEFLATE stream. houki's decoder and flate2 must give the same text, or
+  both must refuse.
 - [`region`](../fuzz/fuzz_targets/region.rs) reads `--region` strings. A
   region that parses must be written and read back the same.
 - [`norm`](../fuzz/fuzz_targets/norm.rs) runs `houki norm` over a score
@@ -236,7 +239,7 @@ found is fixed and kept as a unit test.
   blocks were cut
   ([`an_unreadable_row_counts_only_if_reading_reaches_it`](../src/input/vcf.rs#L2271)).
 - A corrupt BGZF block asked for gigabytes of memory
-  ([`parallel_bgzf_rejects_damage`](../src/textio.rs#L1105)).
+  ([`parallel_bgzf_rejects_damage`](../src/textio.rs#L1167)).
 - An index's sequence count sized an allocation
   ([`bad_indexes_are_named`](../src/input/index.rs#L302)).
 - `{}` parsed as a region with an empty name

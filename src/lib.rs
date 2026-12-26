@@ -24,6 +24,8 @@ mod families;
 mod fixed6;
 pub mod garud;
 mod incremental;
+#[doc(hidden)]
+pub mod inflate;
 mod input;
 pub mod integrate;
 mod output;

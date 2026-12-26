@@ -24,6 +24,12 @@ follow [Semantic Versioning](https://semver.org/).
   once and each set of samples takes its columns from that. At one thread
   a bgzip file is inflated block by block into the buffer its rows are
   parsed from, as at more threads. The output is unchanged.
+- Bgzip blocks are inflated by a decoder of houki's own, written for
+  genotype tables, where most of the text repeats the four bytes before
+  it. A wide table inflates in less than half the time. Each block's
+  length and checksum are checked as before, and a block the decoder
+  refuses is read again by the library it replaces, so errors read as
+  they did.
 
 ### Fixed
 

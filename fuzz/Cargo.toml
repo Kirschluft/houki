@@ -12,6 +12,8 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
 clap = { version = "4.6.7", features = ["derive"] }
+# The oracle of the inflate target, as houki builds it.
+flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
 houki = { path = ".." }
 
 [workspace]
@@ -50,6 +52,13 @@ bench = false
 [[bin]]
 name = "cli"
 path = "fuzz_targets/cli.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inflate"
+path = "fuzz_targets/inflate.rs"
 test = false
 doc = false
 bench = false
