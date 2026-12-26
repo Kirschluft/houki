@@ -340,9 +340,9 @@ around a rejected row go through the ordered filters one by one, and so
 does every row when a region is selected.
 
 With `--pops`, the same parse fills one set of panels for each population
-([`read_vcf_many`](../src/input/vcf.rs#L143)). A row's line, position and
-polarity are read once and its genotypes once per population, each into
-that population's own bits. Every population has its own ordered filters,
+([`read_vcf_many`](../src/input/vcf.rs#L143)). A row's line, position,
+polarity and genotypes are read once, and each population's bits are
+copied out of the row's. Every population has its own ordered filters,
 which see the rows a parse of that population alone would show them. The
 populations are then scanned one after another, each on all threads.
 

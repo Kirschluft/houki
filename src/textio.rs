@@ -185,8 +185,10 @@ pub fn open_reader(raw: Box<dyn Read + Send>, threads: usize) -> std::io::Result
     let head = r.fill_buf()?;
     Ok(if threads > 1 && is_bgzf(head) {
         Box::new(ParallelText::new(r, threads))
+    } else if is_bgzf(head) {
+        Box::new(BlockText::new(r))
     } else if head.starts_with(&[0x1f, 0x8b]) {
-        // bgzip is a series of gzip members; MultiGzDecoder reads them all.
+        // Gzip may be several members one after another; all are read.
         Box::new(BufReader::with_capacity(1 << 20, MultiGzDecoder::new(r)))
     } else {
         Box::new(r)
@@ -263,6 +265,12 @@ impl BufRead for Prefixed {
 impl TextIn for Prefixed {
     fn set_text_batch(&mut self, bytes: usize) {
         self.body.set_text_batch(bytes)
+    }
+    fn next_lines(&mut self, bytes: usize) -> std::io::Result<Lines<'_>> {
+        if self.pos < self.head.len() {
+            return Ok(Lines::Unsupported);
+        }
+        self.body.next_lines(bytes)
     }
     fn take_batches(&mut self) -> Option<Batches> {
         let mut b = self.body.take_batches()?;
@@ -525,6 +533,123 @@ impl TextIn for ParallelText {
     }
 }
 
+/// BGZF read on the calling thread, one block at a time, each inflated
+/// straight into one text buffer that serves the whole file. `next_lines`
+/// hands out whole lines from that buffer, so the text is not copied again on
+/// its way to the parser. No thread is started.
+pub struct BlockText<R> {
+    input: R,
+    /// `text[pos..end]` is inflated and unread. The rest is room for more,
+    /// kept initialised so that a block inflates into it as it is.
+    text: Vec<u8>,
+    pos: usize,
+    end: usize,
+    /// One compressed block, and its header's extra field.
+    block: Vec<u8>,
+    extra: Vec<u8>,
+    z: Decompress,
+    /// The input has ended, or failed.
+    done: bool,
+}
+
+impl<R: Read> BlockText<R> {
+    /// BGZF from `input`, from the start of a block.
+    pub fn new(input: R) -> BlockText<R> {
+        BlockText {
+            input,
+            text: Vec::new(),
+            pos: 0,
+            end: 0,
+            block: Vec::new(),
+            extra: Vec::new(),
+            z: Decompress::new(false),
+            done: false,
+        }
+    }
+
+    /// Inflate the next block behind the text at hand; false at the end.
+    fn inflate_next(&mut self) -> std::io::Result<bool> {
+        if self.done {
+            return Ok(false);
+        }
+        let more = self.try_inflate_next();
+        self.done = !matches!(more, Ok(true));
+        more
+    }
+
+    fn try_inflate_next(&mut self) -> std::io::Result<bool> {
+        let Some(len) = read_block(&mut self.input, &mut self.extra, &mut self.block)? else {
+            return Ok(false);
+        };
+        let end = self.end + len;
+        if end > self.text.len() {
+            self.text.resize(end.max(2 * self.text.len()), 0);
+        }
+        inflate_block(&mut self.z, &self.block, &mut self.text[self.end..end])?;
+        self.end = end;
+        Ok(true)
+    }
+
+    /// Move the unread text to the front of the buffer.
+    fn compact(&mut self) {
+        self.text.copy_within(self.pos..self.end, 0);
+        self.end -= self.pos;
+        self.pos = 0;
+    }
+}
+
+impl<R: Read> Read for BlockText<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let text = self.fill_buf()?;
+        let n = buf.len().min(text.len());
+        buf[..n].copy_from_slice(&text[..n]);
+        self.consume(n);
+        Ok(n)
+    }
+}
+
+impl<R: Read> BufRead for BlockText<R> {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        // Blocks without text (an end-of-file block between two files) are
+        // passed over.
+        while self.pos == self.end && !self.done {
+            self.compact();
+            self.inflate_next()?;
+        }
+        Ok(&self.text[self.pos..self.end])
+    }
+    fn consume(&mut self, n: usize) {
+        self.pos = (self.pos + n).min(self.end);
+    }
+}
+
+impl<R: Read + Send> TextIn for BlockText<R> {
+    fn next_lines(&mut self, bytes: usize) -> std::io::Result<Lines<'_>> {
+        self.compact();
+        // The last line end; after this first look, only newly inflated text
+        // is searched, since a row may span many blocks.
+        let mut last = rfind_newline(&self.text[..self.end]);
+        while last.is_none_or(|i| i + 1 < bytes) {
+            let from = self.end;
+            if !self.inflate_next()? {
+                break;
+            }
+            if let Some(i) = rfind_newline(&self.text[from..self.end]) {
+                last = Some(from + i);
+            }
+        }
+        let upto = match last {
+            Some(i) if !self.done => i + 1,
+            _ => self.end,
+        };
+        if upto == 0 {
+            return Ok(Lines::End);
+        }
+        self.pos = upto;
+        Ok(Lines::Text(&self.text[..upto]))
+    }
+}
+
 /// The first and last line end of `s`.
 pub fn lines_in(s: &[u8]) -> Option<(usize, usize)> {
     find_newline(s).map(|f| (f, rfind_newline(s).unwrap()))
@@ -561,14 +686,32 @@ pub fn rfind_newline(s: &[u8]) -> Option<usize> {
         .rposition(|&b| b == b'\n')
 }
 
+/// What `TextIn::next_lines` gives.
+pub enum Lines<'a> {
+    /// Whole lines in the reader's own buffer, consumed by the call.
+    Text(&'a [u8]),
+    /// The input has ended.
+    End,
+    /// This reader cannot hand out its buffer; read it as a `BufRead`.
+    Unsupported,
+}
+
 /// Text input that may also hand over the rest of itself as batches that
 /// workers turn into text on their own (`ParallelText`: BGZF blocks, ranges
-/// of a plain file); other input is read as a stream.
+/// of a plain file), or lines in place (`BlockText`); other input is read as
+/// a stream.
 pub trait TextIn: BufRead + Send {
     /// Ask for pieces of about `bytes` at a time. A reader that batches its
     /// input uses this once the caller knows how wide a row is, so that a
     /// piece holds whole lines; one that does not may ignore it.
     fn set_text_batch(&mut self, _bytes: usize) {}
+
+    /// The unread text up to and including a line end, the last one the
+    /// reader has at hand, at least `bytes` bytes of it if the input has that
+    /// much; at the end of the input the rest, whether or not it ends a line.
+    fn next_lines(&mut self, _bytes: usize) -> std::io::Result<Lines<'_>> {
+        Ok(Lines::Unsupported)
+    }
 
     /// The rest of the input as batches, for a consumer that turns them into
     /// text on its own workers; None if this reader has none (gzip,
@@ -583,6 +726,9 @@ impl TextIn for &[u8] {}
 impl<T: TextIn + ?Sized> TextIn for Box<T> {
     fn set_text_batch(&mut self, bytes: usize) {
         (**self).set_text_batch(bytes)
+    }
+    fn next_lines(&mut self, bytes: usize) -> std::io::Result<Lines<'_>> {
+        (**self).next_lines(bytes)
     }
     fn take_batches(&mut self) -> Option<Batches> {
         (**self).take_batches()
@@ -611,56 +757,108 @@ fn bad(what: &str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, format!("BGZF: {what}"))
 }
 
+/// Read the next block's deflate data, CRC32 and ISIZE into `block`; the
+/// length its text will have, or None at the end of the input. `extra` is
+/// room for the header's extra field. Both buffers may be reused.
+fn read_block(
+    input: &mut impl Read,
+    extra: &mut Vec<u8>,
+    block: &mut Vec<u8>,
+) -> std::io::Result<Option<usize>> {
+    let mut head = [0u8; 12];
+    match read_full(input, &mut head)? {
+        0 => return Ok(None),
+        12 => {}
+        _ => return Err(bad("truncated block header")),
+    }
+    if head[..4] != [0x1f, 0x8b, 8, 4] {
+        return Err(bad(
+            "not a BGZF block (a plain gzip member in a bgzip file?)",
+        ));
+    }
+    let xlen = u16::from_le_bytes([head[10], head[11]]) as usize;
+    extra.resize(xlen, 0);
+    if read_full(input, extra)? != xlen {
+        return Err(bad("truncated extra field"));
+    }
+    // Subfields: SI1 SI2 SLEN(2) data; BSIZE is the BC subfield.
+    let mut bsize = None;
+    let mut i = 0;
+    while i + 4 <= xlen {
+        let slen = u16::from_le_bytes([extra[i + 2], extra[i + 3]]) as usize;
+        if extra[i..i + 2] == *b"BC" && slen == 2 && i + 6 <= xlen {
+            bsize = Some(u16::from_le_bytes([extra[i + 4], extra[i + 5]]) as usize);
+        }
+        i += 4 + slen;
+    }
+    let total = bsize.ok_or_else(|| bad("no BC subfield"))? + 1;
+    let rest = total
+        .checked_sub(12 + xlen + 8)
+        .ok_or_else(|| bad("block size too small"))?
+        + 8;
+    // A buffer too small is replaced, not grown: nothing of it is kept, and
+    // a new one comes zeroed from the allocator.
+    if block.capacity() < rest {
+        *block = vec![0u8; rest];
+    } else {
+        block.resize(rest, 0);
+    }
+    if read_full(input, block)? != rest {
+        return Err(bad("truncated block"));
+    }
+    let isize = text_len(block);
+    // The format's limit; the length is also what the text buffers are sized
+    // by, so a corrupt one must not be believed.
+    if isize > BGZF_MAX_TEXT {
+        return Err(bad("block text longer than 64 KiB"));
+    }
+    Ok(Some(isize))
+}
+
+/// A block's ISIZE, its last four bytes.
+fn text_len(block: &[u8]) -> usize {
+    u32::from_le_bytes(block[block.len() - 4..].try_into().unwrap()) as usize
+}
+
+/// Inflate a block (deflate data, then CRC32 and length of the text) into
+/// `out`, which has the length the block gives, and check both.
+fn inflate_block(z: &mut Decompress, block: &[u8], out: &mut [u8]) -> std::io::Result<()> {
+    let (data, tail) = block.split_at(block.len() - 8);
+    let want_crc = u32::from_le_bytes(tail[..4].try_into().unwrap());
+    z.reset(false);
+    let before = z.total_out();
+    let status = z.decompress(data, out, FlushDecompress::Finish);
+    let written = (z.total_out() - before) as usize;
+    match status {
+        Ok(Status::StreamEnd) => {}
+        // The slice is full and the data goes on: longer than ISIZE says.
+        Ok(_) if written == out.len() => {
+            return Err(bad("block length or CRC32 does not match"));
+        }
+        Ok(_) => return Err(bad("deflate data ends early")),
+        Err(e) => return Err(bad(&e.to_string())),
+    }
+    let mut crc = flate2::Crc::new();
+    crc.update(&out[..written]);
+    if written != out.len() || crc.sum() != want_crc {
+        return Err(bad("block length or CRC32 does not match"));
+    }
+    Ok(())
+}
+
 /// Whole blocks until their text reaches `target` bytes (at least one block,
 /// at most `BGZF_MAX_BLOCKS`), and whether the input ended. Each block's last
 /// four bytes are its ISIZE, so the text is counted without inflating it.
 fn read_blocks(input: &mut impl Read, target: usize) -> std::io::Result<(Vec<Vec<u8>>, bool)> {
     let mut blocks = Vec::new();
+    let mut extra = Vec::new();
     let mut text = 0usize;
     while text < target.max(1) && blocks.len() < BGZF_MAX_BLOCKS {
-        let mut head = [0u8; 12];
-        match read_full(input, &mut head)? {
-            0 => return Ok((blocks, true)),
-            12 => {}
-            _ => return Err(bad("truncated block header")),
-        }
-        if head[..4] != [0x1f, 0x8b, 8, 4] {
-            return Err(bad(
-                "not a BGZF block (a plain gzip member in a bgzip file?)",
-            ));
-        }
-        let xlen = u16::from_le_bytes([head[10], head[11]]) as usize;
-        let mut extra = vec![0u8; xlen];
-        if read_full(input, &mut extra)? != xlen {
-            return Err(bad("truncated extra field"));
-        }
-        // Subfields: SI1 SI2 SLEN(2) data; BSIZE is the BC subfield.
-        let mut bsize = None;
-        let mut i = 0;
-        while i + 4 <= xlen {
-            let slen = u16::from_le_bytes([extra[i + 2], extra[i + 3]]) as usize;
-            if extra[i..i + 2] == *b"BC" && slen == 2 && i + 6 <= xlen {
-                bsize = Some(u16::from_le_bytes([extra[i + 4], extra[i + 5]]) as usize);
-            }
-            i += 4 + slen;
-        }
-        let total = bsize.ok_or_else(|| bad("no BC subfield"))? + 1;
-        let rest = total
-            .checked_sub(12 + xlen + 8)
-            .ok_or_else(|| bad("block size too small"))?
-            + 8;
-        let mut block = vec![0u8; rest];
-        if read_full(input, &mut block)? != rest {
-            return Err(bad("truncated block"));
-        }
-        let isize_bytes = &block[block.len() - 4..];
-        let isize = u32::from_le_bytes(isize_bytes.try_into().unwrap()) as usize;
-        // The format's limit; the length is also what `inflate_blocks`
-        // reserves, so a corrupt one must not be believed.
-        if isize > BGZF_MAX_TEXT {
-            return Err(bad("block text longer than 64 KiB"));
-        }
-        text += isize;
+        let mut block = Vec::new();
+        let Some(len) = read_block(input, &mut extra, &mut block)? else {
+            return Ok((blocks, true));
+        };
+        text += len;
         blocks.push(block);
     }
     Ok((blocks, false))
@@ -680,41 +878,20 @@ fn read_full(input: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
     Ok(n)
 }
 
-/// Inflate blocks (deflate data, then CRC32 and length of the text) and
-/// join their text, in a buffer from `recycle`.
+/// Inflate blocks and join their text, in a buffer from `recycle`.
 ///
 /// Each block inflates into its own slice of one buffer sized up front.
 /// Not `decompress_vec`: it zero-fills the vector's whole spare capacity on
 /// every call, which over a batch of n blocks is quadratic -- at 1M
 /// haplotypes (8 MB batches) memset was 44% of the run's CPU time.
 pub fn inflate_blocks(blocks: &[Vec<u8>], recycle: &Recycle) -> std::io::Result<Vec<u8>> {
-    let size = |b: &Vec<u8>| u32::from_le_bytes(b[b.len() - 4..].try_into().unwrap()) as usize;
-    let mut text = recycle.take(blocks.iter().map(size).sum());
+    let mut text = recycle.take(blocks.iter().map(|b| text_len(b)).sum());
     let mut z = Decompress::new(false);
     let mut at = 0;
     for b in blocks {
-        let (data, tail) = b.split_at(b.len() - 8);
-        let want_crc = u32::from_le_bytes(tail[..4].try_into().unwrap());
-        let out = &mut text[at..at + size(b)];
-        z.reset(false);
-        let before = z.total_out();
-        let status = z.decompress(data, out, FlushDecompress::Finish);
-        let written = (z.total_out() - before) as usize;
-        match status {
-            Ok(Status::StreamEnd) => {}
-            // The slice is full and the data goes on: longer than ISIZE says.
-            Ok(_) if written == out.len() => {
-                return Err(bad("block length or CRC32 does not match"));
-            }
-            Ok(_) => return Err(bad("deflate data ends early")),
-            Err(e) => return Err(bad(&e.to_string())),
-        }
-        let mut crc = flate2::Crc::new();
-        crc.update(&out[..written]);
-        if written != out.len() || crc.sum() != want_crc {
-            return Err(bad("block length or CRC32 does not match"));
-        }
-        at += written;
+        let end = at + text_len(b);
+        inflate_block(&mut z, b, &mut text[at..end])?;
+        at = end;
     }
     Ok(text)
 }
@@ -980,5 +1157,143 @@ mod tests {
                 .unwrap();
             assert!(back == text, "{name}");
         }
+    }
+
+    /// BGZF of `text` in blocks of at most `size` bytes of it, then the
+    /// end-of-file block.
+    fn bgzip_in(text: &[u8], size: usize) -> Vec<u8> {
+        let mut z: Vec<u8> = text.chunks(size).flat_map(bgzf).collect();
+        z.extend_from_slice(&BGZF_EOF);
+        z
+    }
+
+    fn block_text(z: &[u8]) -> BlockText<std::io::Cursor<Vec<u8>>> {
+        BlockText::new(std::io::Cursor::new(z.to_vec()))
+    }
+
+    #[test]
+    fn block_bgzf_reads_as_the_gzip_decoder_does() {
+        let text = sample(20_000);
+        for text in [&text[..], &text[..text.len() - 1], b""] {
+            let z = bgzip(text);
+            let mut want = Vec::new();
+            MultiGzDecoder::new(&z[..]).read_to_end(&mut want).unwrap();
+            let mut back = Vec::new();
+            let mut r = block_text(&z);
+            loop {
+                let n = {
+                    let buf = r.fill_buf().unwrap();
+                    back.extend_from_slice(buf);
+                    buf.len()
+                };
+                if n == 0 {
+                    break;
+                }
+                r.consume(n);
+            }
+            assert!(back == want && back == text, "{} bytes", text.len());
+        }
+        // Two files one after another: an empty block in the middle.
+        let twice = [bgzip(b"a\n"), bgzip(b"b\n")].concat();
+        let mut back = String::new();
+        block_text(&twice).read_to_string(&mut back).unwrap();
+        assert_eq!(back, "a\nb\n");
+    }
+
+    #[test]
+    fn block_bgzf_hands_out_whole_lines() {
+        // Short lines, then lines longer than several blocks, then short ones
+        // and a last line with no line end.
+        let mut text = sample(3000);
+        for n in [70_000, 200_000, 65_536, 1] {
+            text.extend(std::iter::repeat_n(b'x', n));
+            text.push(b'\n');
+        }
+        text.extend(sample(3000));
+        text.extend_from_slice(b"tail");
+        // Blocks as bgzip writes them, and small ones, so that lines end
+        // and start everywhere.
+        for z in [bgzip(&text), bgzip_in(&text, 999)] {
+            for bytes in [1, 7, 60_000, 1 << 16, 1 << 24] {
+                // Nothing, and some of the text read as a header is.
+                for header in [0, 1, 5] {
+                    let mut r = block_text(&z);
+                    let mut back = Vec::new();
+                    for _ in 0..header {
+                        r.read_until(b'\n', &mut back).unwrap();
+                    }
+                    while let Lines::Text(t) = r.next_lines(bytes).unwrap() {
+                        let start = back.len();
+                        back.extend_from_slice(t);
+                        if back.len() < text.len() {
+                            assert_eq!(back.last(), Some(&b'\n'), "{bytes} B at {start}");
+                            assert!(t.len() >= bytes, "{bytes} B at {start}: {}", t.len());
+                        }
+                    }
+                    assert!(back == text, "{bytes} B, {header} header lines");
+                    assert!(matches!(r.next_lines(bytes).unwrap(), Lines::End));
+                }
+            }
+        }
+        assert!(matches!(
+            block_text(&bgzip(b"")).next_lines(100).unwrap(),
+            Lines::End
+        ));
+    }
+
+    #[test]
+    fn block_bgzf_rejects_damage() {
+        let z = bgzip(&sample(50_000));
+        let bsize = u16::from_le_bytes([z[16], z[17]]) as usize;
+        let isize_at = bsize + 1 - 4..bsize + 1;
+        let size = u32::from_le_bytes(z[isize_at.clone()].try_into().unwrap());
+        let with_size = |n: u32| {
+            let mut b = z.clone();
+            b[isize_at.clone()].copy_from_slice(&n.to_le_bytes());
+            b
+        };
+        let mut crc = z.clone();
+        crc[bsize + 1 - 8] ^= 1;
+        let cut = z[..z.len() - BGZF_EOF.len() - 5].to_vec();
+        use flate2::{Compression, write::GzEncoder};
+        let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+        gz.write_all(b"more\n").unwrap();
+        let member = [&z[..z.len() - BGZF_EOF.len()], &gz.finish().unwrap()].concat();
+        let mismatch = "block length or CRC32 does not match";
+        for (what, bytes, want) in [
+            ("crc", crc, mismatch),
+            ("cut", cut, "truncated block"),
+            ("short size", with_size(size - 1), mismatch),
+            ("long size", with_size(size + 1), mismatch),
+            (
+                "huge size",
+                with_size(u32::MAX),
+                "block text longer than 64 KiB",
+            ),
+            ("gzip member", member, "not a BGZF block"),
+        ] {
+            let mut back = Vec::new();
+            let read = block_text(&bytes).read_to_end(&mut back).err();
+            let mut r = block_text(&bytes);
+            let lines = loop {
+                match r.next_lines(1000) {
+                    Ok(Lines::Text(_)) => {}
+                    Ok(_) => break None,
+                    Err(e) => break Some(e),
+                }
+            };
+            for e in [read, lines] {
+                let e = e.expect(what);
+                assert_eq!(e.kind(), std::io::ErrorKind::InvalidData, "{what}: {e}");
+                assert!(e.to_string().contains(want), "{what}: {e}");
+            }
+        }
+        // A reader, unlike a file, cannot be checked for the end-of-file
+        // block: one cut at a block boundary reads as ending there, as it
+        // does on several threads.
+        let text = sample(100);
+        let mut back = Vec::new();
+        block_text(&bgzf(&text)).read_to_end(&mut back).unwrap();
+        assert!(back == text);
     }
 }

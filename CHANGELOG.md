@@ -16,8 +16,23 @@ follow [Semantic Versioning](https://semver.org/).
 - `houki norm` warns when the files it normalises together were scanned
   on different samples.
 
+### Speed
+
+- A VCF loads with less work, most of all a wide one at one thread. Rows
+  whose genotypes are all `0|0`, `0|1`, `1|0` or `1|1` are parsed 32
+  fields at a time. With `--pop`, `--ref-pop` or `--pops` a row is read
+  once and each set of samples takes its columns from that. At one thread
+  a bgzip file is inflated block by block into the buffer its rows are
+  parsed from, as at more threads. The output is unchanged.
+
 ### Fixed
 
+- With `--pop`, `--ref-pop` or `--pops`, a row with a tab inside the
+  genotype of a sample that is not read is rejected for its field count,
+  as it is when every sample is read. Before, such a row was scored.
+- A bgzip file that holds a plain gzip member, or bytes after its last
+  block, is an error at one thread too. Before, one thread read it and
+  more threads stopped.
 - A score of negative zero is written as `0.000000`. Before, unphased iHS
   and nSL printed `-0.000000` at loci where both integrals are 0, which is
   every locus of a panel of two individuals.

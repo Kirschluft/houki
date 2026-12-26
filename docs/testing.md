@@ -234,9 +234,9 @@ found is fixed and kept as a unit test.
 
 - Whether a bad row after the last region failed the run depended on where
   blocks were cut
-  ([`an_unreadable_row_counts_only_if_reading_reaches_it`](../src/input/vcf.rs#L1919)).
+  ([`an_unreadable_row_counts_only_if_reading_reaches_it`](../src/input/vcf.rs#L2271)).
 - A corrupt BGZF block asked for gigabytes of memory
-  ([`parallel_bgzf_rejects_damage`](../src/textio.rs#L928)).
+  ([`parallel_bgzf_rejects_damage`](../src/textio.rs#L1105)).
 - An index's sequence count sized an allocation
   ([`bad_indexes_are_named`](../src/input/index.rs#L302)).
 - `{}` parsed as a region with an empty name

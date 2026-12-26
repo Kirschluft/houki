@@ -7,7 +7,7 @@ use super::pipeline::{self, Source, merge_rows, next_block};
 use super::region::Region;
 use super::report::{FilterReport, IndexUse, Issue, classify};
 use crate::panel::Panel;
-use crate::textio::{Copying, TextIn, find_newline, open_input_threads};
+use crate::textio::{Copying, Lines, TextIn, find_newline, open_input_threads};
 use std::io::BufRead;
 
 /// Which sites a statistic reads, besides those the genotype and position
@@ -431,9 +431,21 @@ fn parse_text_many<R: TextIn>(
     let mut merge = Mergers::new(mergers);
     let spec = &RowSpec::new(samples, targets, &wanted, first.ancestral, first.unphased);
     if threads <= 1 {
+        // Lines in the reader's own buffer where it has them (bgzip), or
+        // copied out of it.
         let mut text = Vec::new();
-        while next_block(&mut fh, block, &mut text)? {
-            if !merge_rows(&mut merge, parse_rows(&text, spec)?)? {
+        loop {
+            let rows = match fh.next_lines(block)? {
+                Lines::Text(lines) => parse_rows(lines, spec)?,
+                Lines::End => break,
+                Lines::Unsupported => {
+                    if !next_block(&mut fh, block, &mut text)? {
+                        break;
+                    }
+                    parse_rows(&text, spec)?
+                }
+            };
+            if !merge_rows(&mut merge, rows)? {
                 break;
             }
         }
@@ -499,6 +511,16 @@ struct Selection {
     cols: Vec<usize>,
     /// For each column, the sample read from it, if any.
     of_col: Vec<Option<u32>>,
+    /// `cols` as runs of consecutive columns, for `gather`.
+    runs: Vec<Run>,
+}
+
+/// Samples read one after another from columns side by side: the samples
+/// `place..place + len` are the columns `col..col + len`.
+struct Run {
+    col: usize,
+    place: usize,
+    len: usize,
 }
 
 impl Selection {
@@ -543,7 +565,14 @@ impl Selection {
         if pops.pop.is_empty() {
             return Err(bad(format!("{pop} lists no samples")));
         }
-        Ok(Selection { cols, of_col })
+        let mut runs: Vec<Run> = Vec::new();
+        for (place, &col) in cols.iter().enumerate() {
+            match runs.last_mut() {
+                Some(r) if r.col + r.len == col => r.len += 1,
+                _ => runs.push(Run { col, place, len: 1 }),
+            }
+        }
+        Ok(Selection { cols, of_col, runs })
     }
 }
 
@@ -717,6 +746,8 @@ pub(super) fn parse_rows(text: &[u8], spec: &RowSpec) -> std::io::Result<Vec<Row
     let mut out: Vec<Rows> = spec.targets.iter().map(|_| Rows::default()).collect();
     // Whether the current chromosome is skipped.
     let mut skip = false;
+    // With a selection, the row's alleles, packed once for every target.
+    let mut packed = Packed::default();
     // The targets whose row is not clean, and what a walk finds for them.
     let mut pending: Vec<usize> = Vec::new();
     let mut found: Vec<Found> = Vec::new();
@@ -776,11 +807,12 @@ pub(super) fn parse_rows(text: &[u8], spec: &RowSpec) -> std::io::Result<Vec<Row
             g => g,
         };
         // A selection reads its fields at fixed places: whether the row has
-        // them there is checked once, for every target.
-        let fixed = spec.selected && gts.is_some_and(|g| fixed_fields(g, samples.len()));
+        // them there is checked, and every column read, once for all targets.
+        let fixed = spec.selected && gts.is_some_and(|g| pack_row(g, samples.len(), &mut packed));
+        let row = fixed.then_some(&packed);
         pending.clear();
         for (t, (rows, target)) in out.iter_mut().zip(&spec.targets).enumerate() {
-            match rows.clean(target, samples.len(), fixed, gts) {
+            match rows.clean(target, samples.len(), spec.selected, row, gts) {
                 Some(ones) => rows.add(target.m, p, pol, ones, None),
                 None => pending.push(t),
             }
@@ -831,8 +863,10 @@ const MOVE_WORDS: usize = 32;
 
 impl Rows {
     /// Make room for a row's bits for `target` and fill them if its samples'
-    /// genotypes are clean, giving the number of 1s. With `fixed`, the row
-    /// passed `fixed_fields`. On None, `last_row` may be partly set.
+    /// genotypes are clean, giving the number of 1s. With `selected` (some
+    /// target reads a selection), they come from `packed`, the row if
+    /// `pack_row` could read it; otherwise from the text `gts`. On None,
+    /// `last_row` may be partly set.
     /// Always inline, as `add`: called per row from three places, they are
     /// otherwise left out of line, about 40 instructions a row.
     #[inline(always)]
@@ -840,17 +874,27 @@ impl Rows {
         &mut self,
         target: &Target,
         samples: usize,
-        fixed: bool,
+        selected: bool,
+        packed: Option<&Packed>,
         gts: Option<&[u8]>,
     ) -> Option<u32> {
         let row = self.bits.len();
         self.bits.resize(row + target.m.div_ceil(64), 0);
         let bits = &mut self.bits[row..];
+        if !selected {
+            return gts.and_then(|g| clean_genotypes(g, samples, bits));
+        }
+        let packed = packed?;
         match target.select {
-            None => gts.and_then(|g| clean_genotypes(g, samples, bits)),
-            Some(sel) => gts
-                .filter(|_| fixed)
-                .and_then(|g| clean_selected(g, sel, bits)),
+            None => packed.bad.is_empty().then(|| {
+                bits.copy_from_slice(&packed.words);
+                count_ones(bits)
+            }),
+            Some(sel) => packed
+                .bad
+                .iter()
+                .all(|&c| sel.of_col[c].is_none())
+                .then(|| gather(&packed.words, sel, bits)),
         }
     }
 
@@ -971,11 +1015,68 @@ fn unslash(gts: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The common case, four bytes at a time: `n` genotypes, each exactly `a|b`
+/// The allele bits of 32 genotype fields (128 bytes), each `[01]|[01]\t`:
+/// bit 2s is the first allele of field s, bit 2s + 1 its second; and an error
+/// word, 0 if the text is such. Otherwise the bits of each field that is not
+/// are unspecified, those of the others still right.
+///
+/// XOR with the pattern leaves 0 in every byte that matches it, except bit 0
+/// of an allele byte, which is the allele; any other byte leaves a bit
+/// outside `ONE`, so one test covers all 128 bytes. Within 32 bytes, allele i
+/// (0..4) of the j-th 8-byte word (0..4) is gathered at bit 16i + 4j, and the
+/// multiplication by `GATHER` moves it to bit 48 + 4j + i. No two partial
+/// products meet below bit 64, so nothing carries.
+#[inline(always)]
+fn word_err(c: &[u8; 128]) -> (u64, u64) {
+    const PATTERN: u64 = u64::from_le_bytes(*b"0|0\t0|0\t");
+    const ONE: u64 = 0x0001_0001_0001_0001; // bit 0 of each allele byte
+    const GATHER: u64 = 1 << 48 | 1 << 33 | 1 << 18 | 1 << 3;
+    let (mut err, mut out) = (0u64, 0u64);
+    for (q, quarter) in c.as_chunks::<32>().0.iter().enumerate() {
+        let mut alleles = 0u64;
+        for (j, f) in quarter.as_chunks::<8>().0.iter().enumerate() {
+            let e = u64::from_le_bytes(*f) ^ PATTERN;
+            err |= e;
+            alleles |= (e & ONE) << (4 * j);
+        }
+        out |= (alleles.wrapping_mul(GATHER) >> 48) << (16 * q);
+    }
+    (out, err & !ONE)
+}
+
+/// `word_err`, None for any other text.
+#[inline(always)]
+fn word(c: &[u8; 128]) -> Option<u64> {
+    let (bits, err) = word_err(c);
+    (err == 0).then_some(bits)
+}
+
+/// The common case, 32 fields at a time: `n` genotypes, each exactly `a|b`
 /// with a and b each 0 or 1, separated by tabs. Sets the bits and returns the
 /// number of 1s; None for anything else (other FORMAT subfields, a bad
 /// genotype, a wrong field count), and then `bits` may be partly set.
 fn clean_genotypes(gts: &[u8], n: usize, bits: &mut [u64]) -> Option<u32> {
+    if n == 0 || gts.len() != 4 * n - 1 {
+        return None;
+    }
+    // The text ends without a tab, so `rest` is never empty.
+    let (chunks, rest) = gts.as_chunks::<128>();
+    let (full, last) = bits[..=chunks.len()].split_at_mut(chunks.len());
+    let mut ones = 0;
+    for (w, c) in full.iter_mut().zip(chunks) {
+        *w = word(c)?;
+        ones += w.count_ones();
+    }
+    // Padding supplies the missing last tab, and 0 bits past the last field.
+    let mut tail = [*b"0|0\t"; 32];
+    tail.as_flattened_mut()[..rest.len()].copy_from_slice(rest);
+    last[0] = word(tail.as_flattened().try_into().ok()?)?;
+    Some(ones + last[0].count_ones())
+}
+
+/// `clean_genotypes` one field at a time, the reference of its tests.
+#[cfg(test)]
+fn clean_genotypes_by_field(gts: &[u8], n: usize, bits: &mut [u64]) -> Option<u32> {
     if n == 0 || gts.len() != 4 * n - 1 {
         return None;
     }
@@ -1005,16 +1106,106 @@ fn clean_genotypes(gts: &[u8], n: usize, bits: &mut [u64]) -> Option<u32> {
     Some(bits.iter().map(|w| w.count_ones()).sum())
 }
 
-/// Whether `gts` is `n` fields of three bytes each, tab-separated: then
-/// column c is at 4c.
+/// A row's genotypes as `pack_row` reads them.
+#[derive(Default)]
+struct Packed {
+    /// Every column's allele bits, as `word_err` gives them.
+    words: Vec<u64>,
+    /// The columns that are not `[01]|[01]`, ascending; their bits are
+    /// unspecified.
+    bad: Vec<usize>,
+}
+
+/// Read every column of `gts` into `row`, if `gts` is `n` fields of three
+/// bytes each, tab-separated, with no tab within a field: then column c is at
+/// 4c. False for any other text, and then `row` holds nothing of use.
+fn pack_row(gts: &[u8], n: usize, row: &mut Packed) -> bool {
+    row.bad.clear();
+    if n == 0 || gts.len() != 4 * n - 1 {
+        return false;
+    }
+    // As in `clean_genotypes`: `rest` is never empty, so a word each for the
+    // chunks and one for it.
+    let (chunks, rest) = gts.as_chunks::<128>();
+    row.words.resize(chunks.len() + 1, 0);
+    let (full, last) = row.words.split_at_mut(chunks.len());
+    for (i, (w, c)) in full.iter_mut().zip(chunks).enumerate() {
+        let (bits, err) = word_err(c);
+        *w = bits;
+        if err != 0 && !bad_columns(c, 32 * i, n, &mut row.bad) {
+            return false;
+        }
+    }
+    let mut tail = [*b"0|0\t"; 32];
+    tail.as_flattened_mut()[..rest.len()].copy_from_slice(rest);
+    let Ok(tail) = <&[u8; 128]>::try_from(tail.as_flattened()) else {
+        return false;
+    };
+    let (bits, err) = word_err(tail);
+    last[0] = bits;
+    err == 0 || bad_columns(tail, 32 * chunks.len(), n, &mut row.bad)
+}
+
+/// A chunk that `word_err` faults, one field at a time: `first` is the column
+/// of its first field. False if a tab is missing after a field or lies within
+/// one; else lists the columns (below `n`) that are not genotypes.
+#[cold]
+#[inline(never)]
+fn bad_columns(c: &[u8; 128], first: usize, n: usize, bad: &mut Vec<usize>) -> bool {
+    for (col, f) in (first..n).zip(c.as_chunks::<4>().0) {
+        // The padding of the last chunk gives the row's last field its tab.
+        if f[3] != b'\t' || f[..3].contains(&b'\t') {
+            return false;
+        }
+        if f[1] != b'|' || f[0] | 1 != b'1' || f[2] | 1 != b'1' {
+            bad.push(col);
+        }
+    }
+    true
+}
+
+/// The number of 1s of a row's words.
+#[inline]
+fn count_ones(bits: &[u64]) -> u32 {
+    bits.iter().map(|w| w.count_ones()).sum()
+}
+
+/// Copy the selected samples' alleles from a row's packed `words` into `bits`
+/// (zeroed), in selection order, giving the number of 1s.
+#[inline]
+fn gather(words: &[u64], sel: &Selection, bits: &mut [u64]) -> u32 {
+    for run in &sel.runs {
+        let (mut from, mut to, mut left) = (2 * run.col, 2 * run.place, 2 * run.len);
+        while left != 0 {
+            // As many bits as the destination word still takes.
+            let take = left.min(64 - to % 64);
+            let (i, shift) = (from / 64, from % 64);
+            let mut v = words[i] >> shift;
+            if shift + take > 64 {
+                v |= words[i + 1] << (64 - shift);
+            }
+            bits[to / 64] |= (v & (u64::MAX >> (64 - take))) << (to % 64);
+            from += take;
+            to += take;
+            left -= take;
+        }
+    }
+    count_ones(bits)
+}
+
+/// The reference of `pack_row`'s tests: whether `gts` is `n` fields of three
+/// bytes each, tab-separated: then column c is at 4c.
+#[cfg(test)]
 fn fixed_fields(gts: &[u8], n: usize) -> bool {
     n != 0 && gts.len() == 4 * n - 1 && (1..n).all(|c| gts[4 * c - 1] == b'\t')
 }
 
-/// `clean_genotypes` reading only the selected samples, in selection order,
-/// from a row that passed `fixed_fields`: the selected fields are each `a|b`
+/// The reference of `gather`'s tests: `clean_genotypes` reading only the
+/// selected samples, in selection order, from a row that passed
+/// `fixed_fields`: the selected fields are each `a|b`
 /// with a and b 0 or 1. A bad genotype of a sample not read does not matter,
 /// as on a VCF cut down to the samples read.
+#[cfg(test)]
 fn clean_selected(gts: &[u8], sel: &Selection, bits: &mut [u64]) -> Option<u32> {
     let mut ones = 0;
     for (k, &c) in sel.cols.iter().enumerate() {
@@ -1172,7 +1363,7 @@ mod tests {
             assert_eq!(super::find_newline(&long[cut..]), want, "from {cut}");
         }
     }
-    use crate::testutil::{HAND, HEADER, rows_vcf};
+    use crate::testutil::{HAND, HEADER, Rng, rows_vcf};
 
     #[test]
     fn newline_searches_match_byte_loops() {
@@ -1758,6 +1949,43 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+    #[test]
+    fn bgzf_lines_in_place_parse_as_text_does() {
+        // One thread: rows wider than a block, and blocks asked for smaller
+        // than a row, so that rows are split between blocks and calls.
+        for samples in [5, 3000, 40_000] {
+            let mut vcf = String::from(
+                "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT",
+            );
+            for k in 0..samples {
+                vcf += &format!("\ts{k}");
+            }
+            vcf.push('\n');
+            for r in 1..=40 {
+                vcf += &format!("1\t{}\t.\tA\tT\t.\tPASS\t.\tGT", r * 100);
+                for k in 0..samples {
+                    vcf += &format!("\t{}|{}", (k * 7 + r) % 3 % 2, (k + r * r) % 5 % 2);
+                }
+                vcf.push('\n');
+            }
+            let mut z = crate::output::bgzf(vcf.as_bytes());
+            z.extend_from_slice(&crate::output::BGZF_EOF);
+            let want = parse_vcf(vcf.as_bytes(), &VcfFilter::maf(0.0))
+                .unwrap()
+                .panels;
+            for block in [1, 1000, 100_000, PARSE_BLOCK] {
+                let fh = crate::textio::BlockText::new(std::io::Cursor::new(z.clone()));
+                let got = parse_text(fh, &VcfFilter::maf(0.0), 1, block, None)
+                    .unwrap()
+                    .panels;
+                let what = format!("{samples} samples, block {block}");
+                assert_eq!(got.len(), 1, "{what}");
+                assert_eq!(got[0].pos, want[0].pos, "{what}");
+                assert_eq!(got[0].bits, want[0].bits, "{what}");
+            }
+        }
+    }
+
     /// BGZF whose batches stay as small as asked (`set_text_batch` ignored),
     /// so that rows span several batches.
     struct SmallBatches(crate::textio::ParallelText);
@@ -1891,6 +2119,130 @@ mod tests {
             let mut wider = vec![0; (2 * n + 2).div_ceil(64)];
             assert!(clean_genotypes(more.as_bytes(), n + 1, &mut wider).is_some());
         }
+    }
+
+    /// `n` clean genotype fields, random alleles, tab-separated.
+    fn random_fields(rng: &mut Rng, n: usize) -> Vec<u8> {
+        let mut gts = Vec::with_capacity(4 * n);
+        for _ in 0..n {
+            let r = rng.next();
+            gts.extend([
+                b'0' + (r >> 63) as u8,
+                b'|',
+                b'0' + (r >> 62 & 1) as u8,
+                b'\t',
+            ]);
+        }
+        gts.pop();
+        gts
+    }
+
+    /// `clean_genotypes` and the reference on `gts` as a row of `n` samples:
+    /// both None, or both the same bits and number of 1s. A word past the
+    /// row's own stays untouched.
+    fn assert_as_by_field(gts: &[u8], n: usize) -> Option<u32> {
+        const GUARD: u64 = 0xA5A5_A5A5_A5A5_A5A5;
+        let words = n.div_ceil(32);
+        let (mut fast, mut slow) = (vec![0; words + 1], vec![0; words]);
+        fast[words] = GUARD;
+        let got = clean_genotypes(gts, n, &mut fast);
+        let want = clean_genotypes_by_field(gts, n, &mut slow);
+        let text = || String::from_utf8_lossy(gts).into_owned();
+        assert_eq!(got, want, "n {n}: {:?}", text());
+        if want.is_some() {
+            assert_eq!(fast[..words], slow, "n {n}: {:?}", text());
+        }
+        assert_eq!(fast[words], GUARD, "n {n}");
+        got
+    }
+
+    #[test]
+    fn word_equals_field_by_field_on_every_allele_pattern() {
+        let mut rng = Rng(11);
+        for pattern in 0..1u32 << 16 {
+            for quarter in 0..4 {
+                let mut gts = random_fields(&mut rng, 32);
+                gts.push(b'\t');
+                for k in 0..16 {
+                    gts[32 * quarter + 4 * (k / 2) + 2 * (k % 2)] = b'0' + (pattern >> k & 1) as u8;
+                }
+                let mut want = [0];
+                let ones = clean_genotypes_by_field(&gts[..127], 32, &mut want);
+                let got = word(gts.as_slice().try_into().unwrap());
+                assert_eq!(got, Some(want[0]), "pattern {pattern}, quarter {quarter}");
+                assert_eq!(got.map(u64::count_ones), ones);
+            }
+        }
+    }
+
+    #[test]
+    fn no_other_byte_passes_the_word_kernel() {
+        // Two full chunks and a tail as long as a chunk but for its last tab.
+        let n = 96;
+        let gts = random_fields(&mut Rng(12), n);
+        for chunk in 0..3 {
+            // The first and last field, and one in each quarter.
+            for field in [0, 3, 12, 19, 28, 31] {
+                for at in 0..4 {
+                    let i = 4 * (32 * chunk + field) + at;
+                    if i == gts.len() {
+                        continue; // the last field has no tab
+                    }
+                    for byte in 0..=u8::MAX {
+                        let mut row = gts.clone();
+                        row[i] = byte;
+                        let passes = match at {
+                            0 | 2 => byte == b'0' || byte == b'1',
+                            1 => byte == b'|',
+                            _ => byte == b'\t',
+                        };
+                        let got = assert_as_by_field(&row, n);
+                        assert_eq!(got.is_some(), passes, "byte {byte} at {i}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn random_rows_of_any_width_equal_field_by_field() {
+        let mut rng = Rng(13);
+        for n in 1..=300 {
+            let gts = random_fields(&mut rng, n);
+            assert!(assert_as_by_field(&gts, n).is_some(), "n {n}");
+            let len = gts.len();
+            for byte in [b'.', b'/', b'2', b':', b'\n', b'\r', b' ', b'\t', 0xC3] {
+                let anywhere = (rng.next() % len as u64) as usize;
+                // In the first field and in the last.
+                let first = (rng.next() % 3) as usize;
+                let last = len - 1 - (rng.next() % 3) as usize;
+                for i in [anywhere, first, last] {
+                    if gts[i] != byte {
+                        let mut row = gts.clone();
+                        row[i] = byte;
+                        assert_eq!(assert_as_by_field(&row, n), None, "n {n}, {byte} at {i}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn wrong_lengths_leave_the_fast_path() {
+        let mut rng = Rng(14);
+        for n in [1, 2, 31, 32, 33, 64, 65] {
+            let long = random_fields(&mut rng, n + 1);
+            for len in [4 * n - 2, 4 * n, 4 * n + 3] {
+                assert_eq!(assert_as_by_field(&long[..len], n), None, "n {n}, {len}");
+            }
+            let mut trailing = long[..4 * n - 1].to_vec();
+            trailing.push(b'\t');
+            assert_eq!(assert_as_by_field(&trailing, n), None, "n {n}");
+            assert_eq!(assert_as_by_field(b"", n), None, "n {n}");
+        }
+        assert_eq!(clean_genotypes(b"", 0, &mut []), None);
+        assert_eq!(clean_genotypes(b"0|1", 0, &mut []), None);
+        assert_eq!(clean_genotypes_by_field(b"", 0, &mut []), None);
     }
 
     #[test]
@@ -2180,6 +2532,198 @@ mod tests {
                 assert!(bad(&got[0], kind) > 0, "{kind:?}");
             }
             assert!(bad(&got[1], Issue::Missing) < bad(&got[0], Issue::Missing));
+        }
+    }
+
+    /// A selection of the columns `pop` then `ref_pop` of `n`.
+    fn select(n: usize, pop: &[usize], ref_pop: &[usize]) -> Selection {
+        let names: Vec<String> = (0..n).map(|s| format!("s{s}")).collect();
+        let listed = |cols: &[usize]| cols.iter().map(|&c| names[c].clone()).collect();
+        let pops = Populations {
+            pop: listed(pop),
+            ref_pop: listed(ref_pop),
+            named: None,
+        };
+        Selection::new(&names, &pops).unwrap()
+    }
+
+    /// What `Rows::clean` reads of `gts`, `n` sample columns, for a target of
+    /// `sel` among targets with a selection: the number of 1s and the bits,
+    /// or None, pending.
+    fn read_packed(
+        gts: &[u8],
+        n: usize,
+        sel: Option<&Selection>,
+        packed: &mut Packed,
+    ) -> Option<(u32, Vec<u64>)> {
+        let target = Target {
+            select: sel,
+            m: 2 * sel.map_or(n, |s| s.cols.len()),
+            presettle: None,
+        };
+        let row = pack_row(gts, n, packed).then_some(&*packed);
+        let mut rows = Rows::default();
+        let ones = rows.clean(&target, n, true, row, Some(gts))?;
+        Some((ones, rows.bits))
+    }
+
+    /// `read_packed` by `fixed_fields` and `clean_selected`.
+    fn read_by_field(gts: &[u8], n: usize, sel: &Selection) -> Option<(u32, Vec<u64>)> {
+        let mut bits = vec![0; sel.cols.len().div_ceil(32)];
+        let fixed = fixed_fields(gts, n);
+        let ones = fixed.then(|| clean_selected(gts, sel, &mut bits))??;
+        Some((ones, bits))
+    }
+
+    #[test]
+    fn gathered_bits_equal_reading_the_selected_fields() {
+        let mut rng = Rng(15);
+        // Reused from row to row, as in `parse_rows`.
+        let mut packed = Packed::default();
+        let (mut read, mut pending) = (0, 0);
+        for n in 1..=300usize {
+            let mut gts = random_fields(&mut rng, n);
+            let below = |rng: &mut Rng, k: usize| (rng.next() % k as u64) as usize;
+            // Some rows with a few fields that are not genotypes.
+            for _ in 0..[0, 0, 1, 3][below(&mut rng, 4)] {
+                let c = below(&mut rng, n);
+                let bad = [b".|.", b"0/1", b"2|0", b"0|."][below(&mut rng, 4)];
+                gts[4 * c..4 * c + 3].copy_from_slice(bad);
+            }
+            let mut permuted: Vec<usize> = (0..n).collect();
+            for k in (1..n).rev() {
+                permuted.swap(k, below(&mut rng, k + 1));
+            }
+            let start = below(&mut rng, n);
+            let end = start + 1 + below(&mut rng, n - start);
+            let range: Vec<usize> = (start..end).collect();
+            let mut reversed = range.clone();
+            reversed.reverse();
+            let step = 2 + below(&mut rng, 5);
+            let scattered: Vec<usize> = (start..n).step_by(step).collect();
+            let some = 1 + below(&mut rng, n);
+            let (pop, ref_pop) = permuted[..some].split_at(1 + below(&mut rng, some));
+            // Ranges from either side of the 32-column (64-bit) words.
+            let across: Vec<usize> = (31.min(n - 1)..n.min(97)).collect();
+            let before: Vec<usize> = (0..31.min(n - 1)).collect();
+            let mut lists = vec![
+                select(n, &range, &[]),
+                select(n, &reversed, &[]),
+                select(n, &scattered, &[]),
+                select(n, &[start], &[]),
+                select(n, pop, ref_pop),
+                select(n, &permuted, &[]),
+                select(n, &across, &before),
+            ];
+            lists.push(select(n, &(0..n).collect::<Vec<_>>(), &[]));
+            for (i, sel) in lists.iter().enumerate() {
+                let got = read_packed(&gts, n, Some(sel), &mut packed);
+                assert_eq!(got, read_by_field(&gts, n, sel), "n {n}, list {i}");
+                match got {
+                    Some(_) => read += 1,
+                    None => pending += 1,
+                }
+            }
+        }
+        assert!(read > 1000 && pending > 300, "{read} {pending}");
+    }
+
+    #[test]
+    fn a_bad_field_leaves_pending_only_the_targets_that_read_it() {
+        let mut rng = Rng(16);
+        let mut packed = Packed::default();
+        let n = 80;
+        let clean = random_fields(&mut rng, n);
+        let lists = [
+            select(n, &[0, 1, 2], &[]),
+            select(n, &(20..60).collect::<Vec<_>>(), &[]),
+            select(n, &[79, 40, 3], &[]),
+        ];
+        let want: Vec<_> = lists
+            .iter()
+            .map(|sel| read_by_field(&clean, n, sel))
+            .collect();
+        for c in 0..n {
+            for bad in [b".|.", b"0/1", b"2|0"] {
+                let mut gts = clean.clone();
+                gts[4 * c..4 * c + 3].copy_from_slice(bad);
+                for (sel, want) in lists.iter().zip(&want) {
+                    let got = read_packed(&gts, n, Some(sel), &mut packed);
+                    let reads = sel.of_col[c].is_some();
+                    assert_eq!(got.as_ref(), want.as_ref().filter(|_| !reads), "column {c}");
+                }
+                // A target of every column reads it.
+                assert_eq!(read_packed(&gts, n, None, &mut packed), None);
+            }
+        }
+        let mut slow = vec![0; n.div_ceil(32)];
+        let ones = clean_genotypes_by_field(&clean, n, &mut slow).unwrap();
+        assert_eq!(
+            read_packed(&clean, n, None, &mut packed),
+            Some((ones, slow))
+        );
+        // A subfield shifts the text: no field is at its place.
+        let shifted = [b"0|1:".as_slice(), &clean[3..]].concat();
+        assert!(!pack_row(&shifted, n, &mut packed));
+    }
+
+    #[test]
+    fn packed_bad_columns_equal_a_byte_wise_check() {
+        let mut rng = Rng(17);
+        let mut packed = Packed::default();
+        // Full chunks only but for the tail, a short tail and a long one.
+        for n in [1, 31, 32, 33, 64, 69, 96, 100] {
+            let clean = random_fields(&mut rng, n);
+            for c in [0, 1, 15, 31, 32, 63, 64, n - 1] {
+                if c >= n {
+                    continue;
+                }
+                for at in 0..3 {
+                    for byte in [b'.', b'/', b'2', b':', b'|', b'0', b' ', 0xC3] {
+                        let mut gts = clean.clone();
+                        gts[4 * c + at] = byte;
+                        // And a second bad column, the last.
+                        for second in [false, true] {
+                            if second {
+                                gts[4 * (n - 1)] = b'.';
+                            }
+                            let want: Vec<usize> = (0..n)
+                                .filter(|&c| !is_genotype(&gts[4 * c..4 * c + 3]))
+                                .collect();
+                            assert!(pack_row(&gts, n, &mut packed));
+                            assert_eq!(packed.bad, want, "n {n}, {byte} at {c}:{at}");
+                        }
+                    }
+                    let mut gts = clean.clone();
+                    gts[4 * c + at] = b'\t';
+                    assert!(!pack_row(&gts, n, &mut packed), "n {n}, tab at {c}:{at}");
+                }
+                if c + 1 < n {
+                    let mut gts = clean.clone();
+                    gts[4 * c + 3] = b'0';
+                    assert!(!pack_row(&gts, n, &mut packed), "n {n}, no tab after {c}");
+                }
+            }
+            assert!(!pack_row(&clean[1..], n, &mut packed));
+        }
+        assert!(!pack_row(b"", 0, &mut packed));
+    }
+
+    #[test]
+    fn a_tab_within_an_unread_column_is_a_wrong_field_count() {
+        // Sample b's three bytes are two fields: the row has four where the
+        // header has three samples, whichever samples are read.
+        let vcf = "##fileformat=VCFv4.2\n\
+            #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ta\tb\tc\n\
+            1\t100\t.\tA\tC\t.\tPASS\t.\tGT\t1|0\t0\t1\t0|1\n";
+        for pop in [&["a"][..], &["c", "a"], &["b"]] {
+            let strict = VcfFilter {
+                strict: true,
+                ..pops(pop, &[])
+            };
+            let e = parse_vcf(vcf.as_bytes(), &strict).err().expect("rejected");
+            let want = "4 genotype fields, 3 samples";
+            assert!(e.to_string().contains(want), "{pop:?}: {e}");
         }
     }
 }
