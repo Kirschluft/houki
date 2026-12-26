@@ -21,6 +21,7 @@ pub mod cores;
 pub mod counters;
 mod engine;
 mod families;
+mod fixed6;
 pub mod garud;
 mod incremental;
 mod input;

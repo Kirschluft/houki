@@ -1,5 +1,6 @@
 //! Row formatting and the ordered parallel writer.
 
+use crate::fixed6::fixed6;
 use crate::garud::GarudWindow;
 use crate::panel::Panel;
 use crate::post::norm::{Bins, NormFormat, NormMethod};
@@ -24,7 +25,6 @@ pub const GARUD_HEADER: &str = "chr\tstart\tend\thaplotypes\th1\th12\th123\th2_h
 
 /// The H12 output: the header, then each panel's windows in order.
 pub fn format_garud_rows(panels: &[Panel], all: &[Vec<GarudWindow>], threads: usize) -> String {
-    use std::fmt::Write;
     // Pieces of `PIECE` windows, formatted on up to `threads` threads and
     // joined in order (on one thread, ~0.1 s of the chicken genome's 0.55 s
     // at 44 threads).
@@ -34,16 +34,22 @@ pub fn format_garud_rows(panels: &[Panel], all: &[Vec<GarudWindow>], threads: us
         .flat_map(|(p, wins)| wins.chunks(PIECE).map(move |c| (p, c)))
         .collect();
     let format = |(p, wins): (&Panel, &[GarudWindow])| {
-        let mut s = String::with_capacity(64 * wins.len());
+        let mut s = Vec::with_capacity(64 * wins.len());
         for w in wins {
-            writeln!(
+            // Writing into a Vec cannot fail.
+            write!(
                 s,
-                "{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}",
-                p.chrom, p.pos[w.first], p.pos[w.last], w.haplotypes, w.h1, w.h12, w.h123, w.h2_h1
+                "{}\t{}\t{}\t{}",
+                p.chrom, p.pos[w.first], p.pos[w.last], w.haplotypes
             )
             .unwrap();
+            for x in [w.h1, w.h12, w.h123, w.h2_h1] {
+                s.push(b'\t');
+                fixed6(&mut s, x);
+            }
+            s.push(b'\n');
         }
-        s
+        String::from_utf8(s).expect("a chromosome name and numbers")
     };
     let texts: Vec<String> = if threads <= 1 || pieces.len() <= 1 {
         pieces.iter().map(|&x| format(x)).collect()
@@ -194,7 +200,8 @@ pub fn bgzf(text: &[u8]) -> Vec<u8> {
 /// How floats are written into outputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FloatFormat {
-    /// Six decimals, as std's `{:.6}`: houki's format since it began.
+    /// Six decimals, as std's `{:.6}`: houki's format since it began
+    /// (written by `fixed6`).
     Fixed6,
 }
 
@@ -243,7 +250,7 @@ impl Cells {
         // every other value is left as it is.
         let x = x + 0.0;
         match self.floats {
-            FloatFormat::Fixed6 => write!(self.out, "{x:.6}").unwrap(),
+            FloatFormat::Fixed6 => fixed6(&mut self.out, x),
         }
         self
     }

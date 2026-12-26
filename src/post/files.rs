@@ -7,6 +7,7 @@ use super::norm::{
     NormFormat, NormMethod,
 };
 use super::windows::{Window, WindowMaker, WindowSpec};
+use crate::fixed6::fixed6;
 use crate::output::{density_norm_path, norm_header, norm_path, xp_norm_path};
 use crate::textio::{Encoding, OutFile, open_input};
 use std::io::{BufRead, Write};
@@ -412,10 +413,13 @@ fn write_one(
         }
         let crit = format.crit(z, (lower, upper));
         text.extend_from_slice(plain.as_bytes());
-        let _ = write!(text, "\t{z:.6}\t{crit}");
+        text.push(b'\t');
+        fixed6(&mut text, z);
+        let _ = write!(text, "\t{crit}");
         let (lp, adj) = group.p_columns(z);
         for v in [lp, adj].into_iter().flatten() {
-            let _ = write!(text, "\t{v:.6}");
+            text.push(b'\t');
+            fixed6(&mut text, v);
         }
         text.push(b'\n');
         written += 1;

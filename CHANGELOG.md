@@ -123,6 +123,8 @@ follow [Semantic Versioning](https://semver.org/).
 - A windows file whose `--winsize` or `--win-step` is not whole kilobases
   carries the length in base pairs: `.500bp.windows`, `.1500bp.1kbstep.windows`.
   Before, 500 bp was named `.0kb.windows`. Whole kilobases keep their names.
+- Scores and frequencies are written with less work, so runs that write many
+  rows are faster. The outputs are unchanged.
 
 ### Tools
 
