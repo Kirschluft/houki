@@ -13,16 +13,6 @@ use crate::team::{Prefix, Split, Totals};
 /// allele of its haplotypes.
 pub struct Alleles;
 
-impl Alleles {
-    /// The pairs a split of `[left, right)` loses.
-    #[inline(always)]
-    fn lost(left: usize, right: usize, pre: &Prefix) -> u64 {
-        let o = (pre.ones[right] - pre.ones[left]) as u64;
-        let z = (right - left) as u64 - o;
-        z * o
-    }
-}
-
 impl Rule for Alleles {
     type State = [u64; 2];
 
@@ -31,15 +21,8 @@ impl Rule for Alleles {
     }
 
     #[inline(always)]
-    fn take(
-        state: &mut [u64; 2],
-        class: impl FnOnce() -> usize,
-        left: usize,
-        right: usize,
-        pre: &Prefix,
-    ) {
-        let k = class();
-        state[k] -= Alleles::lost(left, right, pre);
+    fn apply(state: &mut [u64; 2], class: impl FnOnce() -> usize, lost: u64) {
+        state[class()] -= lost;
     }
 
     #[inline(always)]
@@ -54,11 +37,20 @@ impl Split for Alleles {
     type Local = [u64; 2];
     type Part = ();
     type Alphabet = Haplotypes;
+    type Lost = u64;
+
+    /// z x o.
+    #[inline(always)]
+    fn lost(left: usize, right: usize, pre: &Prefix) -> u64 {
+        let o = (pre.ones[right] - pre.ones[left]) as u64;
+        let z = (right - left) as u64 - o;
+        z * o
+    }
 
     /// The core's allele of the family's first haplotype.
     #[inline(always)]
     fn class(p: &Panel, core_site: usize, hap: usize) -> usize {
-        p.allele(core_site, hap) as usize
+        p.allele_across(core_site, hap) as usize
     }
 
     fn core() -> AtomicSums<2> {
@@ -70,15 +62,8 @@ impl Split for Alleles {
     }
 
     #[inline(always)]
-    fn split(
-        _core: &AtomicSums<2>,
-        local: &mut [u64; 2],
-        class: usize,
-        left: usize,
-        right: usize,
-        pre: &Prefix,
-    ) {
-        local[class] += Alleles::lost(left, right, pre);
+    fn split(_core: &AtomicSums<2>, local: &mut [u64; 2], class: usize, lost: u64) {
+        local[class] += lost;
     }
 
     fn flush(core: &AtomicSums<2>, local: [u64; 2]) {

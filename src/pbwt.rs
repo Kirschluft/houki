@@ -263,6 +263,43 @@ pub(crate) fn place<A: Alphabet>(
     [k0, k1, k2]
 }
 
+/// The link of change boundary `i`, a position of the previous order whose
+/// symbol differs from that of the one before it: the largest `d` after the
+/// boundary before it, `b`, up to `i` (`before`; None at the step's first,
+/// which has no link: more than any core step). `d` is the previous column,
+/// `next_d` the new one and `ones` the prefix counts of `place`.
+///
+/// With two symbols the link is the new `d` of the entry at `i`, so `d` is
+/// not read again: `b - 1` has the symbol of `i` and `b .. i` the other one,
+/// so the carry `place` wrote there was reset at `b - 1`. At the step's
+/// first boundary it is `place`'s start, `step + 1`. With three symbols
+/// that carry can be older than `b`, and `d[b ..= i]` is read.
+#[inline(always)]
+pub(crate) fn link<A: Alphabet>(
+    d: &[u32],
+    next_d: &[u32],
+    ones: &[u32],
+    before: Option<usize>,
+    i: usize,
+) -> usize {
+    if A::SYMBOLS == 2 {
+        // Symbol 0's sequences come first, in order, then symbol 1's.
+        let n = d.len();
+        let k = ones[i] as usize;
+        let at = if ones[i + 1] > ones[i] {
+            n - ones[n] as usize + k
+        } else {
+            i - k
+        };
+        next_d[at] as usize
+    } else {
+        match before {
+            None => usize::MAX,
+            Some(b) => d[b..=i].iter().copied().max().unwrap() as usize,
+        }
+    }
+}
+
 /// What phase 1 of a team's pass finds over one block (`summarise`).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Summary {
@@ -487,6 +524,12 @@ impl Pbwt {
         );
     }
 
+    /// The new column's `d`, between `prepare` and `commit`.
+    #[inline(always)]
+    pub(crate) fn next_d(&self) -> &[u32] {
+        &self.next_d
+    }
+
     /// The second half: the new column replaces the previous one.
     #[inline]
     pub fn commit(&mut self) {
@@ -528,6 +571,67 @@ mod tests {
                 two.commit();
                 one.update(k, |h| col[h], col.iter().filter(|&&v| v == 1).count());
                 assert_eq!((&two.a, &two.d), (&one.a, &one.d), "step {k}, m {m}");
+            }
+        }
+    }
+
+    #[test]
+    fn links_equal_the_slice_maxima() {
+        fn check<A: Alphabet>(alphabet: A, x: &[Vec<u8>], n: usize) {
+            let mut pb = Pbwt::new(n);
+            let (mut ones, mut twos, mut changes) = (vec![0; n + 1], vec![0; n + 1], Vec::new());
+            for (step, col) in x.iter().enumerate() {
+                let mut counts = [0; 3];
+                for &v in col {
+                    counts[v as usize] += 1;
+                }
+                let pre = PrefixOut {
+                    ones: &mut ones[1..],
+                    twos: if A::SYMBOLS == 3 {
+                        &mut twos[1..]
+                    } else {
+                        &mut []
+                    },
+                    first: &mut [],
+                    first_ones: &mut [],
+                    first_twos: &mut [],
+                };
+                pb.prepare_in(alphabet, step, |s| col[s], counts, pre, &mut changes);
+                let mut before = None;
+                for &i in &changes {
+                    let i = i as usize;
+                    let got = link::<A>(&pb.d, pb.next_d(), &ones, before, i);
+                    match before {
+                        // The first boundary links to every core: cores
+                        // are at most `step`.
+                        None => assert!(got > step, "step {step}, n {n}, i {i}: {got}"),
+                        Some(b) => {
+                            let want = *pb.d[b..=i].iter().max().unwrap() as usize;
+                            assert_eq!(got, want, "step {step}, n {n}, i {i}");
+                        }
+                    }
+                    before = Some(i);
+                }
+                pb.commit();
+            }
+        }
+        // Columns repeated in places, so that whole runs have d = 0 (link 0).
+        for (seed, n) in [(1, 2), (2, 9), (3, 35), (4, 70), (5, 200)] {
+            let h = columns(seed, 2 * n, 40);
+            let alleles: Vec<Vec<u8>> = h.iter().map(|col| col[..n].to_vec()).collect();
+            let genotypes: Vec<Vec<u8>> = h
+                .iter()
+                .map(|col| (0..n).map(|i| col[2 * i] + col[2 * i + 1]).collect())
+                .collect();
+            for x in [alleles, genotypes] {
+                let repeated: Vec<Vec<u8>> =
+                    x.iter().flat_map(|c| [c.clone(), c.clone()]).collect();
+                for x in [x, repeated] {
+                    if x.iter().flatten().all(|&v| v < 2) {
+                        check(Haplotypes, &x, n);
+                    }
+                    check(Individuals, &x, n);
+                }
             }
         }
     }

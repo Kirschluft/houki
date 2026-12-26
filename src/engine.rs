@@ -34,8 +34,11 @@ pub trait LazyEngine {
     );
     /// Cores whose sums changed at the last `advance`, each once.
     fn changed(&self) -> &[u32];
-    /// The sums of the core of step `c`, and the splits applied to it at the
-    /// last step (counted only in a counters build).
+    /// Core `c` is done for good: no more splits are applied to it, later
+    /// steps do not list it in `changed`, and its sums are not read again.
+    fn retire(&mut self, c: usize);
+    /// The sums of the core of step `c`, which is not retired, and the splits
+    /// applied to it at the last step (counted only in a counters build).
     fn sums(&mut self, c: usize) -> (Self::Sums, u64);
     /// `scan::drive` with this engine on a team of `k` threads that split
     /// the haplotypes (src/team.rs). An engine without a team step runs on

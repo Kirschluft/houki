@@ -14,25 +14,6 @@ use crate::team::{Prefix, Split, Totals};
 /// loses n0 n1 + n0 n2 + n1 n2 pairs of each.
 pub struct GenotypePops;
 
-impl GenotypePops {
-    /// The pairs a split of `[left, right)` loses: [first, second, pooled].
-    #[inline(always)]
-    fn lost(left: usize, right: usize, pre: &Prefix) -> [u64; 3] {
-        let diff = |v: &[u32]| (v[right] - v[left]) as u64;
-        let (n, n1, n2) = ((right - left) as u64, diff(pre.ones), diff(pre.twos));
-        let (a, a1, a2) = (diff(pre.first), diff(pre.first_ones), diff(pre.first_twos));
-        let across = |n: u64, n1: u64, n2: u64| {
-            let n0 = n - n1 - n2;
-            n0 * n1 + n0 * n2 + n1 * n2
-        };
-        [
-            across(a, a1, a2),
-            across(n - a, n1 - a1, n2 - a2),
-            across(n, n1, n2),
-        ]
-    }
-}
-
 impl Rule for GenotypePops {
     type State = [u64; 3];
 
@@ -52,14 +33,7 @@ impl Rule for GenotypePops {
     }
 
     #[inline(always)]
-    fn take(
-        state: &mut [u64; 3],
-        _class: impl FnOnce() -> usize,
-        left: usize,
-        right: usize,
-        pre: &Prefix,
-    ) {
-        let lost = GenotypePops::lost(left, right, pre);
+    fn apply(state: &mut [u64; 3], _class: impl FnOnce() -> usize, lost: [u64; 3]) {
         for (s, l) in state.iter_mut().zip(lost) {
             *s -= l;
         }
@@ -77,6 +51,24 @@ impl Split for GenotypePops {
     type Local = [u64; 3];
     type Part = ();
     type Alphabet = IndividualPops;
+    type Lost = [u64; 3];
+
+    /// The pairs a split of `[left, right)` loses: [first, second, pooled].
+    #[inline(always)]
+    fn lost(left: usize, right: usize, pre: &Prefix) -> [u64; 3] {
+        let diff = |v: &[u32]| (v[right] - v[left]) as u64;
+        let (n, n1, n2) = ((right - left) as u64, diff(pre.ones), diff(pre.twos));
+        let (a, a1, a2) = (diff(pre.first), diff(pre.first_ones), diff(pre.first_twos));
+        let across = |n: u64, n1: u64, n2: u64| {
+            let n0 = n - n1 - n2;
+            n0 * n1 + n0 * n2 + n1 * n2
+        };
+        [
+            across(a, a1, a2),
+            across(n - a, n1 - a1, n2 - a2),
+            across(n, n1, n2),
+        ]
+    }
 
     fn core() -> AtomicSums<3> {
         AtomicSums::new()
@@ -87,15 +79,8 @@ impl Split for GenotypePops {
     }
 
     #[inline(always)]
-    fn split(
-        _core: &AtomicSums<3>,
-        local: &mut [u64; 3],
-        _class: usize,
-        left: usize,
-        right: usize,
-        pre: &Prefix,
-    ) {
-        for (s, l) in local.iter_mut().zip(GenotypePops::lost(left, right, pre)) {
+    fn split(_core: &AtomicSums<3>, local: &mut [u64; 3], _class: usize, lost: [u64; 3]) {
+        for (s, l) in local.iter_mut().zip(lost) {
             *s += l;
         }
     }

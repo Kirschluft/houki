@@ -113,6 +113,15 @@ impl Panel {
     pub fn allele(&self, site: usize, hap: usize) -> u8 {
         row_allele(self.row(site), hap)
     }
+    /// `allele`, reading its word alone, for loops over sites (the splits'
+    /// class of each core): the row's two bounds checks showed there. In a
+    /// loop over haplotypes `allele` is the one to use, as its row is taken
+    /// once (with this one H12's column pass grew by 6%).
+    #[inline]
+    pub(crate) fn allele_across(&self, site: usize, hap: usize) -> u8 {
+        debug_assert!(hap < self.words * 64);
+        ((self.bits[site * self.words + (hap >> 6)] >> (hap & 63)) & 1) as u8
+    }
     /// The bitset row of `site`, for many lookups at one site
     /// (`row_allele`): a scan's per-haplotype loop then reads the row
     /// directly instead of the panel's fields through a closure.

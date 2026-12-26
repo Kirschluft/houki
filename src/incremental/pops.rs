@@ -13,18 +13,6 @@ use crate::team::{Prefix, Split, Totals};
 /// population is over all its haplotypes, whatever their allele at the core.
 pub struct Pops;
 
-impl Pops {
-    /// The pairs a split of `[left, right)` loses: [first, second, pooled].
-    #[inline(always)]
-    fn lost(left: usize, right: usize, pre: &Prefix) -> [u64; 3] {
-        let o = (pre.ones[right] - pre.ones[left]) as u64;
-        let z = (right - left) as u64 - o;
-        let oa = (pre.first_ones[right] - pre.first_ones[left]) as u64;
-        let za = (pre.first[right] - pre.first[left]) as u64 - oa;
-        [za * oa, (z - za) * (o - oa), z * o]
-    }
-}
-
 impl Rule for Pops {
     type State = [u64; 3];
 
@@ -39,14 +27,7 @@ impl Rule for Pops {
     }
 
     #[inline(always)]
-    fn take(
-        state: &mut [u64; 3],
-        _class: impl FnOnce() -> usize,
-        left: usize,
-        right: usize,
-        pre: &Prefix,
-    ) {
-        let lost = Pops::lost(left, right, pre);
+    fn apply(state: &mut [u64; 3], _class: impl FnOnce() -> usize, lost: [u64; 3]) {
         for (s, l) in state.iter_mut().zip(lost) {
             *s -= l;
         }
@@ -64,6 +45,17 @@ impl Split for Pops {
     type Local = [u64; 3];
     type Part = ();
     type Alphabet = TwoPops;
+    type Lost = [u64; 3];
+
+    /// The pairs a split of `[left, right)` loses: [first, second, pooled].
+    #[inline(always)]
+    fn lost(left: usize, right: usize, pre: &Prefix) -> [u64; 3] {
+        let o = (pre.ones[right] - pre.ones[left]) as u64;
+        let z = (right - left) as u64 - o;
+        let oa = (pre.first_ones[right] - pre.first_ones[left]) as u64;
+        let za = (pre.first[right] - pre.first[left]) as u64 - oa;
+        [za * oa, (z - za) * (o - oa), z * o]
+    }
 
     fn core() -> AtomicSums<3> {
         AtomicSums::new()
@@ -74,15 +66,8 @@ impl Split for Pops {
     }
 
     #[inline(always)]
-    fn split(
-        _core: &AtomicSums<3>,
-        local: &mut [u64; 3],
-        _class: usize,
-        left: usize,
-        right: usize,
-        pre: &Prefix,
-    ) {
-        for (s, l) in local.iter_mut().zip(Pops::lost(left, right, pre)) {
+    fn split(_core: &AtomicSums<3>, local: &mut [u64; 3], _class: usize, lost: [u64; 3]) {
+        for (s, l) in local.iter_mut().zip(lost) {
             *s += l;
         }
     }

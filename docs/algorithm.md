@@ -113,9 +113,9 @@ while loading.
 
 ### The PBWT step
 
-[`Pbwt::update`](../src/pbwt.rs#L429) moves the sorted order and the
+[`Pbwt::update`](../src/pbwt.rs#L466) moves the sorted order and the
 divergence array from one site to the next, in one pass over the
-haplotypes (Durbin 2014, Algorithm 2). [`Pbwt`](../src/pbwt.rs#L403) holds
+haplotypes (Durbin 2014, Algorithm 2). [`Pbwt`](../src/pbwt.rs#L440) holds
 both arrays. What it sorts is an [`Alphabet`](../src/pbwt.rs#L11), which
 is haplotypes by allele, haplotypes by allele with two populations (XP),
 or individuals by genotype (unphased, see below). The same pass also
@@ -126,8 +126,8 @@ records the prefix counts that the pair-count engines read.
 The pair-count engines implement [`LazyEngine`](../src/engine.rs#L20). At
 each site, they update the pair counts of every active core and report
 which cores changed. One engine,
-[`Engine`](../src/incremental/mod.rs#L93), does this for every statistic,
-and a [`Rule`](../src/incremental/mod.rs#L70) says what a core keeps and
+[`Engine`](../src/incremental/mod.rs#L92), does this for every statistic,
+and a [`Rule`](../src/incremental/mod.rs#L75) says what a core keeps and
 what a split takes away. The rule for iHS and nSL,
 [`Alleles`](../src/incremental/alleles.rs#L14), keeps each core's pair
 count per allele and subtracts what each split loses. At each site, before
@@ -143,15 +143,19 @@ the PBWT update, it works on the previous order (`a`, `d`).
    into the same family once the threshold passes the largest `d` between
    them, so each change is made responsible for the cores from `d[i]` up
    to that point. This way every split is counted exactly once.
-3. **Apply the splits.** For each change and each core it is responsible
+3. **Apply the splits.** For a change and a core *c* it is responsible
    for, the family's ends are the nearest positions with `d > c` on either
-   side, and they move outwards as *c* grows. The core loses zeros × ones
-   pairs, in the class of the family's core allele.
+   side, and they move outwards as *c* grows. Between two values of *c* at
+   which an end moves, the family is the same for a whole run of cores, so
+   its ends and the zeros × ones pairs it loses are found once per run.
+   Each core of the run whose curve is still being integrated loses them,
+   in the class of the family's core allele. A core that is finished takes
+   no more splits.
 4. **Update the PBWT.** The new site becomes a core, starting with two
    families, the haplotypes with allele 0 and those with allele 1.
 
-[`for_each_split`](../src/incremental/walk.rs#L23) finds the splits, in
-the same way for every rule.
+[`for_each_segment`](../src/incremental/walk.rs#L30) finds the splits and
+their runs of cores, in the same way for every rule.
 
 ### Integrating only where EHH changes
 
@@ -232,7 +236,7 @@ sites), that is 172 MiB plus about 3–7 MiB per thread.
   ([`Ihh12`](../src/integrate/ihh12.rs#L80)). Its rule,
   [`LargestFamilies`](../src/incremental/top.rs#L13), counts pairs over
   all haplotypes, and each split also updates the core's
-  [`Top`](../src/incremental/top.rs#L163). `Top` knows the sizes of the
+  [`Top`](../src/incremental/top.rs#L148). `Top` knows the sizes of the
   core's largest families exactly above a floor (at most six of them),
   the number of families exactly at the floor, and that all others are
   smaller. Families only shrink, so a split below the floor cannot change
@@ -242,7 +246,7 @@ sites), that is 172 MiB plus about 3–7 MiB per thread.
 - **Unphased iHS and nSL** run the PBWT over individuals, whose genotype
   (0, 1 or 2 copies) is the sum of their two haplotypes. The alphabet
   [`Individuals`](../src/pbwt.rs#L93) has three symbols, and the rule
-  [`Genotypes`](../src/incremental/geno.rs#L17) splits a family into up to
+  [`Genotypes`](../src/incremental/geno.rs#L16) splits a family into up to
   three parts. The statistic's rules are in
   [`Unphased`](../src/integrate/unphased.rs#L163).
 - **H12** and its relatives (H1, H123, H2/H1) need the distinct haplotypes
@@ -357,10 +361,10 @@ integrator steps. The incremental scan makes 1.91 × 10⁷ split updates and
 
 ## The family walk
 
-[`FamilyWalk`](../src/engine.rs#L83) lists every family of every active
+[`FamilyWalk`](../src/engine.rs#L86) lists every family of every active
 core at every site instead of updating counts. It is kept for the work
 trace and for statistics that need the family lists themselves, and it
-implements [`PairEngine`](../src/engine.rs#L56). At each site, it does
+implements [`PairEngine`](../src/engine.rs#L59). At each site, it does
 five things.
 
 1. **Update the PBWT.**
@@ -405,7 +409,8 @@ The modules, in the order data flows through them:
   `FamilyWalk`.
 - `incremental/` has the pair-count engine `Engine` and its rules, one
   file each: `Alleles` (iHS, nSL), `Pops` (XP), `LargestFamilies` (iHH12),
-  `Genotypes` (unphased iHS, nSL) and `GenotypePops` (unphased XP). It also has the split walk.
+  `Genotypes` (unphased iHS, nSL) and `GenotypePops` (unphased XP). It also has the split walk
+  and the bit sets of the cores still integrated and of those a step changed.
 - `families.rs` has the family walk's descent, used by the trace build.
 - `integrate/` has the `Integrator` and `LazyIntegrator` traits, the
   shared step lengths, and one file per statistic with its rules and its

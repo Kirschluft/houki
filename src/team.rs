@@ -23,12 +23,13 @@
 //! its own, as `drive` does.
 
 use crate::counters;
+use crate::incremental::cores;
 use crate::incremental::{BIG, big_maxima, reach_left_big, reach_right_big};
 use crate::panel::Panel;
-use crate::pbwt::{Alphabet, Bucket, Counts, PrefixOut, Summary, place, summarise};
+use crate::pbwt::{Alphabet, Bucket, Counts, PrefixOut, Summary, link, place, summarise};
 use crate::scan::Members;
 use std::cell::UnsafeCell;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 thread_local! {
     static SIZE: std::cell::Cell<usize> = const { std::cell::Cell::new(1) };
@@ -100,16 +101,15 @@ pub trait Split: Sized {
     fn class(_p: &Panel, _core_site: usize, _seq: usize) -> usize {
         0
     }
-    /// The family `[left, right)` of the previous order, of class `class`,
-    /// splits: into this thread's `local`, or into `core`.
-    fn split(
-        core: &Self::Core,
-        local: &mut Self::Local,
-        class: usize,
-        left: usize,
-        right: usize,
-        pre: &Prefix,
-    );
+    /// What a split takes from a core: the same for every core whose family
+    /// it is.
+    type Lost: Copy + PartialEq + std::fmt::Debug;
+    /// What the split of the family `[left, right)` of the previous order
+    /// takes.
+    fn lost(left: usize, right: usize, pre: &Prefix) -> Self::Lost;
+    /// A family of class `class` splits, losing `lost`: into this thread's
+    /// `local`, or into `core`.
+    fn split(core: &Self::Core, local: &mut Self::Local, class: usize, lost: Self::Lost);
     /// This thread's splits of `core` at the step are done: apply `local`.
     fn flush(core: &Self::Core, local: Self::Local);
     /// Core `c`'s sums, read by the leader between steps (no split runs),
@@ -332,6 +332,12 @@ impl Cols {
         }
     }
 
+    /// Phase 3: the new column's `d`, complete since phase 2.
+    fn next_d(&self) -> &[u32] {
+        // SAFETY: phase 2's writes to it ended at the barrier.
+        unsafe { std::slice::from_raw_parts(self.nd, self.n) }
+    }
+
     /// Phase 3: the prefix counts the engine keeps (`has`, as
     /// `prefix_mut`), whole.
     fn prefix(&self, has: [bool; 4]) -> Prefix<'_> {
@@ -394,6 +400,10 @@ struct Shared<'a, E: Split> {
     pass: UnsafeCell<Vec<u32>>,
     parts: Vec<UnsafeCell<Vec<E::Part>>>,
     cores: Vec<E::Core>,
+    /// The cores not retired (`cores::Live`'s words): the leader sets a
+    /// core's bit when it opens it and clears it when it finds it done,
+    /// both between steps.
+    live: Vec<AtomicU64>,
     stamp: Vec<AtomicU32>,
     /// Splits applied to each core at the current step (counters only).
     splits: Vec<AtomicU32>,
@@ -597,12 +607,13 @@ impl<E: Split> Shared<'_, E> {
     /// core and flushed once; `changed[t]` keeps the cores no other thread
     /// listed at this step.
     ///
-    /// Which boundary owns which cores is the rule of the one-thread
-    /// `incremental::walk::for_each_split`, repeated here; keep the two
+    /// Which boundary owns which cores, and where a run of cores of one
+    /// family ends, is the rule of the one-thread
+    /// `incremental::walk::for_each_segment`, repeated here; keep the two
     /// alike (its doc lists what they share). Here alone: `before` for the
     /// block's first boundary is the last boundary of an earlier thread;
     /// the walks use the block maxima `big` (the longest walk is the
-    /// step's critical path); each split goes to the core's slot
+    /// step's critical path); each live core's split goes to the core's slot
     /// `core & mask` of this thread's ring, marked `seen` once per step,
     /// and `changed.retain` flushes each slot once and keeps the cores
     /// whose `stamp` no other thread set first. The tests
@@ -612,18 +623,22 @@ impl<E: Split> Shared<'_, E> {
     fn phase3_split(&self, t: usize, s: &Step) {
         let (a, d, n) = (s.a, s.d, self.n);
         let pre = s.cols.prefix(Self::HAS);
+        let next_d = s.cols.next_d();
         let big = s.cols.big();
         let changed = own(&self.changed[t]);
         changed.clear();
         let ring = own(&self.local[t]);
         let (lo, top) = (s.cmd.lo, s.cmd.top);
-        let live = (top - lo + 1).next_power_of_two();
-        if ring.local.len() < live {
-            ring.local = vec![E::Local::default(); live];
-            ring.seen = vec![0; live];
+        let window = (top - lo + 1).next_power_of_two();
+        if ring.local.len() < window {
+            ring.local = vec![E::Local::default(); window];
+            ring.seen = vec![0; window];
         }
+        // Written by the leader between steps only.
+        let live = |w: usize| self.live[w].load(Ordering::Relaxed);
         let mask = ring.local.len() - 1;
-        // The last change boundary before this block's first.
+        // The last change boundary before this block's first (read by
+        // `link` with three symbols only).
         let mut before = (0..t)
             .rev()
             .find_map(|u| peek(&self.changes[u]).last())
@@ -631,40 +646,36 @@ impl<E: Split> Shared<'_, E> {
         let mark = s.cmd.step as u32 + 1;
         for &i in peek(&self.changes[t]) {
             let i = i as usize;
-            let first = lo.max(d[i] as usize);
-            let last = match before {
-                None => top,
-                Some(b) => {
-                    let link = d[b..=i].iter().copied().max().unwrap() as usize;
-                    if link == 0 {
-                        before = Some(i);
-                        continue;
-                    }
-                    top.min(link - 1)
-                }
-            };
+            let end = (top + 1).min(link::<E::Alphabet>(d, next_d, pre.ones, before, i));
             before = Some(i);
+            let mut c = cores::next(live, lo.max(d[i] as usize), end);
             let (mut left, mut right) = (i - 1, i + 1);
-            for core in first..=last.min(top) {
-                left = reach_left_big(d, big, left, core as u32);
-                right = reach_right_big(d, big, right, n, core as u32);
-                let r = core & mask;
-                if ring.seen[r] != mark {
-                    ring.seen[r] = mark;
-                    changed.push(core as u32);
+            while c < end {
+                left = reach_left_big(d, big, left, c as u32);
+                right = reach_right_big(d, big, right, n, c as u32);
+                let mut stop = end.min(d[left] as usize);
+                if right < n {
+                    stop = stop.min(d[right] as usize);
                 }
-                let class = E::class(self.p, self.order[core], a[left] as usize);
-                E::split(
-                    &self.cores[core],
-                    &mut ring.local[r],
-                    class,
-                    left,
-                    right,
-                    &pre,
-                );
-                if counters::ENABLED {
-                    self.splits[core].fetch_add(1, Ordering::Relaxed);
-                }
+                let lost = E::lost(left, right, &pre);
+                let seq = a[left] as usize;
+                cores::words(live, c, stop, |w, mut bits| {
+                    while bits != 0 {
+                        let core = w * 64 + bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        let r = core & mask;
+                        if ring.seen[r] != mark {
+                            ring.seen[r] = mark;
+                            changed.push(core as u32);
+                        }
+                        let class = E::class(self.p, self.order[core], seq);
+                        E::split(&self.cores[core], &mut ring.local[r], class, lost);
+                        if counters::ENABLED {
+                            self.splits[core].fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                });
+                c = cores::next(live, stop, end);
             }
         }
         // Hand each touched core its splits; keep the cores no other
@@ -765,6 +776,7 @@ pub fn drive_team<E: Split, M: Members<Pairs = E::Sums>>(
                     E::Alphabet::counts(p, site)
                 );
                 E::open(&sh.cores[step], totals);
+                sh.live[step / 64].fetch_or(1 << (step % 64), Ordering::Relaxed);
             }
             counters::pbwt_update();
             if step < ncores {
@@ -813,6 +825,10 @@ fn integrate_changed<E: Split, M: Members<Pairs = E::Sums>>(
     }
 
     let sums = |c: usize| {
+        debug_assert!(
+            sh.live[c / 64].load(Ordering::Relaxed) & (1 << (c % 64)) != 0,
+            "core {c} is retired"
+        );
         let s = E::read(&sh.cores[c], c, committed);
         let visited = if counters::ENABLED {
             sh.splits[c].swap(0, Ordering::Relaxed) as u64
@@ -828,7 +844,11 @@ fn integrate_changed<E: Split, M: Members<Pairs = E::Sums>>(
     }
     for &c in changed {
         let c = c as usize;
-        if c == newest || members.done(c) {
+        if c == newest {
+            continue;
+        }
+        if members.done(c) {
+            sh.live[c / 64].fetch_and(!(1 << (c % 64)), Ordering::Relaxed);
             continue;
         }
         let (pairs, visited) = sums(c);
@@ -927,6 +947,9 @@ impl<'a, E: Split> Shared<'a, E> {
             pass: UnsafeCell::new(Vec::new()),
             parts: (0..k).map(|_| UnsafeCell::new(Vec::new())).collect(),
             cores: (0..ncores).map(|_| E::core()).collect(),
+            live: (0..ncores.div_ceil(64))
+                .map(|_| AtomicU64::new(0))
+                .collect(),
             stamp: (0..ncores).map(|_| AtomicU32::new(0)).collect(),
             splits: if counters::ENABLED {
                 (0..ncores).map(|_| AtomicU32::new(0)).collect()

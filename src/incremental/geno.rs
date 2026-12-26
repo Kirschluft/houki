@@ -2,7 +2,6 @@
 
 use super::{AtomicSums, Rule};
 use crate::families::choose2;
-use crate::integrate::unphased::genotype;
 use crate::panel::Panel;
 use crate::pbwt::Individuals;
 use crate::team::{Prefix, Split, Totals};
@@ -16,17 +15,6 @@ use crate::team::{Prefix, Split, Totals};
 /// alphabet.
 pub struct Genotypes;
 
-impl Genotypes {
-    /// The pairs a split of `[left, right)` loses.
-    #[inline(always)]
-    fn lost(left: usize, right: usize, pre: &Prefix) -> u64 {
-        let n1 = (pre.ones[right] - pre.ones[left]) as u64;
-        let n2 = (pre.twos[right] - pre.twos[left]) as u64;
-        let n0 = (right - left) as u64 - n1 - n2;
-        n0 * n1 + n0 * n2 + n1 * n2
-    }
-}
-
 impl Rule for Genotypes {
     /// Pairs that agree within each class (core genotype 0, 1, 2).
     type State = [u64; 3];
@@ -36,15 +24,8 @@ impl Rule for Genotypes {
     }
 
     #[inline(always)]
-    fn take(
-        state: &mut [u64; 3],
-        class: impl FnOnce() -> usize,
-        left: usize,
-        right: usize,
-        pre: &Prefix,
-    ) {
-        let k = class();
-        state[k] -= Genotypes::lost(left, right, pre);
+    fn apply(state: &mut [u64; 3], class: impl FnOnce() -> usize, lost: u64) {
+        state[class()] -= lost;
     }
 
     #[inline(always)]
@@ -59,12 +40,22 @@ impl Split for Genotypes {
     type Local = [u64; 3];
     type Part = ();
     type Alphabet = Individuals;
+    type Lost = u64;
+
+    /// n0 n1 + n0 n2 + n1 n2.
+    #[inline(always)]
+    fn lost(left: usize, right: usize, pre: &Prefix) -> u64 {
+        let n1 = (pre.ones[right] - pre.ones[left]) as u64;
+        let n2 = (pre.twos[right] - pre.twos[left]) as u64;
+        let n0 = (right - left) as u64 - n1 - n2;
+        n0 * n1 + n0 * n2 + n1 * n2
+    }
 
     /// The core's genotype of the family's first individual (the unphased
     /// integrator's class).
     #[inline(always)]
     fn class(p: &Panel, core_site: usize, i: usize) -> usize {
-        genotype(p, core_site, i) as usize
+        (p.allele_across(core_site, 2 * i) + p.allele_across(core_site, 2 * i + 1)) as usize
     }
 
     fn core() -> AtomicSums<3> {
@@ -76,15 +67,8 @@ impl Split for Genotypes {
     }
 
     #[inline(always)]
-    fn split(
-        _core: &AtomicSums<3>,
-        local: &mut [u64; 3],
-        class: usize,
-        left: usize,
-        right: usize,
-        pre: &Prefix,
-    ) {
-        local[class] += Genotypes::lost(left, right, pre);
+    fn split(_core: &AtomicSums<3>, local: &mut [u64; 3], class: usize, lost: u64) {
+        local[class] += lost;
     }
 
     fn flush(core: &AtomicSums<3>, local: [u64; 3]) {

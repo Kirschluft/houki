@@ -12,17 +12,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// `Top`.
 pub struct LargestFamilies;
 
-impl LargestFamilies {
-    /// A split of `[left, right)`: its size, and the sizes of its parts
-    /// with the new allele 0 and 1.
-    #[inline(always)]
-    fn parts(left: usize, right: usize, pre: &Prefix) -> (u32, u32, u32) {
-        let o = pre.ones[right] - pre.ones[left];
-        let n = (right - left) as u32;
-        (n, n - o, o)
-    }
-}
-
 impl Rule for LargestFamilies {
     /// The pairs that agree, and the largest families.
     type State = (u64, Top);
@@ -33,14 +22,7 @@ impl Rule for LargestFamilies {
     }
 
     #[inline(always)]
-    fn take(
-        state: &mut (u64, Top),
-        _class: impl FnOnce() -> usize,
-        left: usize,
-        right: usize,
-        pre: &Prefix,
-    ) {
-        let (n, z, o) = LargestFamilies::parts(left, right, pre);
+    fn apply(state: &mut (u64, Top), _class: impl FnOnce() -> usize, (n, z, o): (u32, u32, u32)) {
         state.0 -= z as u64 * o as u64;
         state.1.split(n, z, o);
     }
@@ -66,6 +48,16 @@ impl Split for LargestFamilies {
     type Local = ();
     type Part = TopPart;
     type Alphabet = crate::pbwt::Haplotypes;
+    type Lost = (u32, u32, u32);
+
+    /// The family's size, and the sizes of its parts with the new allele 0
+    /// and 1.
+    #[inline(always)]
+    fn lost(left: usize, right: usize, pre: &Prefix) -> (u32, u32, u32) {
+        let o = pre.ones[right] - pre.ones[left];
+        let n = (right - left) as u32;
+        (n, n - o, o)
+    }
 
     fn needs_pass(core: &TopCore) -> bool {
         // SAFETY: between steps (see `TopCore`).
@@ -111,14 +103,7 @@ impl Split for LargestFamilies {
     }
 
     #[inline(always)]
-    fn split(
-        core: &TopCore,
-        _local: &mut (),
-        class: usize,
-        left: usize,
-        right: usize,
-        pre: &Prefix,
-    ) {
+    fn split(core: &TopCore, _local: &mut (), class: usize, lost: (u32, u32, u32)) {
         while core
             .lock
             .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
@@ -127,7 +112,7 @@ impl Split for LargestFamilies {
             std::hint::spin_loop();
         }
         // SAFETY: the lock is held.
-        LargestFamilies::take(unsafe { &mut *core.cell.get() }, || class, left, right, pre);
+        LargestFamilies::apply(unsafe { &mut *core.cell.get() }, || class, lost);
         core.lock.store(false, Ordering::Release);
     }
 

@@ -152,14 +152,9 @@ impl crate::team::Split for Columns {
     type Alphabet = crate::pbwt::Haplotypes;
     fn core() {}
     fn open(_core: &(), _t: crate::team::Totals) {}
-    fn split(
-        _core: &(),
-        _local: &mut (),
-        _class: usize,
-        _left: usize,
-        _right: usize,
-        _pre: &crate::team::Prefix,
-    ) {
+    type Lost = ();
+    fn lost(_left: usize, _right: usize, _pre: &crate::team::Prefix) {}
+    fn split(_core: &(), _local: &mut (), _class: usize, _lost: ()) {
         unreachable!("H12's team has no cores")
     }
 

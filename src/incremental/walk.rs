@@ -1,31 +1,80 @@
 //! The split walk: which cores lose pairs at a step, and the ends of the
 //! families that split (see the module doc of `incremental`).
 
-/// Every split at a step: `f(c, left, right)` for each core `c` in
-/// `lo ..= top` whose family `[left, right)` of the previous order (before
-/// `commit`) contains a change boundary. Each split is visited once: boundary
-/// i owns the cores from d[i] up to its link with the previous boundary
-/// (the largest d between them) minus one (see the module doc).
+use super::cores;
+
+/// Every split at a step, by segments of live cores: `f(left, right, from,
+/// to)` for each run of cores `from .. to` that lose pairs to the same split
+/// of the family `[left, right)`, where `from` is live (`live`, bits by core)
+/// and the run may hold retired cores, which `f` skips (`cores::words`).
+/// Boundary i's cores are those of `for_each_split`. The family of a core
+/// `c` of it stays the same while `c` is below the `d` of both its ends, so
+/// each run is walked once, from its first live core to the nearer of the
+/// two; a run without a live core is not visited.
 ///
 /// The team repeats this rule in `team::Shared::phase3_split`, over each
 /// thread's block of boundaries; keep the two alike. Shared: boundary i
-/// owns `lo.max(d[i]) ..= top.min(link - 1)`, nothing if `link == 0`, up
-/// to `top` if it is the first boundary of the step; `left` and `right`
-/// start at `i - 1` and `i + 1` and only move outward as the core rises.
-/// The team's differs in: the previous boundary of a block's first comes
-/// from the earlier threads' change lists; the walks are `reach_left_big`
-/// / `reach_right_big`; splits are gathered per core in the thread's ring
-/// and flushed once, not handed to a callback. Not merged: this is the
-/// hottest loop, and the team's bookkeeping would need hooks in it. The
-/// tests `team::tests::teams_equal_one_thread` and
+/// owns `lo.max(d[i]) .. (top + 1).min(link)` (nothing if `link == 0`, the
+/// first boundary of the step up to `top`); `left` and `right`
+/// start at `i - 1` and `i + 1` and only move outward as the core rises; a
+/// run ends at `d[left]` or `d[right]` (`d[0]` is the step, above every
+/// core, and there is no `d[m]`). The team's differs in: the previous
+/// boundary of a block's first comes from the earlier threads' change
+/// lists; the walks are `reach_left_big` / `reach_right_big`; splits are
+/// gathered per core in the thread's ring and flushed once. Not merged:
+/// this is the hottest loop, and the team's bookkeeping would need hooks in
+/// it. The tests `team::tests::teams_equal_one_thread` and
 /// `every_engine_on_teams_equals_one_thread` fail if the two disagree.
 #[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn for_each_segment(
+    d: &[u32],
+    m: usize,
+    changes: &[u32],
+    live: &[u64],
+    lo: usize,
+    top: usize,
+    mut link: impl FnMut(Option<usize>, usize) -> usize,
+    mut f: impl FnMut(usize, usize, usize, usize),
+) {
+    let mut before: Option<usize> = None;
+    for &i in changes.iter() {
+        let i = i as usize;
+        // The cores that boundary i owns.
+        let end = (top + 1).min(link(before, i));
+        before = Some(i);
+        let mut c = cores::next(|w| live[w], lo.max(d[i] as usize), end);
+        // Family ends at threshold c: the nearest boundaries with d > c.
+        let (mut left, mut right) = (i - 1, i + 1);
+        while c < end {
+            left = reach_left(d, left, c as u32);
+            right = reach_right(d, right, m, c as u32);
+            let mut stop = end.min(d[left] as usize);
+            if right < m {
+                stop = stop.min(d[right] as usize);
+            }
+            debug_assert!(stop > c, "a family's ends lie above its core");
+            f(left, right, c, stop);
+            c = cores::next(|w| live[w], stop, end);
+        }
+    }
+}
+
+/// Every split at a step, core by core, the reference that the tests hold
+/// `for_each_segment` to: `f(c, left, right)` for each core `c` in
+/// `lo ..= top` whose family `[left, right)` of the previous order (before
+/// `commit`) contains a change boundary. Each split is visited once: boundary
+/// i owns the cores from d[i] up to its link with the previous boundary
+/// (the largest d between them, `link(before, i)`: `pbwt::link`) minus one
+/// (see the module doc).
+#[cfg(test)]
 pub(super) fn for_each_split(
     d: &[u32],
     m: usize,
     changes: &[u32],
     lo: usize,
     top: usize,
+    mut link: impl FnMut(Option<usize>, usize) -> usize,
     mut f: impl FnMut(usize, usize, usize),
 ) {
     let mut before: Option<usize> = None;
@@ -33,21 +82,11 @@ pub(super) fn for_each_split(
         let i = i as usize;
         // The cores that boundary i owns.
         let first = lo.max(d[i] as usize);
-        let last = match before {
-            None => top,
-            Some(b) => {
-                let link = d[b..=i].iter().copied().max().unwrap() as usize;
-                if link == 0 {
-                    before = Some(i);
-                    continue;
-                }
-                top.min(link - 1)
-            }
-        };
+        let end = (top + 1).min(link(before, i));
         before = Some(i);
         // Family ends at threshold c: the nearest boundaries with d > c.
         let (mut left, mut right) = (i - 1, i + 1);
-        for c in first..=last.min(top) {
+        for c in first..end {
             left = reach_left(d, left, c as u32);
             right = reach_right(d, right, m, c as u32);
             f(c, left, right);

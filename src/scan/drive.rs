@@ -204,7 +204,11 @@ pub fn drive<M: Members>(p: &Panel, order: &[usize], ncores: usize, members: &mu
         }
         for j in 0..engine.changed().len() {
             let c = engine.changed()[j] as usize;
-            if c == newest || members.done(c) {
+            if c == newest {
+                continue;
+            }
+            if members.done(c) {
+                engine.retire(c);
                 continue;
             }
             let (pairs, visited) = engine.sums(c);

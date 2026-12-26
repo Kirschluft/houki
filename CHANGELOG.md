@@ -144,6 +144,10 @@ follow [Semantic Versioning](https://semver.org/).
 - A windows file whose `--winsize` or `--win-step` is not whole kilobases
   carries the length in base pairs: `.500bp.windows`, `.1500bp.1kbstep.windows`.
   Before, 500 bp was named `.0kb.windows`. Whole kilobases keep their names.
+- The scan does less work per site. A split is applied only to the loci
+  whose curves are still being integrated, and what it costs a run of
+  neighbouring loci is worked out once. Small panels gain most. The
+  outputs are unchanged.
 - Scores and frequencies are written with less work, so runs that write many
   rows are faster. The outputs are unchanged.
 - With more than one thread, the statistics of a pass are normalised at
