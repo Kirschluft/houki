@@ -2,6 +2,7 @@
 //! (VCF, map, iHS outputs) and output (.out, .norm, .windows, log tables)
 //! shares.
 
+use crate::inflate::table::{BitTable, Place};
 use crate::inflate::{self, Inflater};
 use crate::output::{BGZF_EOF, bgzf};
 use flate2::bufread::MultiGzDecoder;
@@ -274,11 +275,12 @@ impl TextIn for Prefixed {
     fn set_row_len(&mut self, bytes: usize) {
         self.body.set_row_len(bytes)
     }
-    fn next_lines(&mut self, bytes: usize) -> std::io::Result<Lines<'_>> {
+    fn next_raw(&mut self) -> std::io::Result<Raw<'_>> {
         if self.pos < self.head.len() {
-            return Ok(Lines::Unsupported);
+            let start = std::mem::replace(&mut self.pos, self.head.len());
+            return Ok(Raw::Text(&self.head[start..]));
         }
-        self.body.next_lines(bytes)
+        self.body.next_raw()
     }
     fn take_batches(&mut self) -> Option<Batches> {
         let mut b = self.body.take_batches()?;
@@ -596,9 +598,9 @@ impl TextIn for ParallelText {
 }
 
 /// BGZF read on the calling thread, one block at a time, each inflated
-/// straight into one text buffer that serves the whole file. `next_lines`
-/// hands out whole lines from that buffer, so the text is not copied again on
-/// its way to the parser. No thread is started.
+/// straight into one text buffer that serves the whole file. `next_raw` hands
+/// the blocks out as they are, for a consumer that inflates them where it
+/// reads them. No thread is started.
 pub struct BlockText<R> {
     input: R,
     /// `text[pos..end]` is inflated and unread. The rest is room for more,
@@ -694,29 +696,20 @@ impl<R: Read> BufRead for BlockText<R> {
 }
 
 impl<R: Read + Send> TextIn for BlockText<R> {
-    fn next_lines(&mut self, bytes: usize) -> std::io::Result<Lines<'_>> {
-        self.compact();
-        // The last line end; after this first look, only newly inflated text
-        // is searched, since a row may span many blocks.
-        let mut last = rfind_newline(&self.text[..self.end]);
-        while last.is_none_or(|i| i + 1 < bytes) {
-            let from = self.end;
-            if !self.inflate_next()? {
-                break;
-            }
-            if let Some(i) = rfind_newline(&self.text[from..self.end]) {
-                last = Some(from + i);
-            }
+    fn next_raw(&mut self) -> std::io::Result<Raw<'_>> {
+        if self.pos < self.end {
+            let start = std::mem::replace(&mut self.pos, self.end);
+            return Ok(Raw::Text(&self.text[start..self.end]));
         }
-        let upto = match last {
-            Some(i) if !self.done => i + 1,
-            _ => self.end,
-        };
-        if upto == 0 {
-            return Ok(Lines::End);
+        if self.done {
+            return Ok(Raw::End);
         }
-        self.pos = upto;
-        Ok(Lines::Text(&self.text[..upto]))
+        let more = read_block(&mut self.input, &mut self.extra, &mut self.block);
+        self.done = !matches!(more, Ok(Some(_)));
+        Ok(match more? {
+            Some(_) => Raw::Block(&self.block),
+            None => Raw::End,
+        })
     }
 }
 
@@ -756,31 +749,39 @@ pub fn rfind_newline(s: &[u8]) -> Option<usize> {
         .rposition(|&b| b == b'\n')
 }
 
-/// What `TextIn::next_lines` gives.
-pub enum Lines<'a> {
-    /// Whole lines in the reader's own buffer, consumed by the call.
+/// The high bit of each byte of `w` that is `\n` or below.
+#[inline(always)]
+pub(crate) fn up_to_newline(w: u64) -> u64 {
+    const LOW: u64 = 0x7F7F_7F7F_7F7F_7F7F;
+    !(((w & LOW) + 0x7575_7575_7575_7575) | w) & !LOW
+}
+
+/// What `TextIn::next_raw` gives.
+pub enum Raw<'a> {
+    /// Text that the reader had at hand, consumed by the call.
     Text(&'a [u8]),
+    /// A block as `BlockInflater::inflate` takes it.
+    Block(&'a [u8]),
     /// The input has ended.
     End,
-    /// This reader cannot hand out its buffer; read it as a `BufRead`.
+    /// This reader has no blocks; read it as a `BufRead`.
     Unsupported,
 }
 
 /// Text input that may also hand over the rest of itself as batches that
 /// workers turn into text on their own (`ParallelText`: BGZF blocks, ranges
-/// of a plain file), or lines in place (`BlockText`); other input is read as
-/// a stream.
+/// of a plain file), or its BGZF blocks one by one (`BlockText`); other input
+/// is read as a stream.
 pub trait TextIn: BufRead + Send {
     /// Say that a row is about `bytes` long, once that is known. A reader
     /// that batches its input makes its batches several rows long; one that
     /// does not may ignore it.
     fn set_row_len(&mut self, _bytes: usize) {}
 
-    /// The unread text up to and including a line end, the last one the
-    /// reader has at hand, at least `bytes` bytes of it if the input has that
-    /// much; at the end of the input the rest, whether or not it ends a line.
-    fn next_lines(&mut self, _bytes: usize) -> std::io::Result<Lines<'_>> {
-        Ok(Lines::Unsupported)
+    /// The next BGZF block, for a consumer that inflates it itself, on the
+    /// calling thread; before the first one, the text inflated already.
+    fn next_raw(&mut self) -> std::io::Result<Raw<'_>> {
+        Ok(Raw::Unsupported)
     }
 
     /// The rest of the input as batches, for a consumer that turns them into
@@ -797,8 +798,8 @@ impl<T: TextIn + ?Sized> TextIn for Box<T> {
     fn set_row_len(&mut self, bytes: usize) {
         (**self).set_row_len(bytes)
     }
-    fn next_lines(&mut self, bytes: usize) -> std::io::Result<Lines<'_>> {
-        (**self).next_lines(bytes)
+    fn next_raw(&mut self) -> std::io::Result<Raw<'_>> {
+        (**self).next_raw()
     }
     fn take_batches(&mut self) -> Option<Batches> {
         (**self).take_batches()
@@ -922,12 +923,27 @@ impl BlockInflater {
         }
     }
 
-    /// Inflate a block of a batch (`Blocks::iter`) into the front of `text`,
+    /// Inflate a block (`Blocks::iter`, `Raw::Block`) into the front of `text`,
     /// which has room for `BGZF_ROOM` bytes; the length of its text.
     pub fn inflate(&mut self, block: &[u8], text: &mut [u8]) -> std::io::Result<usize> {
         let len = text_len(block);
         inflate_block(self, block, text, len)?;
         Ok(len)
+    }
+
+    /// Inflate a block of a table of `samples` samples, whose text goes on at
+    /// `at`, into `table`. False if it is damaged or not all clean: `inflate`
+    /// says which.
+    pub fn inflate_table(
+        &mut self,
+        block: &[u8],
+        table: &mut BitTable,
+        at: Place,
+        samples: usize,
+    ) -> bool {
+        let (data, tail) = block.split_at(block.len() - 8);
+        let crc = u32::from_le_bytes(tail[..4].try_into().unwrap());
+        table.inflate(&mut self.own, data, at, samples, text_len(block), crc)
     }
 }
 
@@ -1500,7 +1516,7 @@ mod tests {
     }
 
     #[test]
-    fn block_bgzf_hands_out_whole_lines() {
+    fn block_bgzf_hands_out_its_blocks() {
         // Short lines, then lines longer than several blocks, then short ones
         // and a last line with no line end.
         let mut text = sample(3000);
@@ -1513,31 +1529,36 @@ mod tests {
         // Blocks as bgzip writes them, and small ones, so that lines end
         // and start everywhere.
         for z in [bgzip(&text), bgzip_in(&text, 999)] {
-            for bytes in [1, 7, 60_000, 1 << 16, 1 << 24] {
-                // Nothing, and some of the text read as a header is.
-                for header in [0, 1, 5] {
-                    let mut r = block_text(&z);
-                    let mut back = Vec::new();
-                    for _ in 0..header {
-                        r.read_until(b'\n', &mut back).unwrap();
-                    }
-                    while let Lines::Text(t) = r.next_lines(bytes).unwrap() {
-                        let start = back.len();
-                        back.extend_from_slice(t);
-                        if back.len() < text.len() {
-                            assert_eq!(back.last(), Some(&b'\n'), "{bytes} B at {start}");
-                            assert!(t.len() >= bytes, "{bytes} B at {start}: {}", t.len());
-                        }
-                    }
-                    assert!(back == text, "{bytes} B, {header} header lines");
-                    assert!(matches!(r.next_lines(bytes).unwrap(), Lines::End));
+            // Nothing, and some of the text read as a header is.
+            for header in [0, 1, 5] {
+                let mut r = block_text(&z);
+                let mut back = Vec::new();
+                for _ in 0..header {
+                    r.read_until(b'\n', &mut back).unwrap();
                 }
+                let mut inflater = BlockInflater::new();
+                let mut room = vec![0; BGZF_ROOM];
+                // Text only before the first block.
+                let mut blocks = 0;
+                loop {
+                    match r.next_raw().unwrap() {
+                        Raw::Text(t) => {
+                            assert!(header > 0 && blocks == 0);
+                            back.extend_from_slice(t);
+                        }
+                        Raw::Block(b) => {
+                            let n = inflater.inflate(b, &mut room).unwrap();
+                            back.extend_from_slice(&room[..n]);
+                            blocks += 1;
+                        }
+                        Raw::End => break,
+                        Raw::Unsupported => panic!("it has blocks"),
+                    }
+                }
+                assert!(back == text, "{header} header lines");
+                assert!(matches!(r.next_raw().unwrap(), Raw::End));
             }
         }
-        assert!(matches!(
-            block_text(&bgzip(b"")).next_lines(100).unwrap(),
-            Lines::End
-        ));
     }
 
     #[test]
@@ -1574,14 +1595,18 @@ mod tests {
             let mut back = Vec::new();
             let read = block_text(&bytes).read_to_end(&mut back).err();
             let mut r = block_text(&bytes);
-            let lines = loop {
-                match r.next_lines(1000) {
-                    Ok(Lines::Text(_)) => {}
+            let mut room = vec![0; BGZF_ROOM];
+            let blocks = loop {
+                let read = match r.next_raw() {
+                    Ok(Raw::Block(b)) => BlockInflater::new().inflate(b, &mut room),
                     Ok(_) => break None,
-                    Err(e) => break Some(e),
+                    Err(e) => Err(e),
+                };
+                if let Err(e) = read {
+                    break Some(e);
                 }
             };
-            for e in [read, lines] {
+            for e in [read, blocks] {
                 let e = e.expect(what);
                 assert_eq!(e.kind(), std::io::ErrorKind::InvalidData, "{what}: {e}");
                 assert!(e.to_string().contains(want), "{what}: {e}");

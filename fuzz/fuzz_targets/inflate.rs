@@ -1,6 +1,6 @@
 //! houki's DEFLATE decoder over arbitrary bytes as a raw stream. It must not
 //! panic, and must agree with flate2 on whether the stream is good and fits,
-//! and on its text.
+//! and on its text; so must the form of it for any processor.
 #![no_main]
 use flate2::{Decompress, FlushDecompress, Status};
 use houki::inflate::{Inflater, MARGIN};
@@ -12,6 +12,9 @@ const ROOM: usize = (1 << 16) + MARGIN;
 fuzz_target!(|data: &[u8]| {
     let mut out = vec![0; ROOM];
     let got = Inflater::new().inflate(data, &mut out);
+    let mut any = vec![0; ROOM];
+    assert_eq!(Inflater::portable().inflate(data, &mut any), got);
+    assert!(got.is_err() || out[..got.unwrap()] == any[..got.unwrap()]);
 
     let mut want = vec![0; ROOM];
     let mut z = Decompress::new(false);

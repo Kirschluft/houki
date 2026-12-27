@@ -1873,7 +1873,7 @@ fn spacing(read: &ReadSpec, panels: &[Panel], b: &mut Block) -> Option<usize> {
     if let (Some(k), Some(g)) = (nsl_sites, median) {
         b.row(
             "nSL reach",
-            format!("~{}", about(k as u64 * g as u64)),
+            format!("~{}", nsl_reach(k, g)),
             format!("--max-extend-nsl {k} sites at this spacing"),
         );
     }
@@ -1895,7 +1895,7 @@ fn nsl_reach_hint(spec: &ScanSpec, read: &ReadSpec, gap: Option<usize>, log: &mu
             "nSL curves stop at {k} sites, about {} at this spacing.\n\
              docs/setup.md recommends {rec} for data spaced like these \
              (--max-extend-nsl {rec}, or --recommended).",
-            about(k as u64 * g as u64)
+            nsl_reach(k, g)
         ));
     }
 }
@@ -1990,6 +1990,12 @@ fn bp(x: u64) -> String {
     } else {
         format!("{x} bp")
     }
+}
+
+/// How far nSL's limit of `sites` reaches where the loci are `gap` bp apart.
+/// Any number of sites may be asked for: what is past u64 is given as its end.
+fn nsl_reach(sites: usize, gap: usize) -> String {
+    about((sites as u64).saturating_mul(gap as u64))
 }
 
 /// A length rounded for people: "~4.1 kb", "553 kb", "1.2 Mb".
@@ -2513,6 +2519,16 @@ pub fn norm_files(spec: &NormFilesSpec, log: &mut RunLog) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nsl_reach_of_any_number_of_sites() {
+        assert_eq!(nsl_reach(100, 419), "42 kb");
+        assert_eq!(nsl_reach(1_000_000_000_000_000, 419), "419000000000.0 Mb");
+        // More than u64 holds: this once came out as 500.0 Mb.
+        let end = "18446744073709.6 Mb";
+        assert_eq!(nsl_reach(44_025_642_181_884_371, 419), end);
+        assert_eq!(nsl_reach(usize::MAX, 419), end);
+    }
 
     #[test]
     fn minor_floor_is_the_root_of_four_times_the_haplotypes_rounded_up() {

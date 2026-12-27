@@ -425,6 +425,16 @@ between two batches is parsed as soon as both pieces are there. Gzip that
 is not bgzip, and standard input, are read on one thread and parsed on all,
 in the same way.
 
+In a wide table most of a block's compressed data says "copy the fields
+from there", so a block whose rows are all of this kind is not turned into
+text at all: a copied field becomes two copied bits
+([`BitTable`](../src/inflate/table.rs#L88)). The block's checksum is
+worked out from the bits. A block that holds anything else is read again
+as text. This is done where a row's genotypes are longer than its other
+fields and 2,048 bytes together, since a narrower table is read faster as
+text. One thread reads a bgzip file in the same way, one block after
+another.
+
 The filters that need neighbouring rows (duplicate positions, sort order,
 chromosome runs and MAF) then run in file order. When a row's neighbours in
 the same batch show that it is neither a duplicate nor out of order, the
@@ -433,7 +443,7 @@ around a rejected row go through the ordered filters one by one, and so
 does every row when a region is selected.
 
 With `--pops`, the same parse fills one set of panels for each population
-([`read_vcf_many`](../src/input/vcf.rs#L144)). A row's line, position,
+([`read_vcf_many`](../src/input/vcf.rs#L145)). A row's line, position,
 polarity and genotypes are read once, and each population's bits are
 copied out of the row's. Every population has its own ordered filters,
 which see the rows a parse of that population alone would show them. The
@@ -484,6 +494,8 @@ The modules, in the order data flows through them:
   file order, for every kind of input.
 - `input/blocks.rs` parses the rows of a bgzip batch block by block, as
   they are inflated.
+- `inflate.rs` is the decoder of BGZF blocks, to text, and
+  `inflate/table.rs` the same for blocks of a wide table, to bits.
 - `input/filter.rs` drops duplicate positions, checks sort order and
   chromosome runs, and applies the MAF filter and the region.
 - `input/index.rs` reads a `.tbi` or `.csi` index, so that `--chrom` and

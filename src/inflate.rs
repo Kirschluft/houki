@@ -9,9 +9,12 @@
 //! gives an error or a wrong text, which the CRC32 beside it shows.
 //!
 //! `textio` uses it for every BGZF block and checks the CRC32 and length
-//! behind it; flate2 has the last word on a block that fails. No `unsafe`,
-//! which the attribute below enforces.
-#![forbid(unsafe_code)]
+//! behind it; flate2 has the last word on a block that fails. The one
+//! `unsafe`, which the attribute below holds to, calls the symbol loop as
+//! compiled for processors that have AVX2 and BMI2 (`Bmi2`).
+#![deny(unsafe_code)]
+
+pub(crate) mod table;
 
 /// `inflate` overwrites fewer than this many bytes after the text, if `out` has
 /// them.
@@ -49,13 +52,17 @@ const LENS_SIZE: usize = 286 + 30 + 138;
 
 // Table entries. The low six bits are always the number of bits to drop.
 //
-//   literal     31: 1             16-23: the byte
+//   literal     31: 1             16-23: the byte                0-5: code
+//     and one more, 24: 1          8-15: the second               0-5: both codes
+//     either of them `\n` or below, 25: 1
 //   length      16-24: base       8-11: code length   0-5: code + extra bits
 //   distance    16-30: base       8-11: code length   0-5: code + extra bits
 //   sub-table   15,14: 1  16-27: its start  8-11: its bits  0-5: primary bits
 //   end         15,13: 1                                    0-5: code length
 //   unusable    15: 1
 const LITERAL: u32 = 1 << 31;
+const PAIR: u32 = 1 << 24;
+const LOW: u32 = 1 << 25;
 const SPECIAL: u32 = 1 << 15;
 const SUBTABLE: u32 = 1 << 14;
 const END: u32 = 1 << 13;
@@ -77,7 +84,7 @@ const LITLEN_SYMBOLS: [u32; 288] = {
     let mut t = [SPECIAL; 288];
     let mut i = 0;
     while i < 256 {
-        t[i] = LITERAL | (i as u32) << 16;
+        t[i] = LITERAL | (i as u32) << 16 | if i <= b'\n' as usize { LOW } else { 0 };
         i += 1;
     }
     t[256] = SPECIAL | END;
@@ -130,6 +137,28 @@ pub struct Inflater {
     litlen: [u32; LITLEN_SIZE],
     dist: [u32; DIST_SIZE],
     lens: [u8; LENS_SIZE],
+    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+    bmi2: Option<Bmi2>,
+}
+
+/// The processor has what `Inflater::symbols_bmi2` is compiled for: only
+/// `detect` makes one, after asking it.
+#[derive(Clone, Copy)]
+struct Bmi2(());
+
+impl Bmi2 {
+    fn detect() -> Option<Bmi2> {
+        #[cfg(target_arch = "x86_64")]
+        if is_x86_feature_detected!("avx2")
+            && is_x86_feature_detected!("bmi1")
+            && is_x86_feature_detected!("bmi2")
+            && is_x86_feature_detected!("lzcnt")
+            && is_x86_feature_detected!("popcnt")
+        {
+            return Some(Bmi2(()));
+        }
+        None
+    }
 }
 
 impl Default for Inflater {
@@ -212,6 +241,15 @@ impl Inflater {
             litlen: [0; LITLEN_SIZE],
             dist: [0; DIST_SIZE],
             lens: [0; LENS_SIZE],
+            bmi2: Bmi2::detect(),
+        }
+    }
+
+    /// As on a processor without AVX2 or BMI2, for tests.
+    pub fn portable() -> Self {
+        Inflater {
+            bmi2: None,
+            ..Self::new()
         }
     }
 
@@ -370,6 +408,9 @@ impl Inflater {
             &self.lens[hlit..total],
             &DIST_SYMBOLS,
         ) {
+            if b.rest.len() >= PAIRS_FROM {
+                pair(self.litlen.first_chunk_mut().unwrap());
+            }
             Ok(())
         } else {
             Err(Error::CodeLengths)
@@ -386,20 +427,46 @@ impl Inflater {
     /// block's end, false if `bits` has to `reserve` before it goes on.
     #[inline(never)]
     fn symbols(&self, bits: &mut Bits, out: &mut [u8], at: &mut usize) -> Result<bool, Error> {
+        #[cfg(target_arch = "x86_64")]
+        if let Some(Bmi2(())) = self.bmi2 {
+            // SAFETY: there is a `Bmi2` only where the processor has the
+            // features that the function enables.
+            #[allow(unsafe_code)]
+            return unsafe { self.symbols_bmi2(bits, out, at) };
+        }
+        self.symbols_any(bits, out, at)
+    }
+
+    /// `symbols_any`, whose shifts then take one instruction and whose copies
+    /// 32 bytes at a time.
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
+    fn symbols_bmi2(&self, b: &mut Bits, out: &mut [u8], at: &mut usize) -> Result<bool, Error> {
+        self.symbols_any(b, out, at)
+    }
+
+    #[inline(always)]
+    fn symbols_any(&self, bits: &mut Bits, out: &mut [u8], at: &mut usize) -> Result<bool, Error> {
         if bits.rest.len() < IN_ROOM {
             return Ok(false);
         }
         let mut b = *bits;
         let mut op = *at;
-        // Literal `e` goes to the output.
+        // Literal `e`, or the two of it, goes to the output.
         macro_rules! literal {
             ($e:expr) => {
                 b.drop($e);
-                let Some(o) = out.get_mut(op) else {
+                // Two bytes, of which the second may not count.
+                let two = [($e >> 16) as u8, ($e >> 8) as u8];
+                let n = 1 + ($e / PAIR & 1) as usize;
+                if let Some(o) = out.get_mut(op..op + 2) {
+                    o.copy_from_slice(&two);
+                } else if n == 1 && op < out.len() {
+                    out[op] = two[0];
+                } else {
                     return bad();
-                };
-                *o = ($e >> 16) as u8;
-                op += 1;
+                }
+                op += n;
             };
         }
         b.refill();
@@ -411,8 +478,8 @@ impl Inflater {
                 break false;
             }
             let mut e = next;
-            // The 56 bits of a refill are enough for three literals, or for two
-            // and a length (at most 10, 10 and 20 bits).
+            // The 56 bits of a refill are enough for three entries of literals,
+            // or for two and a length (at most 10, 10 and 20 bits).
             if e & LITERAL != 0 {
                 literal!(e);
                 e = self.next(&b);
@@ -673,6 +740,31 @@ fn build<const N: usize>(
     true
 }
 
+/// The least input left for which `pair` is worth its time: it stands for the
+/// number of literals in a block, which is not known. In tests, short streams
+/// have pairs too.
+const PAIRS_FROM: usize = if cfg!(test) { 64 } else { 4096 };
+
+/// Where the bits of a literal's entry hold a whole second literal after it,
+/// have the entry give both.
+#[inline(never)]
+fn pair(table: &mut [u32; LITLEN_PRIMARY]) {
+    // The highest first: an entry is read, by those of higher index, before
+    // it is changed.
+    for i in (0..LITLEN_PRIMARY).rev() {
+        let e = table[i];
+        if e & LITERAL == 0 {
+            continue;
+        }
+        let e2 = table[i >> (e & 15)];
+        let bits = (e & 63) + (e2 & 63);
+        if e2 & LITERAL != 0 && bits <= LITLEN_BITS {
+            let low = (e | e2) & LOW;
+            table[i] = LITERAL | PAIR | low | e & 0xFF_0000 | (e2 >> 8) & 0xFF00 | bits;
+        }
+    }
+}
+
 /// The code after `code` of `l` bits, both with their bits reversed: carry from
 /// the highest bit down. The last code is followed by itself.
 #[inline(always)]
@@ -803,33 +895,38 @@ mod tests {
     /// What `out` holds beforehand, to see what is written past the text.
     const FILL: u8 = 0xA5;
 
-    struct Rng(u64);
+    pub(in crate::inflate) struct Rng(pub(in crate::inflate) u64);
 
     impl Rng {
-        fn next(&mut self) -> u64 {
+        pub(in crate::inflate) fn next(&mut self) -> u64 {
             self.0 ^= self.0 << 13;
             self.0 ^= self.0 >> 7;
             self.0 ^= self.0 << 17;
             self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 16
         }
 
-        fn below(&mut self, n: usize) -> usize {
+        pub(in crate::inflate) fn below(&mut self, n: usize) -> usize {
             self.next() as usize % n
         }
     }
 
-    /// Decode with `slack` bytes after a text of `len` bytes.
+    /// Decode with `slack` bytes after a text of `len` bytes, as this processor
+    /// does and as any can.
     fn own(data: &[u8], len: usize, slack: usize) -> Result<Vec<u8>, Error> {
-        let mut out = vec![FILL; len + slack];
-        let n = Inflater::new().inflate(data, &mut out)?;
-        let clean = out.get(n + MARGIN - 1..).unwrap_or(&[]);
-        assert!(clean.iter().all(|&b| b == FILL), "written past the margin");
-        out.truncate(n);
-        Ok(out)
+        let [text, portable] = [Inflater::new(), Inflater::portable()].map(|mut d| {
+            let mut out = vec![FILL; len + slack];
+            let n = d.inflate(data, &mut out)?;
+            let clean = out.get(n + MARGIN - 1..).unwrap_or(&[]);
+            assert!(clean.iter().all(|&b| b == FILL), "written past the margin");
+            out.truncate(n);
+            Ok(out)
+        });
+        assert!(text == portable);
+        text
     }
 
     /// flate2's text, if it takes the stream and the text fits into `room`.
-    fn reference(data: &[u8], room: usize) -> Option<Vec<u8>> {
+    pub(in crate::inflate) fn reference(data: &[u8], room: usize) -> Option<Vec<u8>> {
         let mut out = vec![0; room];
         let mut z = flate2::Decompress::new(false);
         match z.decompress(data, &mut out, flate2::FlushDecompress::Finish) {
@@ -841,7 +938,7 @@ mod tests {
         }
     }
 
-    fn deflate(text: &[u8], level: u32) -> Vec<u8> {
+    pub(in crate::inflate) fn deflate(text: &[u8], level: u32) -> Vec<u8> {
         let mut out = vec![0; 2 * text.len() + 1000];
         let mut z = flate2::Compress::new(flate2::Compression::new(level), false);
         let status = z
@@ -915,6 +1012,8 @@ mod tests {
     #[test]
     fn streams_one_after_another() {
         let mut d = Inflater::new();
+        #[cfg(target_arch = "x86_64")]
+        assert_eq!(d.bmi2.is_some(), is_x86_feature_detected!("bmi2"));
         for level in [0, 1, 6, 9] {
             let texts = texts();
             let mut out = vec![FILL; texts.iter().map(Vec::len).sum()];
@@ -931,14 +1030,14 @@ mod tests {
     // A small encoder, for streams that no compressor writes.
 
     #[derive(Clone, Copy)]
-    enum Token {
+    pub(in crate::inflate) enum Token {
         Literal(u8),
         Match { len: usize, dist: usize },
     }
 
     #[derive(Default)]
-    struct Writer {
-        out: Vec<u8>,
+    pub(in crate::inflate) struct Writer {
+        pub(in crate::inflate) out: Vec<u8>,
         bits: usize,
     }
 
@@ -988,7 +1087,7 @@ mod tests {
             self.code(litlen[256]);
         }
 
-        fn fixed(&mut self, last: bool, tokens: &[Token]) {
+        pub(in crate::inflate) fn fixed(&mut self, last: bool, tokens: &[Token]) {
             self.put(last as usize | 2, 3);
             let (litlen, dist) = fixed_lens();
             self.tokens(tokens, &litlen, &dist);
@@ -1397,7 +1496,7 @@ mod tests {
     }
 
     /// Damage `data` in one to four places.
-    fn damage(rng: &mut Rng, data: &mut [u8]) {
+    pub(in crate::inflate) fn damage(rng: &mut Rng, data: &mut [u8]) {
         let from = if rng.below(4) == 0 {
             data.len().min(80)
         } else {
@@ -1423,7 +1522,7 @@ mod tests {
                 let counts = &counts;
                 s.spawn(move || {
                     let mut rng = Rng(100 + t as u64);
-                    let mut d = Inflater::new();
+                    let mut either = [Inflater::new(), Inflater::portable()];
                     let mut out = vec![0; 65536 + 1024];
                     for i in 0..n.div_ceil(THREADS) {
                         let (good, len) = &streams[rng.below(streams.len())];
@@ -1431,6 +1530,7 @@ mod tests {
                         damage(&mut rng, &mut data);
                         // Exactly the text's length, or room to go on.
                         let room = if i % 2 == 0 { *len } else { len + 1024 };
+                        let d = &mut either[(i % 8 == 0) as usize];
                         let got = catch_unwind(AssertUnwindSafe(|| {
                             d.inflate(&data, &mut out[..room])
                                 .map(|n| out[..n].to_vec())

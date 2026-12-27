@@ -52,6 +52,8 @@ pub use input::{
     Placement, Populations, Region, Sites, Vcf, VcfFilter, parse_vcf, parse_vcf_many,
     parse_vcf_parallel, read_vcf, read_vcf_many,
 };
+#[doc(hidden)]
+pub use input::{Route, parse_bgzf};
 pub use integrate::ihh12::{Ihh12, Ihh12Params};
 pub use integrate::ihs::{Core, DEFAULT_GAP_SCALE_BP, DEFAULT_MAX_EXTEND_BP, Ihs, IhsNsl, Params};
 pub use integrate::nsl::{DEFAULT_MAX_EXTEND_NSL, Nsl, NslParams};

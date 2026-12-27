@@ -228,6 +228,10 @@ compile against the library, and CI runs it.
 - [`inflate`](../fuzz/fuzz_targets/inflate.rs) inflates any bytes as a
   DEFLATE stream. houki's decoder and flate2 must give the same text, or
   both must refuse.
+- [`blocks`](../fuzz/fuzz_targets/blocks.rs) writes a table and the
+  matches of its BGZF blocks at once. Blocks read as text, blocks read
+  straight into bits and the plain text must give the same panels, or the
+  same error.
 - [`region`](../fuzz/fuzz_targets/region.rs) reads `--region` strings. A
   region that parses must be written and read back the same.
 - [`norm`](../fuzz/fuzz_targets/norm.rs) runs `houki norm` over a score
@@ -247,9 +251,9 @@ found is fixed and kept as a unit test.
 
 - Whether a bad row after the last region failed the run depended on where
   blocks were cut
-  ([`an_unreadable_row_counts_only_if_reading_reaches_it`](../src/input/vcf.rs#L2402)).
+  ([`an_unreadable_row_counts_only_if_reading_reaches_it`](../src/input/vcf.rs#L2551)).
 - A corrupt BGZF block asked for gigabytes of memory
-  ([`parallel_bgzf_rejects_damage`](../src/textio.rs#L1340)).
+  ([`parallel_bgzf_rejects_damage`](../src/textio.rs#L1356)).
 - An index's sequence count sized an allocation
   ([`bad_indexes_are_named`](../src/input/index.rs#L302)).
 - `{}` parsed as a region with an empty name

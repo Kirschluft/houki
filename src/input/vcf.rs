@@ -1,13 +1,14 @@
 //! Text and gzip reading, and row parsing on several threads.
 
 use super::ancestral::{Polarity, polarity};
+use super::blocks::{BlockParser, Route};
 use super::filter::{Merger, Mergers};
 use super::index::Index;
 use super::pipeline::{self, Source, merge_rows, next_block};
 use super::region::Region;
 use super::report::{FilterReport, IndexUse, Issue, classify};
 use crate::panel::Panel;
-use crate::textio::{Copying, Lines, TextIn, find_newline, open_input_threads};
+use crate::textio::{BlockText, Copying, TextIn, find_newline, open_input_threads, up_to_newline};
 use std::io::BufRead;
 
 /// Which sites a statistic reads, besides those the genotype and position
@@ -360,18 +361,43 @@ fn parse_text<R: TextIn>(
 
 /// `parse_vcf_many` over input that can hand over its text without a
 /// copy (`TextIn`): BGZF read in parallel gives its decompressed batches.
-/// On one thread, the rows are parsed and merged a block at a time; on
-/// more, by `pipeline::parse`, from batches if the input has them
+/// On one thread, the rows are parsed and merged some at a time, of BGZF as
+/// its blocks are inflated (`BlockParser::parse_all`); on more, by
+/// `pipeline::parse`, from batches if the input has them
 /// (`TextIn::take_batches`) or else from pieces of the stream.
 ///
 /// `seek`: the rows start at an index's offset, within a chromosome (true)
 /// or at its first row (`Merger::seek`).
 pub(super) fn parse_text_many<R: TextIn>(
+    fh: R,
+    filters: &[VcfFilter],
+    threads: usize,
+    block: usize,
+    seek: Option<bool>,
+) -> std::io::Result<Vec<Vcf>> {
+    parse_routed(fh, filters, threads, block, seek, Route::Measured)
+}
+
+/// `parse_vcf_many` over BGZF, on one thread, with its blocks inflated as
+/// `route` says; for the fuzz target `blocks`.
+#[doc(hidden)]
+pub fn parse_bgzf(
+    z: &[u8],
+    filters: &[VcfFilter],
+    block: usize,
+    route: Route,
+) -> std::io::Result<Vec<Vcf>> {
+    parse_routed(BlockText::new(z), filters, 1, block, None, route)
+}
+
+/// `parse_text_many`, with BGZF blocks inflated as `route` says.
+pub(super) fn parse_routed<R: TextIn>(
     mut fh: R,
     filters: &[VcfFilter],
     threads: usize,
     block: usize,
     seek: Option<bool>,
+    route: Route,
 ) -> std::io::Result<Vec<Vcf>> {
     agree(filters)?;
     let Some(first) = filters.first() else {
@@ -431,25 +457,16 @@ pub(super) fn parse_text_many<R: TextIn>(
         mergers.push(merge);
     }
     let mut merge = Mergers::new(mergers);
-    let spec = &RowSpec::new(samples, targets, &wanted, first.ancestral, first.unphased);
+    let spec = &RowSpec {
+        route,
+        ..RowSpec::new(samples, targets, &wanted, first.ancestral, first.unphased)
+    };
     if threads <= 1 {
-        // Lines in the reader's own buffer where it has them (bgzip), or
-        // copied out of it.
-        let mut text = Vec::new();
-        loop {
-            let rows = match fh.next_lines(block)? {
-                Lines::Text(lines) => parse_rows(lines, spec)?,
-                Lines::End => break,
-                Lines::Unsupported => {
-                    if !next_block(&mut fh, block, &mut text)? {
-                        break;
-                    }
-                    parse_rows(&text, spec)?
-                }
-            };
-            if !merge_rows(&mut merge, rows)? {
-                break;
-            }
+        if !BlockParser::new().parse_all(&mut fh, block, spec, &mut merge)? {
+            let mut text = Vec::new();
+            while next_block(&mut fh, block, &mut text)?
+                && merge_rows(&mut merge, parse_rows(&text, spec)?)?
+            {}
         }
     } else {
         let source = match fh.take_batches() {
@@ -637,6 +654,8 @@ pub(super) struct RowSpec<'a> {
     /// Who reads each column, for `genotype_fields_once`; empty with one
     /// target.
     readers: Readers,
+    /// How BGZF blocks are inflated.
+    pub(super) route: Route,
 }
 
 impl<'a> RowSpec<'a> {
@@ -657,6 +676,7 @@ impl<'a> RowSpec<'a> {
             unphased,
             selected,
             readers,
+            route: Route::Measured,
         }
     }
 }
@@ -782,9 +802,9 @@ pub(super) struct RowParser<'s> {
 }
 
 /// What a row's fields before its genotypes say.
-pub(super) enum Start<'t> {
-    /// Its position, its polarity and its genotypes, if it has any.
-    Row(u64, Polarity, Option<&'t [u8]>),
+pub(super) enum Start {
+    /// Its position and its polarity.
+    Row(u64, Polarity),
     /// Its chromosome is not read.
     Skip,
     /// Its POS is not a number: no row after it is read (`Rows::error`).
@@ -803,12 +823,12 @@ impl<'s> RowParser<'s> {
         }
     }
 
-    /// The row's tab-separated `fields`: CHROM POS ID REF ALT QUAL FILTER INFO
-    /// FORMAT, then the genotypes as one.
+    /// The row's `fields` before its genotypes: CHROM POS ID REF ALT QUAL
+    /// FILTER INFO FORMAT, empty where it has none.
     #[inline(always)]
-    pub(super) fn start<'t>(&mut self, mut fields: impl Iterator<Item = &'t [u8]>) -> Start<'t> {
+    pub(super) fn start(&mut self, fields: &[&[u8]; 9]) -> Start {
+        let &[chrom, pos, _, r, alt, _, _, info, _] = fields;
         let (out, wanted) = (&mut self.out, self.spec.wanted);
-        let chrom = fields.next().unwrap_or_default();
         if out[0]
             .chroms
             .last()
@@ -823,7 +843,6 @@ impl<'s> RowParser<'s> {
         if self.skip {
             return Start::Skip;
         }
-        let pos = fields.next().unwrap_or_default();
         let Some(p) = std::str::from_utf8(pos)
             .ok()
             .and_then(|s| s.parse::<u64>().ok())
@@ -838,14 +857,12 @@ impl<'s> RowParser<'s> {
             }
             return Start::Unreadable;
         };
-        // ID REF ALT QUAL FILTER INFO FORMAT; REF, ALT and INFO only for AA.
-        if self.spec.ancestral {
-            let f: Vec<&[u8]> = fields.by_ref().take(7).collect();
-            let field = |k: usize| f.get(k).copied().unwrap_or_default();
-            Start::Row(p, polarity(field(1), field(2), field(5)), fields.next())
+        let pol = if self.spec.ancestral {
+            polarity(r, alt, info)
         } else {
-            Start::Row(p, Polarity::Unread, fields.nth(7))
-        }
+            Polarity::Unread
+        };
+        Start::Row(p, pol)
     }
 
     /// Read a line, without its line end; false if no more rows are read.
@@ -855,8 +872,17 @@ impl<'s> RowParser<'s> {
         if line.is_empty() || line[0] == b'#' {
             return true;
         }
-        let (p, pol, gts) = match self.start(line.splitn(10, |&b| b == b'\t')) {
-            Start::Row(p, pol, gts) => (p, pol, gts),
+        let mut fields = [&line[..0]; 9];
+        let gts = match leading_fields(line, &mut fields) {
+            Leading::Whole(at) => Some(&line[at..]),
+            _ => {
+                let some = line.split(|&b| b == b'\t');
+                fields.iter_mut().zip(some).for_each(|(f, t)| *f = t);
+                None
+            }
+        };
+        let (p, pol) = match self.start(&fields) {
+            Start::Row(p, pol) => (p, pol),
             Start::Skip => return true,
             Start::Unreadable => return false,
         };
@@ -921,6 +947,10 @@ impl<'s> RowParser<'s> {
         self.spec.samples.len()
     }
 
+    pub(super) fn route(&self) -> Route {
+        self.spec.route
+    }
+
     /// Whether `start_words` can take a row for the targets: they read
     /// selections, or there is one.
     pub(super) fn takes_words(&self) -> bool {
@@ -975,15 +1005,96 @@ impl<'s> RowParser<'s> {
         }
     }
 
-    /// The rows read, those settled that can be (`RowSpec::presettle`).
+    /// The rows read, those settled that can be (`Target::presettle`).
     pub(super) fn finish(mut self) -> Vec<Rows> {
+        self.settle();
+        self.out
+    }
+
+    fn settle(&mut self) {
         for (rows, target) in self.out.iter_mut().zip(&self.spec.targets) {
             if let Some(min_minor) = target.presettle {
                 rows.presettle(target.m, min_minor);
             }
         }
-        self.out
     }
+
+    /// As `finish`, and go on reading. With `goes_on`, a row has been started
+    /// (`start_words`) and not ended: it will be the first of those to come.
+    pub(super) fn take(&mut self, goes_on: bool) -> Vec<Rows> {
+        let mut next = Vec::with_capacity(self.out.len());
+        for (rows, target) in self.out.iter_mut().zip(&self.spec.targets) {
+            let mut new = Rows::default();
+            if goes_on {
+                if !self.spec.selected {
+                    let row = rows.bits.len() - target.m.div_ceil(64);
+                    new.bits.reserve(rows.bits.len());
+                    new.bits.extend_from_slice(&rows.bits[row..]);
+                    rows.bits.truncate(row);
+                }
+                if let Some((chrom, first)) = rows.chroms.last() {
+                    new.chroms.push((chrom.clone(), 0));
+                    if *first == rows.pos.len() {
+                        rows.chroms.pop();
+                    }
+                }
+            }
+            next.push(new);
+        }
+        self.settle();
+        std::mem::replace(&mut self.out, next)
+    }
+}
+
+/// What `leading_fields` finds.
+#[derive(Debug, PartialEq)]
+pub(super) enum Leading {
+    /// All nine, and where the genotypes start.
+    Whole(usize),
+    /// The row ends before the ninth tab.
+    RowEnds,
+    /// The text does.
+    TextEnds,
+}
+
+/// The nine tab-separated fields before a row's genotypes, at the front of
+/// `text`.
+#[inline]
+pub(super) fn leading_fields<'t>(text: &'t [u8], fields: &mut [&'t [u8]; 9]) -> Leading {
+    let (mut k, mut start) = (0, 0);
+    // The byte `b` at `i`, if that settles it.
+    let mut take = |i: usize, b: u8| {
+        if b == b'\n' {
+            return Some(Leading::RowEnds);
+        }
+        if b == b'\t' {
+            fields[k] = &text[start..i];
+            start = i + 1;
+            k += 1;
+        }
+        (k == 9).then_some(Leading::Whole(start))
+    };
+    // INFO is long: most chunks have neither a tab nor a line end.
+    let (chunks, rest) = text.as_chunks::<32>();
+    for (c, chunk) in chunks.iter().enumerate() {
+        if !chunk.iter().fold(false, |any, &b| any | (b <= b'\n')) {
+            continue;
+        }
+        for (w, word) in chunk.as_chunks::<8>().0.iter().enumerate() {
+            let mut m = up_to_newline(u64::from_le_bytes(*word));
+            while m != 0 {
+                let i = 32 * c + 8 * w + m.trailing_zeros() as usize / 8;
+                m &= m - 1;
+                if let Some(found) = take(i, text[i]) {
+                    return found;
+                }
+            }
+        }
+    }
+    let at = text.len() - rest.len();
+    let mut rest = rest.iter().enumerate();
+    rest.find_map(|(i, &b)| take(at + i, b))
+        .unwrap_or(Leading::TextEnds)
 }
 
 /// The widest row (u64 words) that `Rows::presettle` moves. Moving a kept
@@ -1526,6 +1637,44 @@ mod tests {
                     s.iter().rposition(|&b| b == b'\n'),
                     "len {len}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn leading_fields_match_a_byte_loop() {
+        let by_bytes = |text: &[u8]| {
+            let row = text.split(|&b| b == b'\n').next().unwrap();
+            let fields: Vec<Vec<u8>> = row.split(|&b| b == b'\t').map(<[u8]>::to_vec).collect();
+            let start: usize = fields.iter().take(9).map(|f| f.len() + 1).sum();
+            match fields.len() {
+                10.. => (Leading::Whole(start), fields[..9].to_vec()),
+                _ if row.len() < text.len() => (Leading::RowEnds, vec![]),
+                _ => (Leading::TextEnds, vec![]),
+            }
+        };
+        let mut rng = Rng(12);
+        for len in (0..200).chain([1000, 4097]) {
+            for trial in 0..40 {
+                // Bytes around those looked for, and above ASCII.
+                let any = [0, 8, 11, 12, b'\r', b'0', 0x7F, 0x80, 0x89, 0x8A, 0xFF];
+                let mut text: Vec<u8> = (0..len)
+                    .map(|_| any[rng.next() as usize % any.len()])
+                    .collect();
+                for b in [b'\t'; 14].iter().take(trial % 15).chain([&b'\n'; 3]) {
+                    let at = rng.next() as usize % (len + 1);
+                    // The line ends in some, and past the ninth tab.
+                    if at < len && (*b == b'\t' || trial % 3 == 0) {
+                        text[at] = *b;
+                    }
+                }
+                let mut fields = [&text[..0]; 9];
+                let found = leading_fields(&text, &mut fields);
+                let (want, want_fields) = by_bytes(&text);
+                assert_eq!(found, want, "{text:?}");
+                if let Leading::Whole(_) = found {
+                    assert_eq!(fields.to_vec(), want_fields, "{text:?}");
+                }
             }
         }
     }
@@ -2081,7 +2230,7 @@ mod tests {
     }
 
     #[test]
-    fn bgzf_lines_in_place_parse_as_text_does() {
+    fn bgzf_on_one_thread_parses_as_text_does() {
         // One thread: rows wider than a block, and blocks asked for smaller
         // than a row, so that rows are split between blocks and calls.
         for samples in [5, 3000, 40_000] {

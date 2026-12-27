@@ -26,6 +26,11 @@ follow [Semantic Versioning](https://semver.org/).
   integrals in whole numbers: every split adds its own share of the area,
   and one division at the end of a curve gives the result. Narrow panels
   gain most.
+- Bgzip files load faster. The fields before a row's genotypes are found
+  by a search, which matters most where INFO is long. In a table of about
+  500 samples or more, blocks whose genotypes are all `0|0`, `0|1`, `1|0`
+  or `1|1` are read without writing out their text. The outputs are
+  unchanged.
 
 ### Output
 
@@ -45,6 +50,11 @@ follow [Semantic Versioning](https://semver.org/).
   and one class score of unphased nSL did. No normalised score changes.
 - The integrals along a genetic map (`--map`), iHH12 and H12 are
   unchanged.
+
+### Fixed
+
+- The report's "nSL reach" no longer wraps around for a huge
+  `--max-extend-nsl`.
 
 ## [1.3.0] - 2026-12-26
 
