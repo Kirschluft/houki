@@ -15,6 +15,12 @@
 #   bench/golden.sh write  [name...]    rewrite local goldens in out/golden/
 #   bench/golden.sh check  [name...]    compare, 1e-12 relative per field
 #   bench/golden.sh exact  [name...]    compare byte for byte
+#   bench/golden.sh units  [name...]    compare, allowing what a change of
+#                                       rounding moves in the integrals
+#                                       (bench/goldencmp.py --units; ALSO=a,b
+#                                       and FREELY=a,b name further columns);
+#                                       with no names, the committed fixtures
+#                                       too
 #
 # With no names, every local panel that is present on disk is used; a missing
 # one is skipped, not an error, so the same command works on a machine without
@@ -41,7 +47,8 @@
 # A golden is houki's own output. It says "this did not change", never "this
 # is right": that is what the selscan concordance gate is for. When a change
 # is meant to move the output, rewrite the goldens in the same commit and
-# explain the diff.
+# explain the diff. Where it is meant to move only the rounding, `units` says
+# whether that is all it moved, and is run before the goldens are rewritten.
 
 set -euo pipefail
 
@@ -205,11 +212,13 @@ compare_set() {
         if [ "$cmd" = exact ]; then
             cmp -s "$local_dir/$f" "$work/$f" ||
                 { echo "  $name $set: BYTES DIFFER from $local_dir/$f" >&2; bad=1; }
-        elif ! report=$("${PY:-python3}" -I "$root/bench/goldencmp.py" \
+        elif ! report=$("${PY:-python3}" -I "$root/bench/goldencmp.py" $units \
                             "$local_dir/$f" "$work/$f"); then
             echo "$report"
             echo "  $name $set: DIFFERS from $local_dir/$f" >&2
             bad=1
+        elif [ -n "$units" ]; then
+            echo "$report"
         fi
     done <<<"$golden"
     while read -r f; do
@@ -220,6 +229,8 @@ compare_set() {
     [ $bad -eq 0 ] || return 1
     if [ "$cmd" = exact ]; then
         echo "  $name $set: $n files byte-identical"
+    elif [ -n "$units" ]; then
+        echo "  $name $set: $n files within rounding"
     else
         echo "  $name $set: $n files within tolerance"
     fi
@@ -259,6 +270,9 @@ produce_winrank() {
 cmd=${1:-}; shift || true
 [ -x "$bin" ] || die "no $bin; run make build"
 mkdir -p "$work"
+# goldencmp.py's option for `units`, empty for the other commands.
+units=
+[ "$cmd" != units ] || units="--units --also=${ALSO:-} --freely=${FREELY:-}"
 
 case $cmd in
 commit)
@@ -294,8 +308,22 @@ write)
     done < <(select_specs locals "$@")
     exit $status
     ;;
-check | exact)
+check | exact | units)
     status=0 compared=0
+    # The committed fixtures as well, for `units` over everything: they are
+    # compared with tests/fixtures/ as it is, so before `commit` rewrites it.
+    if [ "$cmd" = units ] && [ $# -eq 0 ] && [ -z "${GOLDEN_SPECS:-}" ]; then
+        for spec in "${committed[@]}"; do
+            name=${spec%%:*}
+            compared=$((compared + 1))
+            if produce "$spec" "$work/$name.golden.ihs.out"; then
+                "${PY:-python3}" -I "$root/bench/goldencmp.py" $units \
+                    "$fixtures/$name.golden.ihs.out" "$work/$name.golden.ihs.out" || status=1
+            else
+                status=1
+            fi
+        done
+    fi
     while read -r spec; do
         IFS=: read -r name vcf _ _ sets <<<"$spec"
         golden=$local_dir/$name.ihs.out
@@ -308,7 +336,7 @@ check | exact)
                 if [ $rc -ne 0 ]; then
                     status=1
                 elif [ "$cmd" != exact ]; then
-                    "${PY:-python3}" -I "$root/bench/goldencmp.py" \
+                    "${PY:-python3}" -I "$root/bench/goldencmp.py" $units \
                         "$golden" "$work/$name.ihs.out" || status=1
                 elif cmp -s "$golden" "$work/$name.ihs.out"; then
                     echo "  $name: byte-identical"
@@ -345,7 +373,7 @@ check | exact)
     exit $status
     ;;
 *)
-    sed -n '3,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '3,51p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     [ -z "$cmd" ] && exit 1
     die "unknown command: $cmd"
     ;;

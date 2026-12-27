@@ -21,7 +21,7 @@ SELSCAN         := $(SELSCAN_DIR)/src/selscan
 RESULTS  := bench/results
 
 .PHONY: all build check check-fuzz test test-rust test-spin test-oracle test-bench test-eval test-slim eval eval-slim eval-errors eval-cutoffs eval-rmaps fmt fmt-check lint lint-strict \
-        test-counters test-trace golden golden-exact golden-write golden-commit \
+        test-counters test-trace golden golden-exact golden-units golden-write golden-commit \
         bench bench-work bench-work-write bench-standard bench-large bench-real baseline simgenome \
         panels selscan tools refresh docs docs-check venv hooks clean distclean help
 
@@ -202,6 +202,14 @@ golden: build
 ## golden-exact   the same, byte for byte (the gate for a change meant to keep the output)
 golden-exact: build
 	bench/golden.sh exact $(GOLDEN)
+
+## golden-units   the same, allowing what a change of rounding moves in the integrals:
+##                one unit of the last decimal. ALSO=ihs,norm_ihs allows a few cells
+##                of further columns, once they are explained (docs/testing.md)
+ALSO ?=
+FREELY ?=
+golden-units: build
+	ALSO=$(ALSO) FREELY=$(FREELY) bench/golden.sh units $(GOLDEN)
 
 ## golden-write   adopt current output as the local goldens in out/golden/
 golden-write: build

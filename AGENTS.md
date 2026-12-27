@@ -78,15 +78,17 @@ Read them before proposing work.
   while a detached run uses that binary, build in another
   `CARGO_TARGET_DIR`.
 - Gates by intent (`docs/testing.md`): `make golden` / `golden-exact` for
-  output, `make bench-work` (exact work counters) for refactors,
-  `bench/quick.py OLD NEW` for speed. Build reference binaries from their
-  own commit, in a worktree.
+  output (`golden-units` for a change of rounding), `make bench-work`
+  (exact work counters) for refactors, `bench/quick.py OLD NEW` for speed.
+  Build reference binaries from their own commit, in a worktree.
 - Timing: never two timed jobs at once and never compile during timing.
   The bench scripts wait for a quiet machine, so silence for minutes is
   normal. Detach long runs (`setsid nohup`, log to `bench/results/`, end
   with a marker) and wait on a PID, never on `pgrep -f`.
-- A rounding change cannot pass a 1e-12 check on six decimals. Compare
-  unrounded values, then rewrite the goldens in the same commit.
+- A rounding change cannot pass a 1e-12 check on six decimals. Gate it
+  with `make golden-units` (only integrals may move, by one unit; name a
+  score's column with `ALSO=` once its moved cells are worked out), keep
+  the brute forces exact, then rewrite the goldens in the same commit.
 - A new statistic: rules from the reference's source (file and lines), a
   brute force, the integrator, chunked equal to whole, fixture and
   concordance test, real data, then normalisation, each step its own

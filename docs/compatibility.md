@@ -227,6 +227,19 @@ loop.
   selscan map gives the same positions and a sparse map works too. A site
   that the map lacks is placed linearly between its neighbours, or beyond
   the ends at the rate of the nearest interval.
+- **The last digit of an integral.** houki sums the integrals of iHS, nSL,
+  XP-EHH, XP-nSL and Rsb in whole numbers and rounds once, where selscan
+  adds one term per step in floating point. The values agree to the
+  precision both print. An integral is a simple fraction of whole base
+  pairs, though, and about one in a thousand lies exactly halfway between
+  two six-decimal values. There each tool prints one of the two
+  neighbours, and they need not print the same one. A score moves with
+  that only where it lies halfway itself, which is by chance. Outputs of
+  houki up to 1.3.0, which also added step by step, differ from later ones
+  in the same way: about 8 printed integrals in 10,000 by one unit of the
+  sixth decimal, and 2 scores among 18 million loci on the test panels.
+  Along a genetic map (`--map`) and for iHH12, houki adds step by step as
+  before.
 - **Normalisation precision.** A houki run normalises the scores at full
   precision. selscan, and also `houki norm`, normalise the six decimals in
   the file. A locus exactly at a cutoff, or a window peak tied at six

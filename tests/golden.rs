@@ -126,9 +126,18 @@ fn compare(golden: &Table, ours: &Table, what: &str) {
         );
         for (j, (g, o)) in gv.iter().zip(ov).enumerate() {
             let d = rel(*g, *o);
+            // One unit of the sixth decimal is what a change of rounding
+            // moves. It fails here like any other change, and the message
+            // names the gate that tells the two apart.
+            let hint = if (g - o).abs() <= TRACE_UNIT {
+                "\nOne unit of the last decimal: if only the rounding changed, \
+                 `make golden-units` says so (docs/testing.md, \"A change of rounding\")."
+            } else {
+                ""
+            };
             assert!(
                 d <= TOL || (cfg!(feature = "trace") && (g - o).abs() <= TRACE_UNIT),
-                "{what}: {} at {gk} moved by {d:.3e} (> {TOL:.0e}): golden {g}, ours {o}",
+                "{what}: {} at {gk} moved by {d:.3e} (> {TOL:.0e}): golden {g}, ours {o}{hint}",
                 names.get(j).copied().unwrap_or("field"),
             );
         }

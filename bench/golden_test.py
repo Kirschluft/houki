@@ -36,12 +36,13 @@ esac
 """
 
 
-def golden_sh(d: Path, cmd: str, mode: str, panel: bool = True) -> subprocess.CompletedProcess:
+def golden_sh(d: Path, cmd: str, mode: str, panel: bool = True,
+              also: str = "") -> subprocess.CompletedProcess:
     vcf = d / "panel.vcf"
     if panel:
         vcf.write_text("##fileformat=VCFv4.2\n")
     env = {**os.environ, "HOUKI": str(d / "fake"), "MODE": mode, "GOOD": str(d / "good.out"),
-           "GOLDEN_DIR": str(d / "golden"), "GOLDEN_SPECS": f"p:{vcf}:1000:1"}
+           "GOLDEN_DIR": str(d / "golden"), "GOLDEN_SPECS": f"p:{vcf}:1000:1", "ALSO": also}
     return subprocess.run(["bash", str(REPO / "bench/golden.sh"), cmd], env=env,
                           capture_output=True, text=True)
 
@@ -56,21 +57,37 @@ def test_golden_sh() -> None:
         r = golden_sh(d, "exact", "good")
         assert r.returncode == 1 and "nothing was compared" in r.stderr, "no golden yet: fails"
         assert golden_sh(d, "write", "good").returncode == 0
-        for cmd in ("exact", "check"):
+        for cmd in ("exact", "check", "units"):
             r = golden_sh(d, cmd, "good")
             assert r.returncode == 0, (cmd, r.stdout, r.stderr)
         # The work directory now holds a matching output from the passing
         # run. A binary that fails must not be judged by it.
         for mode in ("crash", "silent"):
-            for cmd in ("exact", "check"):
+            for cmd in ("exact", "check", "units"):
                 r = golden_sh(d, cmd, mode)
                 assert r.returncode == 1 and "FAILED" in r.stderr, (mode, cmd, r.stdout, r.stderr)
                 assert "byte-identical" not in r.stdout
         assert golden_sh(d, "write", "crash").returncode == 1
-        # A changed output fails both comparisons.
+        # A changed output fails both comparisons. One unit of the last
+        # decimal is what `units` lets through, and two are not. (The failed
+        # write above took the golden away: write it again first.)
+        assert golden_sh(d, "write", "good").returncode == 0
         (d / "good.out").write_text(HEAD + ROWS.replace("0.30103\n", "0.30104\n"))
-        for cmd in ("exact", "check"):
-            assert golden_sh(d, cmd, "good").returncode == 1
+        for cmd, said in (("exact", "BYTES DIFFER"), ("check", "FIELDS MOVED")):
+            r = golden_sh(d, cmd, "good")
+            assert r.returncode == 1 and said in r.stdout + r.stderr, (cmd, r.stdout, r.stderr)
+        # ... in a score's column only when it is named.
+        r = golden_sh(d, "units", "good")
+        assert r.returncode == 1 and "--also ihs" in r.stdout, (r.stdout, r.stderr)
+        r = golden_sh(d, "units", "good", also="ihs")
+        assert r.returncode == 0 and "ihs: 2 by one unit" in r.stdout, (r.stdout, r.stderr)
+        (d / "good.out").write_text(HEAD + ROWS.replace("0.30103\n", "0.30105\n"))
+        r = golden_sh(d, "units", "good", also="ihs")
+        assert r.returncode == 1 and "by more than rounding" in r.stdout, (r.stdout, r.stderr)
+        # An integral's column needs no naming.
+        (d / "good.out").write_text(HEAD + ROWS.replace("\t0.25\t0.5\t-", "\t0.26\t0.5\t-"))
+        r = golden_sh(d, "units", "good")
+        assert r.returncode == 0 and "ihh1: 1 by one unit" in r.stdout, (r.stdout, r.stderr)
         # An absent panel is skipped, and a run that compared nothing fails.
         (d / "panel.vcf").unlink()
         r = golden_sh(d, "exact", "good", panel=False)
@@ -122,9 +139,9 @@ def test_golden_sets() -> None:
         (d / "panel.vcf.gz").write_bytes(gzip.compress(text.encode()))
 
         def run(cmd: str, mode: str = "good", sets: str = "one,unph,xp,uxp",
-                vcf: str = "panel.vcf", rsb: str = "--rsb") -> subprocess.CompletedProcess:
+                vcf: str = "panel.vcf", rsb: str = "--rsb", also: str = "") -> subprocess.CompletedProcess:
             spec = f"p:{d / vcf}:1000:1" + (f":{sets}" if sets else "")
-            env = {**os.environ, "HOUKI": str(fake), "MODE": mode, "RSB": rsb,
+            env = {**os.environ, "HOUKI": str(fake), "MODE": mode, "RSB": rsb, "ALSO": also,
                    "GOOD": str(d / "good.out"), "GOLDEN_DIR": str(golden), "GOLDEN_SPECS": spec}
             return subprocess.run(["bash", str(REPO / "bench/golden.sh"), cmd], env=env,
                                   capture_output=True, text=True)
@@ -143,15 +160,22 @@ def test_golden_sets() -> None:
             assert (golden / ".work/p.pop.B").read_text().split() == samples[2:]
         assert sorted(f.name for f in golden.glob("p.one.*")) == [
             "p.one.h12.out", "p.one.ihh12.out", "p.one.ihs.out", "p.one.nsl.out"]
-        for cmd in ("exact", "check"):
+        for cmd in ("exact", "check", "units"):
             r = run(cmd)
             assert r.returncode == 0, (cmd, r.stdout, r.stderr)
             assert "p one: 4 files" in r.stdout and "p uxp: 3 files" in r.stdout, r.stdout
+        # A set's file whose score moved by one unit passes `units` alone, once
+        # the column is named.
+        r = run("units", "changed", sets="one", also="ihs")
+        assert r.returncode == 0 and "p one: 4 files within rounding" in r.stdout, (r.stdout, r.stderr)
+        assert "p.one.nsl.out" in r.stdout and "by one unit" in r.stdout, r.stdout
 
         broken = [("missing", "MISSING p.one.nsl.out"), ("extra", "EXTRA p.one.more.out"),
                   ("changed", "p.one.nsl.out"), ("crash", "FAILED"), ("silent", "FAILED")]
         for mode, said in broken:
-            for cmd in ("exact", "check"):
+            for cmd in ("exact", "check", "units"):
+                if (mode, cmd) == ("changed", "units"):
+                    continue
                 r = run(cmd, mode, sets="one")
                 assert r.returncode == 1 and said in r.stderr, (mode, cmd, r.stdout, r.stderr)
                 assert "p one: 4 files" not in r.stdout, (mode, cmd, r.stdout)
@@ -187,10 +211,128 @@ def test_goldencmp() -> None:
         assert cmp(d, base, base.replace("ihs\n", "nsl\n")) == 1, "another header"
 
 
+def units(d: Path, golden: str, current: str, norm: str | None = None,
+          name: str = "x.ihs.out", also: str = "", freely: str = "") -> subprocess.CompletedProcess:
+    """`goldencmp.py --units` on two texts, as files called `name` in two
+    directories, with `norm` as the .norm file beside the current windows."""
+    for sub, text in (("g", golden), ("c", current)):
+        (d / sub).mkdir(exist_ok=True)
+        (d / sub / name).write_text(text)
+    norm_file = d / "c" / name.removesuffix(".100kb.windows")
+    if norm is not None:
+        norm_file.write_text(norm)
+    elif name.endswith(".windows"):
+        norm_file.unlink(missing_ok=True)
+    return subprocess.run([sys.executable, "-I", str(REPO / "bench/goldencmp.py"), "--units",
+                           "--also", also, "--freely", freely, str(d / "g" / name),
+                           str(d / "c" / name)],
+                          capture_output=True, text=True)
+
+
+def test_units() -> None:
+    """What a change of rounding may move, and what it may not."""
+    head = "chr\tid\tpos\tfreq\tihh1\tihh0\tihs\tcrit\n"
+    rows = ("1\ta\t100\t0.500000\t0.250000\t0.500000\t-0.301030\t0\n"
+            "1\tb\t200\t0.250000\t0.500000\t0.250000\t0.000000\t1\n")
+    base = head + rows
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        r = units(d, base, base)
+        assert r.returncode == 0 and "the same text" in r.stdout, r.stdout
+        # An integral, one unit either way: counted by column.
+        r = units(d, base, base.replace("\t0.250000\t0.500000\t-", "\t0.250001\t0.499999\t-")
+                  .replace("\t0.500000\t0.250000\t0.0", "\t0.500001\t0.250000\t0.0"))
+        assert r.returncode == 0, r.stdout
+        assert "3 cells moved" in r.stdout and "ihh0: 1 by one unit" in r.stdout, r.stdout
+        assert "ihh1: 2 by one unit" in r.stdout, r.stdout
+        # A score, or its zero, moves only when its column is named.
+        for text in (base.replace("-0.301030", "-0.301031"), base.replace("\t0.000000\t1", "\t-0.000000\t1")):
+            r = units(d, base, text)
+            assert r.returncode == 1 and "--also ihs" in r.stdout, r.stdout
+            r = units(d, base, text, also="ihs")
+            assert r.returncode == 0 and ("ihs: 1 by one unit" in r.stdout
+                                          or "ihs: 1 in the sign of a zero" in r.stdout), r.stdout
+            assert units(d, base, text, also="nsl,crit").returncode == 1
+        # A column with an integral's name that holds a negative value holds
+        # scores (unphased iHS and nSL), and moves only when it is named.
+        scores = base.replace("\t0.250000\t0.500000\t-", "\t0.250000\t-0.500000\t-")
+        text = scores.replace("\t0.500000\t0.250000\t0.0", "\t0.500000\t0.250001\t0.0")
+        r = units(d, scores, text)
+        assert r.returncode == 1 and "--also ihh0" in r.stdout and "holds scores" in r.stdout, r.stdout
+        assert units(d, scores, text, also="ihh0").returncode == 0
+        # ... while the integral beside it moves freely.
+        r = units(d, scores, scores.replace("\t0.500000\t0.250000\t0.0", "\t0.500001\t0.250000\t0.0"))
+        assert r.returncode == 0 and "ihh1: 1 by one unit" in r.stdout, r.stdout
+        # A named score moves by chance, so in few cells: 3 pass, 4 do not,
+        # unless the column is named as one that moves freely.
+        def table(bumped: int) -> str:
+            """Eight rows, the score of the first `bumped` one unit up."""
+            return head + "".join(
+                f"1\t{i}\t{i}\t0.500000\t0.250000\t0.500000\t0.3010{10 + 2 * i + (i < bumped)}\t0\n"
+                for i in range(8))
+        many, three, four = table(0), table(3), table(4)
+        assert units(d, many, three, also="ihs").returncode == 0
+        r = units(d, many, four, also="ihs")
+        assert r.returncode == 1 and "by chance" in r.stdout, r.stdout
+        r = units(d, many, four, freely="ihs")
+        assert r.returncode == 0 and "ihs: 4 by one unit" in r.stdout, r.stdout
+        # The limit is for scores: an integral named beside them moves as before.
+        r = units(d, many, many.replace("\t0.250000\t", "\t0.250001\t"), also="ihh1,ihs")
+        assert r.returncode == 0 and "ihh1: 8 by one unit" in r.stdout, r.stdout
+        # Naming a column does not widen what may happen to it, or to others.
+        assert units(d, base, base.replace("-0.301030", "-0.301032"), also="ihs").returncode == 1
+        assert units(d, base, base.replace("\t0.000000\t1\n", "\t0.000000\t0\n"), also="ihs").returncode == 1
+        # A whole number that moved, as a flag does when a score crosses its cutoff.
+        r = units(d, base, base.replace("\t0.000000\t1\n", "\t0.000000\t0\n"))
+        assert r.returncode == 1 and "crit at 1 b 200: golden 1, current 0" in r.stdout, r.stdout
+        failing = [
+            ("two units", base.replace("\t0.250000\t0.500000\t-", "\t0.250002\t0.500000\t-")),
+            ("another number of decimals", base.replace("\t0.250000\t0.500000\t-", "\t0.25000\t0.500000\t-")),
+            ("a number against text", base.replace("\t0.250000\t0.500000\t-", "\tnan\t0.500000\t-")),
+            ("another locus", base.replace("\tb\t200\t", "\tb\t201\t")),
+            ("a row missing", head + rows.splitlines(keepends=True)[0]),
+            ("a row more", base + rows.splitlines(keepends=True)[1]),
+            ("a field missing", base.replace("\t1\n", "\n")),
+            ("another header", base.replace("ihs\tcrit", "nsl\tcrit")),
+        ]
+        for what, text in failing:
+            assert units(d, base, text).returncode == 1, what
+        nan = base.replace("-0.301030", "nan")
+        assert units(d, nan, nan).returncode == 0, "the same text on both sides"
+
+        # A window's peak: another locus passes where both scores print within
+        # one unit of each other in size, read from the .norm file of this run.
+        whead = "chr\tstart\tend\tn_snps\tscore\tpeak_pos\n"
+        wins = "1\t1\t100000\t3\t2.500000\t200\n1\t100001\t200000\t2\t1.000000\t100100\n"
+        nhead = "chr\tid\tpos\tfreq\tihs\tnorm_ihs\tcrit\n"
+        norm = nhead + "".join(f"1\t.\t{p}\t0.5\t0.1\t{z}\t0\n" for p, z in
+                              [(100, "2.500000"), (200, "-2.500000"), (300, "2.499999"),
+                               (400, "2.499998"), (100100, "1.000000"), (100200, "0.900000")])
+        name = "x.ihs.out.100bins.norm.100kb.windows"
+        for to, ok in (("100", True), ("300", True), ("400", False), ("999", False)):
+            moved = whead + wins.replace("\t200\n", f"\t{to}\n")
+            r = units(d, whead + wins, moved, norm, name, also="peak_pos")
+            assert (r.returncode == 0) == ok, (to, r.stdout)
+            if ok:
+                assert "peak_pos: 1 to another locus of the same score" in r.stdout, r.stdout
+            # Not named, a peak stays where it is.
+            r = units(d, whead + wins, moved, norm, name)
+            assert r.returncode == 1 and (not ok or "--also peak_pos" in r.stdout), (to, r.stdout)
+        # Without the .norm file a moved peak cannot be judged, and fails.
+        r = units(d, whead + wins, whead + wins.replace("\t200\n", "\t100\n"), None, name,
+                  also="peak_pos")
+        assert r.returncode == 1 and "to judge them by" in r.stdout, r.stdout
+        # A window count is a whole number like any other.
+        r = units(d, whead + wins, whead + wins.replace("\t3\t2.5", "\t4\t2.5"), norm, name,
+                  also="peak_pos,n_snps")
+        assert r.returncode == 1, r.stdout
+
+
 def main() -> int:
     test_golden_sh()
     test_golden_sets()
     test_goldencmp()
+    test_units()
     print("golden gate: ok")
     return 0
 

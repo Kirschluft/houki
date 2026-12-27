@@ -278,6 +278,7 @@ references, printed to six digits, would let through.
 make test            # the committed fixtures: tiny and twochrom
 make golden          # the large local panels, 1e-12 relative
 make golden-exact    # the same, byte for byte; before a release
+make golden-units    # the same, for a change of rounding (see below)
 make golden-write    # adopt current output for the local panels
 make golden-commit   # rewrite the committed fixture goldens
 ```
@@ -313,6 +314,55 @@ any of these targets to one case.
 A golden records what houki produces, which is not necessarily what is
 correct. When a change is meant to move the output, rewrite the goldens in
 the same commit and explain the difference.
+
+### A change of rounding
+
+Some changes keep every value and still move printed digits. An integral
+is a simple fraction of whole base pairs, so about one printed integral in
+a thousand lies exactly halfway between two six-decimal values, and a
+change in how it is summed or rounded can print the other neighbour there.
+Every gate above fails on that, as it must: six printed decimals leave no
+room between "the same text" and "one unit apart".
+
+`make golden-units` is the gate for such a change. It is run before the
+goldens are rewritten and passes only where
+
+- the loci, the headers and every whole number are the same (a `crit` flag,
+  a count or a rank that moved fails),
+- a cell in a column of integrals (iHH, sL, iES and their left and right
+  parts) differs by at most one unit of its last decimal,
+- and every other cell is the same text.
+
+It prints how many cells of each column moved. A score lies halfway only
+by chance, about once in a million loci, so a score that moved fails
+first. Work the cell out, and when it is explained, name its column:
+
+```sh
+make golden-units                         # integrals only
+make golden-units ALSO=ihs,xpnsl          # and these columns, by one unit or
+                                          # in the sign of a printed zero
+make golden-units ALSO=norm_ihs,peak_pos  # a peak may then name another locus
+                                          # whose score prints within one unit
+```
+
+A named column may move in at most one row in 100,000 (and in three),
+since a value that is off by a billionth already moves a score in a
+thousand. `FREELY=freq` lifts that limit for a column. It is meant for a
+change in how numbers are printed, which moves every column of simple
+fractions.
+
+In the files of unphased iHS and nSL the columns `ihh1` and `ihh0` hold
+the scores of the two homozygous classes. A column with an integral's name
+that holds a negative value is treated as a score for that reason.
+
+The gate says that nothing moved by more than rounding. It cannot say that
+the values are right, since a value that is wrong by less than a printed
+unit moves cells by one unit too. That is what the brute forces are for,
+which count in exact fractions and which the scan has to equal bit for bit
+(`make check`). A change of rounding needs both, then `make golden-write`
+and `make golden-commit` in the same commit, with the counts in its
+message. `bench/goldencmp.py --units OLD NEW` compares any two files in the
+same way.
 
 ## Counting the work
 

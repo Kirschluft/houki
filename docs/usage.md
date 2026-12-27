@@ -365,7 +365,14 @@ when the index is older than the VCF, or when the input is not bgzip
 
 ## Outputs
 
-Every output is tab-separated text with a header line and six decimals.
+Every output is tab-separated text with a header line and six decimals. A
+run prints the same digits at any number of threads. Without a genetic
+map, the integrals of every statistic but iHH12 are summed in whole
+numbers and rounded once. An integral often lies exactly halfway between
+two six-decimal values, because it is a simple fraction of whole base
+pairs, and there its last digit can differ by one unit from the output of
+a program that adds the same terms in floating point
+([compatibility.md](compatibility.md#what-differs)).
 These are the first lines of a `.ihs.out`.
 
 ```
