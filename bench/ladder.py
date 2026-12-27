@@ -64,6 +64,7 @@ FIELDS = ("wall", "user", "sys", "maxrss_mib", "minflt", "majflt", "nvcsw", "niv
 
 def timed(cmd: list) -> dict:
     """One child's wall time and its own rusage (os.wait4)."""
+    machine.flush_disk()
     t0 = time.perf_counter()
     p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     err = p.stderr.read()

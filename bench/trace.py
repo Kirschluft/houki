@@ -116,6 +116,7 @@ def haplotypes(log):
 
 
 def run(cmd, log):
+    os.sync()  # start from a flushed disk (bench/machine.py, flush_disk)
     with open(log, "w") as fh:
         r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT)
     if r.returncode != 0:

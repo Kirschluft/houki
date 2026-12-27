@@ -929,12 +929,12 @@ thread, and of three runs at 22 threads, where iHS and nSL share one pass.*
 | | threads | wall time | peak memory |
 |---|---|---|---|
 | selscan 3.2.0 | 1 | 233 s | 1.8 GiB |
-| houki | 1 | 49 s | 1.8 GiB |
-| houki | 22 | 4 s | 2.1 GiB |
+| houki | 1 | 29 s | 1.8 GiB |
+| houki | 22 | 3 s | 2.1 GiB |
 <!-- /gen:research-table23-table -->
 
 <!-- gen:research-table23-speed -->
-- selscan takes 4.8 times as long as houki at one thread, and houki uses
+- selscan takes 7.9 times as long as houki at one thread, and houki uses
   about as much memory.
 <!-- /gen:research-table23-speed -->
 <!-- gen:research-table23-concordance -->
@@ -943,9 +943,9 @@ thread, and of three runs at 22 threads, where iHS and nSL share one pass.*
 <!-- /gen:research-table23-concordance -->
 <!-- gen:research-table23-chicken -->
 - On the chicken genome at 44 threads, one run per chromosome, iHS without
-  normalisation takes 1.3 s in houki and 34.0 seconds in selscan 3.2.0 (26×,
+  normalisation takes 1.0 s in houki and 34.0 seconds in selscan 3.2.0 (34×,
   see `docs/benchmarks.md`). houki on the whole genome as one file, with
-  normalisation, takes 1.5 s.
+  normalisation, takes 1.3 s.
 <!-- /gen:research-table23-chicken -->
 - houki's run time grows linearly with the number of loci and of
   haplotypes. With selscan's classic engine it grows faster than linearly

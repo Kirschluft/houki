@@ -24,6 +24,9 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Speed
 
+[docs/benchmarks.md](docs/benchmarks.md) has the times of this version on
+every benchmark, measured again after the changes below.
+
 - On x86-64 processors with AVX2 the scan's step from one site to the next
   takes eight haplotypes at a time, for every statistic and with any number
   of threads. Other processors keep the previous step. The output is

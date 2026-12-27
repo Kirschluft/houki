@@ -138,6 +138,7 @@ def timed(cmd: list) -> dict:
     """Wall, CPU and peak RSS of one child (os.wait4: its own rusage), and
     the processes running just before it started."""
     busy = running()
+    os.sync()  # start from a flushed disk (bench/machine.py, flush_disk)
     t0 = time.perf_counter()
     p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     err = p.stderr.read()

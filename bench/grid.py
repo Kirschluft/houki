@@ -108,6 +108,7 @@ def ints(s: str) -> list[int]:
 def timed(cmd: list) -> dict:
     """One run's wall time, its own rusage (os.wait4), and houki's load and
     scan seconds from `--timing` on stderr."""
+    machine.flush_disk()
     t0 = time.perf_counter()
     p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     err = p.stderr.read().decode(errors="replace")

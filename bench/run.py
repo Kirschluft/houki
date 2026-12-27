@@ -92,6 +92,7 @@ def ensure_panel(case: dict) -> pathlib.Path | None:
 
 def measure(cmd: list[str]) -> dict:
     """Run cmd once, returning wall seconds, peak RSS and parsed phase timings."""
+    machine.flush_disk()
     t0 = time.monotonic()
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     stderr = proc.stderr.read().decode() if proc.stderr else ""

@@ -136,11 +136,12 @@ class Stopped(RuntimeError):
 
 
 def gtime(cmd: list[str], limit: float | None = None) -> tuple[dict, str]:
-    """One timed run on a quiet machine. With `limit` (seconds) a run that
-    fails or takes longer raises Stopped; without it a failure ends the
-    refresh."""
+    """One timed run on a quiet machine with nothing left to write to disk.
+    With `limit` (seconds) a run that fails or takes longer raises Stopped;
+    without it a failure ends the refresh."""
     import machine
     machine.wait_for_quiet(Quiet)
+    machine.flush_disk()
     import shutil
     t = shutil.which("time") or "/usr/bin/time"
     p = subprocess.Popen([t, "-v", *map(str, cmd)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,

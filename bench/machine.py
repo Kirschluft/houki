@@ -2,9 +2,9 @@
 """Shared machine-state checks for the benchmark scripts.
 
 The workstation is shared, and a benchmark started while something else is
-running measures that something else. Both bench/run.py and bench/quick.py
-wait for the machine to go quiet first, so the check lives here rather than in
-either of them.
+running measures that something else. The bench scripts wait for the machine
+to go quiet first, and start every timed run from a flushed disk, so both
+checks live here rather than in any one of them.
 """
 
 import os
@@ -19,6 +19,17 @@ POLL_SECONDS = 15
 # suite to decay -- its own 88-thread cases leave the 1-minute average above 50.
 MAX_LOAD = 8.0
 WAIT_LOAD = 600
+
+
+def flush_disk() -> None:
+    """Block until everything written so far is on disk.
+
+    A run that writes gigabytes while the output of the run before it is still
+    being written to hard drives takes about twice as long, whichever binary
+    it is. Every timed run of every bench script starts with this. With
+    nothing to write it returns in under a millisecond.
+    """
+    os.sync()
 
 
 def add_arguments(ap) -> None:

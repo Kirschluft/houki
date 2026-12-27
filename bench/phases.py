@@ -118,6 +118,7 @@ def hapbin(unit: str, t: int, binary: bool = False):
 def timed(cmd, env, timeout):
     """tools.timed, keeping stdout (hapbin prints its timer there)."""
     import subprocess as sp
+    machine.flush_disk()
     p = sp.Popen([tools.TIME, "-v", *cmd], stdout=sp.PIPE, stderr=sp.PIPE, text=True,
                  env={**os.environ, **(env or {})}, start_new_session=True)
     try:

@@ -131,6 +131,7 @@ class Runner:
         logs.mkdir(parents=True, exist_ok=True)
         if timed:
             machine.wait_for_quiet(self.args)
+            machine.flush_disk()
             cmd = [TIME, "-v"] + cmd
         print(f"{key}: {' '.join(str(c) for c in cmd)[:200]}", flush=True)
         with open(stdout or logs / f"{key}.out", "w") as so, open(logs / f"{key}.err", "w") as se:

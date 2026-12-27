@@ -79,6 +79,7 @@ AGREEMENT_TOOLS = ("selscan", "gensel", "hapbin", "rehh")
 
 
 def gtime(cmd: list[str]) -> dict:
+    machine.flush_disk()
     r = subprocess.run([machine_time(), "-v", *cmd], capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"failed: {' '.join(cmd)}\n{r.stderr[-2000:]}")

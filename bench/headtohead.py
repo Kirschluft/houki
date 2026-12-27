@@ -24,6 +24,7 @@ OUTDIR = f"{REPO}/out/headtohead"
 
 
 def timed(cmd):
+    machine.flush_disk()
     r = subprocess.run([TIME, "-v"] + cmd, capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(f"{cmd} failed:\n{r.stderr[-2000:]}")

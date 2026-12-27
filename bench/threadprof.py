@@ -9,6 +9,7 @@ import os, subprocess, sys, time, statistics
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 vcf, t = sys.argv[1], sys.argv[2]
+os.sync()  # start from a flushed disk (bench/machine.py, flush_disk)
 p = subprocess.Popen([f"{REPO}/target/release/houki", "--ihs", "--no-norm", vcf,
                       "--out", f"{REPO}/out/prof.out", "--threads", t, "--timing"],
                      stderr=subprocess.PIPE, text=True)

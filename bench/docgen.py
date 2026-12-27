@@ -718,14 +718,10 @@ class R:
             rows.append([label, f"{x['wall']:.2f} s", f"{x['maxrss_mib']:,.0f} MiB"])
         t2 = table(["Statistics", "Wall", "Peak RSS"], ["---"] * 3, rows)
         x = h["defaults/ihs/44"]
-        spread = [h[f"defaults/{k}/44"] for k in ("ihs,nsl", "ihs,nsl,ihh12,h12")]
         text = (f"Of the {x['wall']:.2f} s, loading takes {x['load']:.2f} s and the scan {x['scan']:.2f} s. The rest goes\n"
-                "to normalisation and windows.")
-        if all(s.get("max_wall") for s in spread):
-            text += (" The runs with more statistics varied more\nbetween repeats ("
-                     + " and ".join(f"{s['wall']:.2f}–{s['max_wall']:.2f} s" for s in spread)
-                     + "), because the disks\nthat take their output slow down when large files are written "
-                     "one after the other.")
+                "to normalisation and windows. Every timed run starts once the output of the run\n"
+                "before it is on disk. These runs write gigabytes, and on hard drives a run that\n"
+                "starts while earlier output is still being written takes about twice as long.")
         one = h["defaults/ihs/1"]
         text += (f" `--ihs`\nwith every default at one thread takes {one['wall']:.1f} s "
                  f"(minimum of {['zero', 'one', 'two', 'three', 'four', 'five'][one.get('n') or 3]}).")

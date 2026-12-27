@@ -268,7 +268,9 @@ class Timeout(RuntimeError):
 
 
 def timed(cmd: list[str], env: dict | None = None, timeout: float | None = None) -> tuple[dict, str]:
-    """GNU time -v; past `timeout` seconds the whole process group is killed."""
+    """GNU time -v, started from a flushed disk; past `timeout` seconds the
+    whole process group is killed."""
+    machine.flush_disk()
     p = subprocess.Popen([TIME, "-v", *cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          env={**os.environ, **(env or {})}, start_new_session=True)
     try:

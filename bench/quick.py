@@ -220,6 +220,7 @@ def run_once(
         "--threads", str(threads),
         "--timing",
     ]
+    machine.flush_disk()
     r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     if r.returncode != 0:
         sys.exit(f"command failed ({r.returncode}): {' '.join(cmd)}\n{r.stderr}")

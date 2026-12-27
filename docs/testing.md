@@ -485,6 +485,11 @@ stuck.** `--force` measures anyway.
 Two benchmarks in a row usually wait, because the many-thread cases keep
 the load high for minutes.
 
+Every bench script also starts each timed run only once earlier output is
+on disk (`sync`, `flush_disk` in `bench/machine.py`). A run that writes
+gigabytes to hard drives while the output of the run before it is still
+being written takes about twice as long.
+
 ## Benchmarks
 
 The repeat counts keep each target within its time budget while still

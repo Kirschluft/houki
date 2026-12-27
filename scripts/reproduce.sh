@@ -97,6 +97,7 @@ done
 timed() { # NAME COMMAND...: writes "<seconds> <MiB or ->" to $dir/NAME.time
     name=$1
     shift
+    sync # a run that starts while earlier output is still being written is slower
     start=$(date +%s)
     ${gnutime:+"$gnutime" -f '%e %M' -o "$dir/$name.time.raw"} "$@" \
         >"$dir/$name.stdout" 2>"$dir/$name.stderr" || {

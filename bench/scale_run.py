@@ -77,6 +77,7 @@ def threads_for(length_mb: float) -> tuple[int, ...]:
 
 
 def timed(cmd, log):
+    machine.flush_disk()
     r = subprocess.run([GTIME, "-v", *cmd], capture_output=True, text=True)
     err = r.stderr
     log.write(f"\n$ {' '.join(cmd)}\n{err}")
