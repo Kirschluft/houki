@@ -577,6 +577,9 @@ pub struct Carried {
     /// The first two inputs that were scanned on different samples: each
     /// file and its samples, in words.
     pub samples: Option<(String, String, String, String)>,
+    /// The inputs without a record, which the two above leave out. Empty
+    /// when no input has one, and there is nothing to compare.
+    pub unchecked: Vec<String>,
 }
 
 /// The keys of a record's `input` that say which samples a scan read; a key
@@ -666,7 +669,8 @@ pub fn scan_regions(file: &str, stat: &str) -> Vec<Region> {
 }
 
 /// The scan settings of the files `houki norm` is given: those of the
-/// first file where every file has a record, and whether they all agree.
+/// first file where every file has a record, and whether the files that
+/// have one agree.
 pub fn carried(files: &[String], stat: &str) -> Carried {
     let records: Vec<Option<Value>> = files.iter().map(|f| scan_record(f, stat)).collect();
     let part = |r: &Value, key: &str| {
@@ -674,37 +678,55 @@ pub fn carried(files: &[String], stat: &str) -> Carried {
             .cloned()
             .unwrap_or(Value::Null)
     };
-    let Some(all) = records.iter().cloned().collect::<Option<Vec<Value>>>() else {
+    let recorded: Vec<(&String, &Value)> = files
+        .iter()
+        .zip(&records)
+        .filter_map(|(f, r)| Some((f, r.as_ref()?)))
+        .collect();
+    let Some(&(first_file, first)) = recorded.first() else {
         return Carried {
             scan: Value::Null,
             scan_args: Value::Null,
             differ: None,
             samples: None,
+            unchecked: Vec::new(),
         };
     };
-    let first = part(&all[0], "scan");
-    let differ = all.iter().enumerate().skip(1).find_map(|(i, r)| {
-        let (path, a, b) = diff(&first, &part(r, "scan")).into_iter().next()?;
-        Some((files[0].clone(), files[i].clone(), path, a, b))
-    });
-    let samples = all
+    let unchecked: Vec<String> = files
         .iter()
-        .enumerate()
+        .zip(&records)
+        .filter(|(_, r)| r.is_none())
+        .map(|(f, _)| f.clone())
+        .collect();
+    let scan = part(first, "scan");
+    let differ = recorded.iter().skip(1).find_map(|(f, r)| {
+        let (path, a, b) = diff(&scan, &part(r, "scan")).into_iter().next()?;
+        Some((first_file.clone(), f.to_string(), path, a, b))
+    });
+    let samples = recorded
+        .iter()
         .skip(1)
-        .find(|(_, r)| sample_set(r) != sample_set(&all[0]))
-        .map(|(i, r)| {
+        .find(|(_, r)| sample_set(r) != sample_set(first))
+        .map(|(f, r)| {
             (
-                files[0].clone(),
-                samples_named(&all[0]),
-                files[i].clone(),
+                first_file.clone(),
+                samples_named(first),
+                f.to_string(),
                 samples_named(r),
             )
         });
+    // One set of settings for all the files, only where all are known.
+    let (scan, scan_args) = if unchecked.is_empty() {
+        (scan, part(first, "scan_args"))
+    } else {
+        (Value::Null, Value::Null)
+    };
     Carried {
-        scan_args: part(&all[0], "scan_args"),
-        scan: first,
+        scan,
+        scan_args,
         differ,
         samples,
+        unchecked,
     }
 }
 

@@ -115,11 +115,25 @@ impl Mergers {
     }
 }
 
+/// Who may settle a row that needs no look at its neighbours, for the tests
+/// that hold the shortcuts against the rules of `Merger::row` and `fate`.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shortcut {
+    /// The workers (`Merger::presettle`), and the merger what they leave, as
+    /// in a run.
+    Workers,
+    /// The merger alone (`settles_at_once`).
+    Merger,
+    /// No one: every row goes through `row`.
+    None,
+}
+
 #[cfg(test)]
 thread_local! {
-    /// Leave every row to the merger, as the reference the workers'
-    /// settling is checked against.
-    pub(super) static NO_PRESETTLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Of the parses this thread starts.
+    pub(super) static SHORTCUT: std::cell::Cell<Shortcut> =
+        const { std::cell::Cell::new(Shortcut::Workers) };
 }
 
 /// The input is malformed: `msg` says how.
@@ -185,7 +199,7 @@ impl Merger {
     /// (`RowSpec::presettle`): only where `push` takes them at once.
     pub(super) fn presettle(&self) -> Option<u32> {
         #[cfg(test)]
-        if NO_PRESETTLE.get() {
+        if SHORTCUT.get() != Shortcut::Workers {
             return None;
         }
         self.fast().then_some(self.min_minor)
@@ -317,6 +331,8 @@ impl Merger {
                 continue; // not selected (parse_rows leaves no rows anyway)
             }
             let fast = self.fast();
+            #[cfg(test)]
+            let fast = fast && SHORTCUT.get() != Shortcut::None;
             let mut i = *first;
             while i < last {
                 if let Some(run) = settled.next_if(|s| s.start == i) {

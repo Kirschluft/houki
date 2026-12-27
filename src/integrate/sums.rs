@@ -229,7 +229,7 @@ mod tests {
     use crate::scan::{Locus, Statistic};
     use crate::testutil::{
         Frac, Rng, as_by_hand, brute_ihs, brute_nsl, brute_rsb, brute_unphased, brute_xpehh,
-        every_path, many_threads, random_panel,
+        every_path, every_path_follows_the_map, many_threads, on_a_map, random_panel,
     };
 
     /// Whether `x` is the `f64` nearest to `num` / (`den` 2^`shift`), of two
@@ -533,6 +533,59 @@ mod tests {
             }
         }
         assert!(written > 1000 && small > 500, "{written} {small}");
+    }
+
+    /// nSL and XP-nSL along a map, which they do not read, in one pass with
+    /// the statistics that do: curves summed exactly beside curves summed
+    /// step by step.
+    #[test]
+    #[ignore = "a team does not sum the exact curves of such a pass"]
+    fn sites_and_a_map_in_one_pass_match_brute_force() {
+        let _serial = many_threads();
+        let gaps = Gaps::new(20_000.0, Some(48_000)).with_trunc_ok(true);
+        let mut p = on_a_map(random_panel(1, 12, 100));
+        let nsl = NslParams {
+            max_extend_sites: Some(20),
+            gaps,
+            alt: false,
+        };
+        let ihs = Params {
+            gaps,
+            ..crate::testutil::ihs_params(300_000)
+        };
+        let want = brute_nsl(&p, &nsl);
+        let want = (&want[..], &gaps);
+        every_path_follows_the_map(&p, &nsl, want, |l| *l, "nSL");
+        every_path_follows_the_map(&p, &IhsNsl { ihs, nsl }, want, |l| l.1, "iHS and nSL");
+        p.split = Some(6);
+        for unphased in [false, true] {
+            let xp = |extend, nsl| XpParams {
+                cutoff: 0.05,
+                extend,
+                nsl,
+                gaps,
+                unphased,
+                alt: false,
+                wagh: false,
+            };
+            let bp = Reach::Bp(300_000);
+            let (xpehh, xpnsl) = (xp(bp, false), xp(Reach::Sites(20), true));
+            let rsb = RsbParams {
+                cutoff: 0.05,
+                extend: bp,
+                gaps,
+                unphased,
+            };
+            let want = brute_xpehh(&p, &xpnsl);
+            let want = (&want[..], &gaps);
+            let xp = XpJoint { xpehh, xpnsl };
+            every_path_follows_the_map(&p, &xpnsl, want, |l| *l, "XP-nSL");
+            every_path_follows_the_map(&p, &xp, want, |l| l.1, "XP-EHH and XP-nSL");
+            let xp = XpRsb { xp: xpnsl, rsb };
+            every_path_follows_the_map(&p, &xp, want, |l| l.0, "XP-nSL and Rsb");
+            let all = XpJointRsb { xpehh, xpnsl, rsb };
+            every_path_follows_the_map(&p, &all, want, |l| l.1, "all three");
+        }
     }
 
     /// The largest sums: 2,000,000 haplotypes that never part, over the

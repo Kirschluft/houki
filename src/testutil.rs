@@ -161,16 +161,55 @@ pub fn every_path<S: Statistic>(p: &Panel, stat: &S, f: impl Fn(&[S::Out], &str)
     f(&chunks(2, 3), "chunks on teams");
 }
 
+/// The panels (seed, haplotypes, sites) of the tests along a map; without
+/// the widest in debug, where `make check` runs them a second time.
+pub fn map_panels() -> &'static [(u64, usize, usize)] {
+    let all = &[(1, 12, 90), (2, 34, 100), (3, 70, 110)];
+    &all[..if cfg!(debug_assertions) { 2 } else { 3 }]
+}
+
+/// `stat` along `p`'s map, in every way a run can scan it, against what a
+/// brute force gave for the locus that `pick` takes of its output. How many
+/// loci are written, for the test to see that it compared some.
+pub fn every_path_follows_the_map<S: Statistic>(
+    p: &Panel,
+    stat: &S,
+    (want, gaps): (&[Locus], &Gaps),
+    pick: impl Fn(&S::Out) -> Locus,
+    what: &str,
+) -> usize {
+    assert!(p.genetic.is_some());
+    every_path(p, stat, |got, path| {
+        assert_eq!(got.len(), want.len());
+        for (s, (g, w)) in got.iter().zip(want).enumerate() {
+            let g = pick(g);
+            let ok = near_by_hand(&g, w, gaps);
+            assert!(ok, "{what}, {path}, site {s}: {g:?}, not {w:?}");
+        }
+    });
+    want.iter().filter(|w| !w.truncated).count()
+}
+
 /// Whether `got` is what a brute force in fractions gave, to the bit. A locus
 /// that crosses a gap over --max-gap (`gaps`) is not written, and the brute
 /// force stops at the gap.
 pub fn as_by_hand(got: &Locus, want: &Locus, gaps: &Gaps) -> bool {
+    agrees_by_hand(got, want, gaps, same_integral)
+}
+
+/// `as_by_hand` for a scan that adds step by step (along a map, and iHH12):
+/// equal but for rounding.
+pub fn near_by_hand(got: &Locus, want: &Locus, gaps: &Gaps) -> bool {
+    agrees_by_hand(got, want, gaps, close)
+}
+
+fn agrees_by_hand(got: &Locus, want: &Locus, gaps: &Gaps, same: fn(f64, f64) -> bool) -> bool {
     got.truncated == want.truncated
         && (gaps.max_gap().is_some() && got.truncated
-            || same_integral(got.ihh1_left, want.ihh1_left)
-                && same_integral(got.ihh1_right, want.ihh1_right)
-                && same_integral(got.ihh0_left, want.ihh0_left)
-                && same_integral(got.ihh0_right, want.ihh0_right))
+            || same(got.ihh1_left, want.ihh1_left)
+                && same(got.ihh1_right, want.ihh1_right)
+                && same(got.ihh0_left, want.ihh0_left)
+                && same(got.ihh0_right, want.ihh0_right))
 }
 
 /// Haplotypes `h` and `g` carry the same alleles at every step `from..=to`.
@@ -258,6 +297,26 @@ pub fn random_panel_at(seed: u64, m: usize, pos_bp: &[u64]) -> Panel {
         .collect();
     let refs: Vec<&[u8]> = rows.iter().map(|r| r.as_slice()).collect();
     panel_at(pos_bp, &refs)
+}
+
+/// `p` on a genetic map whose rate changes at every site, from 0.25 to 6 cM
+/// per Mb, with a hotspot of 50 every 17 sites and no distance at all over
+/// sites 8 to 14 of every 25. Its positions are multiples of 2^-20 cM, so
+/// the brute forces read them exactly.
+pub fn on_a_map(mut p: Panel) -> Panel {
+    let (mut at, mut genetic) = (0, vec![0.0]);
+    for s in 1..p.nsites() {
+        let quarters = match s {
+            _ if (9..15).contains(&(s % 25)) => 0,
+            _ if s % 17 == 0 => 200,
+            _ => 1 + s as u64 * 7 % 24,
+        };
+        // 1 cM per Mb is 1.05 / 2^20 cM per bp.
+        at += (p.pos[s] - p.pos[s - 1]) * quarters / 4;
+        genetic.push(at as f64 / (1 << 20) as f64);
+    }
+    p.genetic = Some(genetic);
+    p
 }
 
 // Four haplotypes, five sites, core at site 2: derived {h0, h1}, ancestral
@@ -399,7 +458,7 @@ pub trait Number:
     + std::ops::Div<Output = Self>
 {
     fn over(num: u128, den: u128) -> Self;
-    /// `x`, at least 0 and below 1, a multiple of 2^-20 for `Frac`.
+    /// `x`, at least 0, a multiple of 2^-20 for `Frac`.
     fn of(x: f64) -> Self;
     fn nearest(self) -> f64;
 }
@@ -445,6 +504,25 @@ fn trapezoid(from: Frac, to: Frac, dist: Frac) -> Frac {
 fn step_in_mb(p: &Panel, gaps: &Gaps, a: usize, b: usize) -> Frac {
     let gap = p.pos[a].abs_diff(p.pos[b]) as u128;
     Frac::new(gap.min(gaps.scale_bp() as u128), 1_000_000)
+}
+
+/// The same in the panel's distance (`--map`): without a map in Mb; with one
+/// its cM, times scale / gap over a gap longer than the gap scale, the gap in
+/// bp (selscan 3.2.0 stats/ihs.cpp:275-282 and :645-652, xpihh.cpp:222-227
+/// and :527-531, ihh12.cpp:210-213), to the nearest 2^-52. Nothing else reads
+/// the map: --max-gap and --max-extend are in bp (ihs.cpp:662 and :754).
+fn step_on_map(p: &Panel, gaps: &Gaps, a: usize, b: usize) -> Frac {
+    let Some(map) = &p.genetic else {
+        return step_in_mb(p, gaps, a, b);
+    };
+    let cm = Frac::of(map[a.max(b)]) - Frac::of(map[a.min(b)]);
+    let gap = p.pos[a].abs_diff(p.pos[b]) as u128;
+    let scale = gaps.scale_bp() as u128;
+    if gap <= scale {
+        return cm;
+    }
+    let (num, den) = (cm.num * scale, cm.den * gap);
+    Frac::new(((num << 53) + den) / (2 * den), 1 << 52)
 }
 
 /// The same in sites: 1, or scale / gap over a longer gap, to the nearest
@@ -543,7 +621,7 @@ pub fn brute_ihs(p: &Panel, prm: &Params) -> Vec<Locus> {
             let ehh = ehh_by_allele(&keys, [p.m - n1, n1], alt);
             for k in 0..2 {
                 if before[k].nearest() > cutoff {
-                    ihh[k] += trapezoid(before[k], ehh[k], step_in_mb(p, &gaps, prev, site));
+                    ihh[k] += trapezoid(before[k], ehh[k], step_on_map(p, &gaps, prev, site));
                     before[k] = ehh[k];
                 }
             }
@@ -601,7 +679,7 @@ pub fn brute_nsl(p: &Panel, prm: &NslParams) -> Vec<Locus> {
 
 /// XP-EHH by definition, in fractions, as selscan's phased loop
 /// (stats/xpihh.cpp:354-590): each population's EHH over all its haplotypes,
-/// the pooled EHH for the stop, physical steps scaled over gaps, --max-gap
+/// the pooled EHH for the stop, steps scaled over gaps, --max-gap
 /// and max-extend. A core that reaches a sequence end or crosses a gap over
 /// the limit is truncated. Quadratic, and independent of the PBWT.
 pub fn brute_xpehh(p: &Panel, prm: &XpParams) -> Vec<Locus> {
@@ -664,12 +742,12 @@ pub fn brute_xpehh(p: &Panel, prm: &XpParams) -> Vec<Locus> {
             if prm.gaps.crosses(p.pos[prev], p.pos[site]) {
                 return (ihh[0], ihh[1], true);
             }
-            // XP-nSL: one site, scaled over gaps; XP-EHH: Mb, capped at the
-            // gap scale.
+            // XP-nSL: one site, scaled over gaps; XP-EHH: the panel's
+            // distance.
             let dist = if prm.sites() {
                 step_in_sites(p, &prm.gaps, prev, site)
             } else {
-                step_in_mb(p, &prm.gaps, prev, site)
+                step_on_map(p, &prm.gaps, prev, site)
             };
             for (h, key) in keys.iter_mut().enumerate() {
                 key.push(symbol(site, h));
@@ -732,9 +810,10 @@ pub fn brute_rsb<N: Number>(p: &Panel, prm: &RsbParams) -> Vec<Locus> {
             if prm.gaps.crosses(p.pos[prev], p.pos[site]) {
                 return (area, true);
             }
-            // :25-27: the step capped at the gap scale (Mb).
-            let gap = p.pos[site].abs_diff(p.pos[prev]) as u128;
-            let dx = N::over(gap.min(prm.gaps.scale_bp() as u128), 1_000_000);
+            // :25-27: the step capped at the gap scale (Mb, or along a map
+            // scaled as selscan's: rehh has one kind of position).
+            let dx = step_on_map(p, &prm.gaps, prev, site);
+            let dx = N::over(dx.num, dx.den);
             for (key, h) in keys.iter_mut().zip(haps.clone()) {
                 key.push(symbol(site, h));
             }
@@ -787,7 +866,7 @@ pub fn brute_rsb<N: Number>(p: &Panel, prm: &RsbParams) -> Vec<Locus> {
 
 /// iHH12 by its definition, in selscan 3.2.0's order (`integrate::ihh12`):
 /// at each step the families of all haplotypes from the core on, EHH and EHH12 from
-/// their sizes, trapezoids over Mb capped at the gap scale; iHH12 in
+/// their sizes, trapezoids over the panel's distance; iHH12 in
 /// `ihh1_*`.
 pub fn brute_ihh12(p: &Panel, prm: &Ihh12Params) -> Vec<Locus> {
     let m = p.m;
@@ -818,16 +897,10 @@ pub fn brute_ihh12(p: &Panel, prm: &Ihh12Params) -> Vec<Locus> {
             let Some(site) = path.next() else {
                 return (ihh12, !prm.gaps.trunc_ok());
             };
-            if prm
-                .gaps
-                .max_gap()
-                .is_some_and(|g| p.pos[site].abs_diff(p.pos[prev]) > g)
-            {
+            if prm.gaps.crosses(p.pos[prev], p.pos[site]) {
                 return (ihh12, true);
             }
-            let dist = (p.coord[site] - p.coord[prev])
-                .abs()
-                .min(prm.gaps.scale_bp() / 1e6);
+            let dist = step_on_map(p, &prm.gaps, prev, site).nearest();
             for (h, key) in keys.iter_mut().enumerate() {
                 key.push(p.allele(site, h));
             }
@@ -893,7 +966,7 @@ pub fn brute_unphased(p: &Panel, prm: &UnphasedParams) -> Vec<Locus> {
             let d = if prm.nsl {
                 step_in_sites(p, gaps, last, site)
             } else {
-                step_in_mb(p, gaps, last, site)
+                step_on_map(p, gaps, last, site)
             };
             last = site;
             // A site where every individual has one genotype splits no group

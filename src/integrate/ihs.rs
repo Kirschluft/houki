@@ -552,7 +552,8 @@ mod tests {
     use super::*;
     use crate::integrate::UNLIMITED;
     use crate::testutil::{
-        HAND, as_by_hand, brute_ihs, close, identical, ihs_params, over_groups, panel, random_panel,
+        HAND, as_by_hand, brute_ihs, close, every_path_follows_the_map, identical, ihs_params,
+        many_threads, map_panels, on_a_map, over_groups, panel, random_panel,
     };
 
     #[test]
@@ -663,6 +664,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// iHS along a map, alone and with nSL (for nSL's part,
+    /// `sums::tests::sites_and_a_map_in_one_pass_match_brute_force`).
+    #[test]
+    fn ihs_along_a_map_matches_brute_force() {
+        let _serial = many_threads();
+        let mut written = 0;
+        for &(seed, m, nsites) in map_panels() {
+            let p = on_a_map(random_panel(seed, m, nsites));
+            for (bp, scale, max_gap, trunc) in [
+                (UNLIMITED, f64::INFINITY, None, true),
+                (300_000, 20_000.0, None, false),
+                (2_000_000, 20_000.0, Some(48_000), false),
+            ] {
+                for alt in [false, true] {
+                    let gaps = Gaps::new(scale, max_gap).with_trunc_ok(trunc);
+                    let ihs = Params {
+                        gaps,
+                        alt,
+                        ..ihs_params(bp)
+                    };
+                    let nsl = NslParams {
+                        max_extend_sites: Some(20),
+                        gaps,
+                        alt,
+                    };
+                    let what = format!("m {m}, reach {bp}, scale {scale}, alt {alt}");
+                    let want = brute_ihs(&p, &ihs);
+                    let want = (&want[..], &gaps);
+                    let both = IhsNsl { ihs, nsl };
+                    written += every_path_follows_the_map(&p, &ihs, want, |l| *l, &what);
+                    every_path_follows_the_map(&p, &both, want, |l| l.0, &what);
+                }
+            }
+        }
+        assert!(written > 500, "{written}");
     }
 
     #[test]

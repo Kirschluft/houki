@@ -12,7 +12,7 @@ use houki::post::windows::{Measure, WindowSpec};
 use houki::run::{
     self, Advice, NormFilesSpec, NormSpec, OutputSpec, ReadSpec, ScanSpec, Stat, StatSpec,
 };
-use houki::runlog::{Block, RunLog, command_line, log_path, utc_now};
+use houki::runlog::{Block, RunLog, and, command_line, log_path, utc_now};
 use houki::settings::{self, Normalisation, Value};
 use houki::textio::Encoding;
 use houki::{
@@ -2624,6 +2624,18 @@ fn norm_files(start: NormStart) -> i32 {
         log.warn(format!(
             "{first} was scanned on {a} and {other} on {b}.\n\
              They are normalised together anyway."
+        ));
+    }
+    if !carried.unchecked.is_empty() {
+        let (have, them, their) = if carried.unchecked.len() == 1 {
+            ("has", "it", "its")
+        } else {
+            ("have", "them", "their")
+        };
+        log.hint(format!(
+            "{} {have} no settings record beside {them}, so {their} settings and samples \
+             were not compared with the other files'.",
+            and(&carried.unchecked)
         ));
     }
     if let Some(hint) = norm_preset_hint(&spec, &given, &carried, key) {

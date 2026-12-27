@@ -1018,15 +1018,52 @@ fn houki_norm_carries_the_scans_settings_and_checks_them() {
         "{err}"
     );
     // An input without a record, as another program's or an older houki's:
-    // the scan's settings are unknown, and nothing is said.
+    // the scan's settings are unknown. The report names it, and the inputs
+    // that have a record are compared all the same.
     std::fs::remove_file(d.join("b.settings.json")).unwrap();
     let (code, err) = norm(&["a.ihs.out", "b.ihs.out"]);
     assert_eq!(code, Some(0), "{err}");
     assert!(!err.contains("scanned with"), "{err}");
+    let unchecked = "b.ihs.out has no settings record beside it, so its settings and samples \
+                     were not compared with the other files'.";
+    assert!(squash(&err).contains(unchecked), "{err}");
     let unknown = record(&d.join("a.ihs.out.100bins.norm.settings.json"));
     assert_eq!(
         unknown.at(&["statistics", "ihs", "scan"]),
         Some(&Value::Null)
+    );
+    for files in [
+        ["a.ihs.out", "b.ihs.out", "c.ihs.out"],
+        ["b.ihs.out", "a.ihs.out", "c.ihs.out"],
+    ] {
+        let (code, err) = norm(&files);
+        assert_eq!(code, Some(0), "{err}");
+        let said = squash(&err);
+        assert!(said.contains(unchecked), "{err}");
+        assert!(
+            said.contains("a.ihs.out was scanned with maf 0.05 and c.ihs.out with maf 0.1"),
+            "{err}"
+        );
+    }
+    // No input has a record: nothing to compare, and nothing is said.
+    let bare = dir("settings_carry_bare");
+    for f in ["a.ihs.out", "b.ihs.out", "c.ihs.out"] {
+        std::fs::copy(d.join(f), bare.join(f)).unwrap();
+    }
+    let all = ["a.ihs.out", "b.ihs.out", "c.ihs.out"];
+    let (code, err) = run(&bare, &[&["norm", "--ihs", "--files"], &all[..]].concat());
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("settings record"), "{err}");
+    // Two without one, of three.
+    std::fs::copy(d.join("a.settings.json"), bare.join("a.settings.json")).unwrap();
+    let (code, err) = run(&bare, &[&["norm", "--ihs", "--files"], &all[..]].concat());
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        squash(&err).contains(
+            "b.ihs.out and c.ihs.out have no settings record beside them, so their settings and \
+             samples were not compared with the other files'."
+        ),
+        "{err}"
     );
     // A record that names another file is not this file's.
     std::fs::copy(d.join("a.settings.json"), d.join("b.settings.json")).unwrap();
@@ -4117,6 +4154,12 @@ fn houki_norm_warns_of_files_of_different_samples() {
         "{err}"
     );
     assert!(err.contains("They are normalised together anyway"), "{err}");
+    // A file without a record hides nothing of the others.
+    std::fs::remove_file(d.join("multi.C.settings.json")).unwrap();
+    let files = ["multi.C.ihs.out", "multi.A.ihs.out", "multi.B.ihs.out"];
+    let err = ok(&[&["norm", "--ihs", "--files"], &files[..]].concat());
+    assert!(err.contains("multi.A.ihs.out was scanned on"), "{err}");
+    assert!(err.contains("multi.C.ihs.out has no settings"), "{err}");
     // One population, split by chromosome.
     for chrom in ["chrA", "chrB"] {
         let split = ["--only", "A", "--chrom", chrom, "--out", chrom];

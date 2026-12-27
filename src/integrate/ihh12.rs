@@ -222,11 +222,42 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Ihh12<D, H> {
 mod tests {
     use super::*;
     use crate::integrate::UNLIMITED;
-    use crate::testutil::{brute_ihh12, close, over_groups, random_panel};
+    use crate::testutil::{
+        brute_ihh12, close, every_path_follows_the_map, many_threads, map_panels, on_a_map,
+        over_groups, random_panel,
+    };
 
     #[test]
     fn ihh12_scan_matches_brute_force() {
         scan_equals_brute_force();
+    }
+
+    #[test]
+    fn ihh12_along_a_map_matches_brute_force() {
+        let _serial = many_threads();
+        let mut written = 0;
+        for &(seed, m, nsites) in map_panels() {
+            let p = on_a_map(random_panel(seed, m, nsites));
+            for (max_extend_bp, scale, max_gap, trunc) in [
+                (UNLIMITED, f64::INFINITY, None, true),
+                (300_000, 20_000.0, None, false),
+                (2_000_000, 20_000.0, Some(48_000), true),
+            ] {
+                for alt in [false, true] {
+                    let prm = Ihh12Params {
+                        cutoff: 0.05,
+                        max_extend_bp,
+                        gaps: Gaps::new(scale, max_gap).with_trunc_ok(trunc),
+                        alt,
+                    };
+                    let what = format!("m {m}, reach {max_extend_bp}, scale {scale}, alt {alt}");
+                    let want = brute_ihh12(&p, &prm);
+                    let want = (&want[..], &prm.gaps);
+                    written += every_path_follows_the_map(&p, &prm, want, |l| *l, &what);
+                }
+            }
+        }
+        assert!(written > 500, "{written}");
     }
 
     #[test]

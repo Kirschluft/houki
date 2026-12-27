@@ -1210,6 +1210,16 @@ mod tests {
     use crate::testutil::{identical, ihs_params, portable, random_panel};
     use std::sync::atomic::AtomicUsize;
 
+    /// The sizes of the teams the tests start. Fewer in debug, where `make
+    /// check` runs them a second time and teams of 64 took most of it: a
+    /// pair, and two sizes that divide only some of the panels' haplotypes,
+    /// the last larger than the narrow panels have.
+    const TEAMS: &[usize] = if cfg!(debug_assertions) {
+        &[2, 5, 13]
+    } else {
+        &[2, 3, 5, 8, 13, 64]
+    };
+
     #[test]
     fn teams_equal_one_thread() {
         let _serial = crate::testutil::many_threads();
@@ -1243,7 +1253,7 @@ mod tests {
                     "seed {seed}, m {m}, team {k}, portable"
                 );
             }
-            for k in [2, 3, 5, 8, 13, 64] {
+            for &k in TEAMS {
                 let what = format!("seed {seed}, m {m}, team {k}");
                 let got = super::with_size(k, || both.scan_range(&p, 0, n, 0, n));
                 for (s, (g, w)) in got.iter().zip(&alone).enumerate() {
@@ -1291,7 +1301,7 @@ mod tests {
                 assert!(eq(g, w), "{what}, portable, team {k}, site {s}");
             }
         }
-        for k in [2, 3, 5, 8, 13, 64] {
+        for &k in TEAMS {
             let got = super::with_size(k, || stat.scan_range(p, 0, n, 0, n));
             for (s, (g, w)) in got.iter().zip(&alone).enumerate() {
                 assert!(eq(g, w), "{what}, team {k}, site {s}");

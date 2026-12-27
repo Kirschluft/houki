@@ -117,6 +117,10 @@ every benchmark, measured again after the changes below.
   lost the preset's normalisation without a word. iHH12 was standardised
   without `--density-norm` into `.norm` in place of `.density.norm`.
   `houki norm --recommended` keeps it.
+- `houki norm` no longer skips its warnings about inputs scanned with
+  different settings or on different samples when one input has no settings
+  record. It compares the inputs that have one, and the report names those
+  that do not.
 - The report's "nSL reach" no longer wraps around for a huge
   `--max-extend-nsl`.
 - `houki norm` starts the windows of a scan made with `--region` at the

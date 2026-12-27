@@ -255,7 +255,7 @@ found is fixed and kept as a unit test.
 
 - Whether a bad row after the last region failed the run depended on where
   blocks were cut
-  ([`an_unreadable_row_counts_only_if_reading_reaches_it`](../src/input/vcf.rs#L2564)).
+  ([`an_unreadable_row_counts_only_if_reading_reaches_it`](../src/input/vcf.rs#L2682)).
 - A corrupt BGZF block asked for gigabytes of memory
   ([`parallel_bgzf_rejects_damage`](../src/textio.rs#L1356)).
 - An index's sequence count sized an allocation

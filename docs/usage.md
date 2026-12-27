@@ -653,8 +653,9 @@ report. A file can be given only once, and a `.norm` file is not an input.
 
 The parts must be scanned with the same settings. `houki norm` reads the
 [settings record](#the-settings-record) beside each of its inputs, warns
-when two of them differ, and writes a record of its own that holds the
-scan's settings and the normalisation together.
+when two of them differ, names the inputs that have none when others do,
+and writes a record of its own that holds the scan's settings and the
+normalisation together.
 
 ## Exit status
 
@@ -786,7 +787,7 @@ The example leaves out most keys. A real record names every setting.
   each input, so a normalised file has one complete record however it was
   made. Where an input has no record, `scan` is `null`. Inputs that were
   scanned with different settings or on different samples are reported
-  under Check.
+  under Check, and so are the inputs without a record when others have one.
 - **A run with `--pops` writes one record for each population**,
   `<PREFIX>.<POP>.settings.json`. Under `input` it has `pops`, the file,
   and `population`, the name, and `pop` is `null`. Its `output.out` is

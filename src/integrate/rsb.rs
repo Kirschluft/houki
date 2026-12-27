@@ -562,7 +562,10 @@ where
 mod tests {
     use super::*;
     use crate::integrate::steps::Track;
-    use crate::testutil::{Frac, as_by_hand, brute_rsb, close, over_groups, panel, random_panel};
+    use crate::testutil::{
+        Frac, as_by_hand, brute_rsb, brute_xpehh, close, every_path_follows_the_map, many_threads,
+        map_panels, on_a_map, over_groups, panel, random_panel,
+    };
 
     #[test]
     fn brute_force_matches_a_hand_count() {
@@ -626,6 +629,61 @@ mod tests {
     #[test]
     fn rsb_scan_matches_brute_force() {
         scan_equals_brute_force();
+    }
+
+    /// Rsb along a map, phased and unphased, alone and in one pass with
+    /// XP-EHH and XP-nSL (for XP-nSL's part,
+    /// `sums::tests::sites_and_a_map_in_one_pass_match_brute_force`).
+    #[test]
+    fn rsb_along_a_map_matches_brute_force() {
+        let _serial = many_threads();
+        let mut written = 0;
+        for (&(seed, m, nsites), unphased) in
+            map_panels().iter().flat_map(|x| [(x, false), (x, true)])
+        {
+            let mut p = on_a_map(random_panel(seed, m, nsites));
+            p.split = Some(m / 4 * 2);
+            for (bp, scale, max_gap, trunc) in [
+                (Reach::Unbounded, f64::INFINITY, None, true),
+                (Reach::Bp(300_000), 20_000.0, None, false),
+                (Reach::Bp(2_000_000), 20_000.0, Some(48_000), false),
+            ] {
+                let gaps = Gaps::new(scale, max_gap).with_trunc_ok(trunc);
+                let xp = |extend, nsl| XpParams {
+                    cutoff: 0.05,
+                    extend,
+                    nsl,
+                    gaps,
+                    unphased,
+                    alt: false,
+                    wagh: false,
+                };
+                let (xpehh, xpnsl) = (xp(bp, false), xp(Reach::Sites(20), true));
+                let ehh = brute_xpehh(&p, &xpehh);
+                let ehh = (&ehh[..], &gaps);
+                for cutoff in [DEFAULT_RSB_CUTOFF, 0.0, 0.625] {
+                    let rsb = RsbParams {
+                        cutoff,
+                        extend: bp,
+                        gaps,
+                        unphased,
+                    };
+                    let what = format!(
+                        "m {m}, unphased {unphased}, {bp:?}, scale {scale}, cutoff {cutoff}"
+                    );
+                    let want = brute_rsb::<f64>(&p, &rsb);
+                    let want = (&want[..], &gaps);
+                    written += every_path_follows_the_map(&p, &rsb, want, |l| *l, &what);
+                    let two = XpRsb { xp: xpehh, rsb };
+                    every_path_follows_the_map(&p, &two, ehh, |l| l.0, &what);
+                    every_path_follows_the_map(&p, &two, want, |l| l.1, &what);
+                    let all = XpJointRsb { xpehh, xpnsl, rsb };
+                    every_path_follows_the_map(&p, &all, ehh, |l| l.0, &what);
+                    every_path_follows_the_map(&p, &all, want, |l| l.2, &what);
+                }
+            }
+        }
+        assert!(written > 500, "{written}");
     }
 
     #[test]

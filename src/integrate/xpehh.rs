@@ -491,11 +491,57 @@ impl<D: Distance, S: Samples, H: Homozygosity> LazyIntegrator for XpEhh<D, S, H>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{as_by_hand, brute_xpehh, over_groups, random_panel};
+    use crate::testutil::{
+        as_by_hand, brute_xpehh, every_path_follows_the_map, many_threads, map_panels, on_a_map,
+        over_groups, random_panel,
+    };
 
     #[test]
     fn xpehh_scan_matches_brute_force() {
         scan_equals_brute_force();
+    }
+
+    /// XP-EHH along a map, phased and unphased, alone and with XP-nSL (for
+    /// XP-nSL's part,
+    /// `sums::tests::sites_and_a_map_in_one_pass_match_brute_force`).
+    #[test]
+    fn xpehh_along_a_map_matches_brute_force() {
+        let _serial = many_threads();
+        let mut written = 0;
+        for (&(seed, m, nsites), unphased) in
+            map_panels().iter().flat_map(|x| [(x, false), (x, true)])
+        {
+            let mut p = on_a_map(random_panel(seed, m, nsites));
+            p.split = Some(m / 4 * 2);
+            for (bp, scale, max_gap, trunc) in [
+                (Reach::Unbounded, f64::INFINITY, None, true),
+                (Reach::Bp(300_000), 20_000.0, None, false),
+                (Reach::Bp(2_000_000), 20_000.0, Some(48_000), false),
+            ] {
+                for (alt, wagh) in [(false, false), (true, false), (false, true)] {
+                    let gaps = Gaps::new(scale, max_gap).with_trunc_ok(trunc);
+                    let xp = |extend, nsl| XpParams {
+                        cutoff: 0.05,
+                        extend,
+                        nsl,
+                        gaps,
+                        alt,
+                        wagh,
+                        unphased,
+                    };
+                    let (xpehh, xpnsl) = (xp(bp, false), xp(Reach::Sites(20), true));
+                    let what = format!(
+                        "m {m}, unphased {unphased}, {bp:?}, scale {scale}, alt {alt}, wagh {wagh}"
+                    );
+                    let want = brute_xpehh(&p, &xpehh);
+                    let want = (&want[..], &gaps);
+                    let both = XpJoint { xpehh, xpnsl };
+                    written += every_path_follows_the_map(&p, &xpehh, want, |l| *l, &what);
+                    every_path_follows_the_map(&p, &both, want, |l| l.0, &what);
+                }
+            }
+        }
+        assert!(written > 500, "{written}");
     }
 
     #[test]

@@ -1588,6 +1588,7 @@ fn wrong_count(n: usize, samples: usize) -> (Issue, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::filter::{SHORTCUT, Shortcut};
     use crate::textio::Batches;
 
     #[test]
@@ -2072,12 +2073,12 @@ mod tests {
         assert_eq!(err.map(|e| e.kind()), Some(std::io::ErrorKind::InvalidData));
     }
 
-    /// Rows the workers settle come out as the merger settles them: panels
-    /// and every count, on one thread and in blocks cut everywhere, with
-    /// duplicates, bad genotypes, missing and mismatched AA, flips, several
-    /// chromosomes and every site rule.
+    /// Rows the workers or the merger settle at once come out as they do one
+    /// by one: panels and every count, on one thread and in blocks cut
+    /// everywhere, with duplicates, bad genotypes, missing and mismatched
+    /// AA, flips, several chromosomes and every site rule.
     #[test]
-    fn presettled_rows_merge_as_the_merger_would() {
+    fn presettled_rows_merge_as_row_by_row() {
         // 70 haplotypes: two words, the last one partial, rows moved; 2,200:
         // 35 words, rows left in place (`MOVE_WORDS`).
         for (n, per_chrom) in [(35, 1500), (1100, 150)] {
@@ -2166,11 +2167,8 @@ mod tests {
 
     fn presettled_rows_merge_at(n: usize, per_chrom: usize) {
         let vcf = random_rows(n, per_chrom);
-        let parse = |f: &VcfFilter, threads: usize, block: usize, settle: bool| {
-            crate::input::filter::NO_PRESETTLE.set(!settle);
-            let v = parse_vcf_parallel(vcf.as_bytes(), f, threads, block).unwrap();
-            crate::input::filter::NO_PRESETTLE.set(false);
-            key(&v)
+        let parse = |f: &VcfFilter, threads: usize, block: usize, by: Shortcut| {
+            key(&parse_by(by, &vcf, f, (threads, block), None).unwrap())
         };
         let filters = [
             VcfFilter::maf(0.05),
@@ -2187,20 +2185,22 @@ mod tests {
         ];
         let mut settled = 0;
         for f in &filters {
-            let want = parse(f, 1, PARSE_BLOCK, false);
+            let want = parse(f, 1, PARSE_BLOCK, Shortcut::None);
             assert!(want.0.iter().map(|p| p.1.len()).sum::<usize>() > per_chrom / 2);
-            for (threads, block) in [
-                (1, PARSE_BLOCK),
-                (1, 300),
-                (2, 1),
-                (3, 97),
-                (4, 1000),
-                (5, 1 << 14),
+            for (by, threads, block) in [
+                (Shortcut::Merger, 1, PARSE_BLOCK),
+                (Shortcut::Merger, 3, 1000),
+                (Shortcut::Workers, 1, PARSE_BLOCK),
+                (Shortcut::Workers, 1, 300),
+                (Shortcut::Workers, 2, 1),
+                (Shortcut::Workers, 3, 97),
+                (Shortcut::Workers, 4, 1000),
+                (Shortcut::Workers, 5, 1 << 14),
             ] {
                 assert_eq!(
-                    parse(f, threads, block, true),
+                    parse(f, threads, block, by),
                     want,
-                    "{f:?} threads {threads} block {block}"
+                    "{f:?} {by:?} threads {threads} block {block}"
                 );
             }
             let names: Vec<String> = (0..n).map(|s| format!("s{s}")).collect();
@@ -2214,6 +2214,124 @@ mod tests {
         }
         // The rows were settled by the workers, not only by the merger.
         assert!(settled > per_chrom / 15, "{settled}");
+    }
+
+    /// Parse `text` with `by` settling what it may.
+    fn parse_by(
+        by: Shortcut,
+        text: &str,
+        f: &VcfFilter,
+        (threads, block): (usize, usize),
+        seek: Option<bool>,
+    ) -> std::io::Result<Vcf> {
+        SHORTCUT.set(by);
+        let v = parse_text(Copying(text.as_bytes()), f, threads, block, seek);
+        SHORTCUT.set(Shortcut::Workers);
+        v
+    }
+
+    /// As `presettled_rows_merge_as_row_by_row`, for what else sends a row
+    /// through every check: each kind of bad genotype, --strict, positions
+    /// out of order, a panel without a site yet, a region and a start within
+    /// a chromosome; and with a selection of samples and unphased genotypes.
+    #[test]
+    fn every_filter_settles_rows_as_row_by_row() {
+        // Every ninth row has one flaw of six in sample s5's field, and the
+        // first four of each chromosome have no allele 1.
+        let n = 20;
+        let flaws = ["\t.|1", "\t0/1", "\t1", "\t2|0", "\t0|1|1", ""];
+        let mut of_chrom = 0;
+        let mut chrom = String::new();
+        let mut lines: Vec<String> = Vec::new();
+        for (r, line) in random_rows(n, 400).lines().enumerate() {
+            let mut fields: Vec<&str> = line.split('\t').collect();
+            if line.starts_with('#') {
+                lines.push(line.to_string());
+                continue;
+            }
+            of_chrom = if chrom == fields[0] { of_chrom + 1 } else { 0 };
+            chrom = fields[0].to_string();
+            if of_chrom < 4 {
+                fields[9..].fill("0|0");
+            }
+            let s5 = format!("\t{}", fields[14]);
+            let s5 = if r % 9 == 0 { flaws[r / 9 % 6] } else { &s5 };
+            let (before, after) = (fields[..14].join("\t"), fields[15..].join("\t"));
+            lines.push(format!("{before}{s5}\t{after}"));
+        }
+        let vcf = lines.join("\n") + "\n";
+        // The same with two neighbours of the second chromosome swapped.
+        let header = lines.iter().filter(|l| l.starts_with('#')).count();
+        let position = |l: &String| l.split('\t').nth(1).unwrap().parse::<u64>().unwrap();
+        let mut at = header + 600;
+        while position(&lines[at]) == position(&lines[at + 1]) {
+            at += 1;
+        }
+        lines.swap(at, at + 1);
+        let unsorted = lines.join("\n") + "\n";
+
+        let maf = VcfFilter::maf(0.05);
+        let middle = VcfFilter {
+            regions: vec!["2:5000-8000".parse().unwrap()],
+            flank_bp: Some(500),
+            ..maf.clone()
+        };
+        let cases = [
+            ("plain", &vcf, maf.clone(), None),
+            ("a high MAF", &vcf, VcfFilter::maf(0.4), None),
+            ("unsorted", &unsorted, maf.clone(), None),
+            (
+                "strict",
+                &vcf,
+                VcfFilter {
+                    strict: true,
+                    ..maf.clone()
+                },
+                None,
+            ),
+            (
+                "unphased",
+                &vcf,
+                VcfFilter {
+                    unphased: true,
+                    ancestral: true,
+                    ..maf.clone()
+                },
+                None,
+            ),
+            (
+                "populations",
+                &vcf,
+                VcfFilter {
+                    sites: Sites::Polymorphic,
+                    ..pops(&["s11", "s2", "s7"], &["s5", "s0"])
+                },
+                None,
+            ),
+            ("a region", &vcf, middle.clone(), None),
+            ("a start at a chromosome", &vcf, maf.clone(), Some(false)),
+            ("a start within one", &vcf, maf, Some(true)),
+            ("a region, from within", &vcf, middle, Some(true)),
+        ];
+        let mut seen = Vec::new();
+        for (name, text, f, seek) in &cases {
+            let read = |by, how| match parse_by(by, text, f, how, *seek) {
+                Ok(v) => Ok(key(&v)),
+                Err(e) => Err(e.to_string()),
+            };
+            let v = parse_by(Shortcut::None, text, f, (1, PARSE_BLOCK), *seek);
+            assert_eq!(v.is_err(), ["unsorted", "strict"].contains(name), "{name}");
+            seen.extend(v.iter().flat_map(|v| v.report.first.iter().map(|x| x.0)));
+            let want = read(Shortcut::None, (1, PARSE_BLOCK));
+            for by in [Shortcut::Merger, Shortcut::Workers] {
+                for how in [(1, PARSE_BLOCK), (1, 300), (3, 97), (4, 5000)] {
+                    assert_eq!(read(by, how), want, "{name}, {by:?}, {how:?}");
+                }
+            }
+        }
+        for issue in Issue::ALL {
+            assert!(seen.contains(&issue), "{issue:?}");
+        }
     }
 
     #[test]

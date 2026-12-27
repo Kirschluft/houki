@@ -618,7 +618,54 @@ impl<H: Homozygosity> LazyIntegrator for Unphased<Genetic, H> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{as_by_hand, brute_unphased, random_panel};
+    use crate::testutil::{
+        as_by_hand, brute_unphased, every_path_follows_the_map, many_threads, map_panels, on_a_map,
+        random_panel,
+    };
+
+    /// Unphased iHS along a map: `MapCore`, by spans and step by step (the
+    /// small panels have complements of one individual and of none).
+    #[test]
+    fn unphased_ihs_along_a_map_matches_brute_force() {
+        let _serial = many_threads();
+        let (mut written, mut exact) = (0, 0);
+        for &(seed, m, nsites) in map_panels() {
+            let p = on_a_map(random_panel(seed, m, nsites));
+            exact += (0..p.nsites())
+                .map(|s| genotype_counts(&p, s))
+                .filter(|k| k[1] + k[2] == 1 || k[0] + k[1] == 1)
+                .count();
+            for (extend, scale, max_gap, trunc) in [
+                (Reach::Unbounded, f64::INFINITY, None, true),
+                (Reach::Bp(300_000), 20_000.0, None, false),
+                (Reach::Bp(2_000_000), 20_000.0, Some(48_000), true),
+            ] {
+                for alt in [false, true] {
+                    let prm = UnphasedParams {
+                        cutoff: 0.05,
+                        nsl: false,
+                        extend,
+                        gaps: Gaps::new(scale, max_gap).with_trunc_ok(trunc),
+                        maf: 0.0,
+                        alt,
+                    };
+                    let what = format!("m {m}, {extend:?}, scale {scale}, alt {alt}");
+                    let want = brute_unphased(&p, &prm);
+                    // Not written: what it holds is no one's.
+                    let holds = |l: &Locus| {
+                        let none = Locus {
+                            truncated: true,
+                            ..Locus::default()
+                        };
+                        if l.truncated { none } else { *l }
+                    };
+                    let want = (&want[..], &prm.gaps);
+                    written += every_path_follows_the_map(&p, &prm, want, holds, &what);
+                }
+            }
+        }
+        assert!(written > 500 && exact > 10, "{written} {exact}");
+    }
 
     #[test]
     fn unphased_scan_matches_selscans_loop() {
