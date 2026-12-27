@@ -1,5 +1,6 @@
-//! iHS and nSL over groups of haplotypes that no core still integrated can
-//! tell apart, for wide panels (docs/algorithm.md).
+//! iHS, nSL, iHH12, XP-EHH, XP-nSL and Rsb over groups of haplotypes that no
+//! core still integrated can tell apart, for wide panels
+//! (docs/algorithm.md).
 //!
 //! Neighbours in the PBWT order whose divergence is at most `lo`, the oldest
 //! core not done, agree at every step from `lo` on, so every live core has
@@ -20,7 +21,7 @@
 //! Neighbours that fall to `lo` as it rises are merged once their entries
 //! have cost as much as relabelling every haplotype (`merge`).
 //!
-//! The pair sums equal `Engine<Alleles>`'s at every step: a split takes
+//! The states equal `Engine<R>`'s at every step: a split takes
 //! zeros x ones, which the weights give, and no live core has a family that
 //! ends inside a group, so the order within one never matters. Their cost is
 //! the rarer allele's count and the number of groups F, not the haplotypes.
@@ -29,24 +30,48 @@
 //! (`crowded`, `ungroup`) and the plain engine goes on from the same order.
 
 use super::cores::{self, Changed, Live};
-use super::{Columns, Engine, Incremental, walk};
+use super::{Alleles, Columns, Engine, Rule, walk};
 use crate::counters;
 use crate::engine::LazyEngine;
-use crate::families::choose2;
 use crate::panel::Panel;
-use crate::pbwt::{Haplotypes, Pbwt};
+use crate::pbwt::{Alphabet, Pbwt};
+use crate::team::Totals;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::ops::Range;
+
+/// A rule over haplotypes (an alphabet of two symbols) that can be applied
+/// to groups of them.
+pub trait GroupRule: Rule {
+    /// Whether a split needs its family's class (`Split::class`): the groups
+    /// then keep their alleles at the live cores.
+    const CLASSES: bool;
+    /// A scan leaves its groups once they hold fewer haplotypes than this on
+    /// average, unless `Grouping::leave` says otherwise. A group with
+    /// classes costs more: when it is cut, its alleles at every live core are
+    /// copied. (Evidence at `Grouping::AUTO`.)
+    const LEAVE: usize = if Self::CLASSES { 6 } else { 3 };
+    /// What a family loses to a split into `parts` haplotypes, `first` of
+    /// them of the first population (where its alphabet keeps one), whichever
+    /// allele is which (`Split::lost`).
+    fn lost_of(parts: [u32; 2], first: [u32; 2]) -> Self::Lost;
+    /// `Rule::read_state`, from the groups' divergences `d` and `weight(i)`,
+    /// the haplotypes of the group at place `i`.
+    fn read_groups(
+        state: &mut Self::State,
+        c: usize,
+        d: &[u32],
+        weight: impl Fn(usize) -> u32,
+    ) -> Self::Sums;
+}
 
 /// When a scan groups haplotypes, and when it stops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grouping {
     /// Fewest haplotypes a panel is scanned by groups from.
     pub from: usize,
-    /// A scan leaves its groups once they hold fewer haplotypes than this on
-    /// average (0: never).
-    pub leave: usize,
+    /// In place of the rule's `GroupRule::LEAVE` (0: never).
+    pub leave: Option<usize>,
     /// Slots up to which labels take 16 bits, at most `NARROW` (tests set
     /// fewer).
     pub narrow: usize,
@@ -56,17 +81,26 @@ pub struct Grouping {
 const NARROW: usize = 1 << 16;
 
 impl Grouping {
-    /// What a run does. From 10,000 haplotypes: simulated panels gain below
-    /// it too (scan instructions at 2,000 haplotypes -34%, at 6,000 -60%, at
-    /// 10,000 -69%), by a few hundredths of a second, but real ones (1,000 to
-    /// 6,404 haplotypes) have too many groups there and leave them at once.
-    /// Left at a sixth: staying to a third was as fast on 20,000 and 100,000
-    /// haplotypes with flipped cells and slower on 1M with threads (one cell
-    /// in 1,000, 8 threads: 2.5 against 2.1 s), and staying to the end was
-    /// slower than never grouping.
+    /// What a run does. The evidence is scan times at one thread against
+    /// the plain scan, medians of 5 to 11 runs, on real panels of up to
+    /// 6,404 haplotypes (the first ones of one panel) and simulated ones,
+    /// some with cells flipped at random.
+    ///
+    /// From 2,000 haplotypes. Simulated panels of 2,000 gain 30 to 46%. Real
+    /// ones gain up to 14% for iHH12 and 48% for XP-nSL (4,800), and leave
+    /// their groups early for iHS and nSL, where they lose at most 2%. Of
+    /// 1,000, real ones gain nothing and lose up to 3%, and what simulated
+    /// ones gain is a few milliseconds.
+    ///
+    /// Left at a sixth by iHS and nSL and at a third by the others
+    /// (`GroupRule::LEAVE`). Staying to a third gains iHS nothing, and it was
+    /// 6% slower on 100,000 haplotypes with one cell in 100 flipped. For the
+    /// others leaving at a sixth is up to 45% slower (XP-nSL on 4,800 real
+    /// haplotypes), and the two are equal on 1,000,000 with flipped cells.
+    /// Staying to the end is slower than never grouping on narrow panels.
     pub const AUTO: Grouping = Grouping {
-        from: 10_000,
-        leave: 6,
+        from: 2_000,
+        leave: None,
         narrow: NARROW,
     };
     /// Never by groups.
@@ -108,7 +142,7 @@ impl Grouping {
                 let (from, leave) = s.split_once(':')?;
                 Some(Grouping {
                     from: from.parse().ok()?,
-                    leave: leave.parse().ok()?,
+                    leave: Some(leave.parse().ok()?),
                     ..Grouping::AUTO
                 })
             }
@@ -181,6 +215,8 @@ const ALLELE_WORDS: usize = 8;
 type Slot = [u32; 8];
 const WEIGHT: usize = 4;
 const TO: usize = 5;
+/// Its haplotypes of the first population (`Alphabet::FIRST`).
+const FIRST: usize = 6;
 
 /// The slot of each haplotype's group.
 enum Labels {
@@ -263,6 +299,17 @@ fn count_carriers<L: Label>(label: &mut [L], row: &[u64], flip: u64, table: &mut
     each_carrier(label, row, flip, |t, l| table[l.slot()][t % 4] += 1);
 }
 
+/// `count_carriers`, two counts a slot, and in the other two the carriers
+/// among the first `split` haplotypes again.
+#[inline(never)]
+fn count_both<L: Label>(label: &mut [L], row: &[u64], flip: u64, split: usize, table: &mut [Slot]) {
+    assert!(table.len() >= L::TABLE);
+    each_carrier(label, row, flip, |t, l| table[l.slot()][t % 2] += 1);
+    each_carrier(&mut label[..split], row, flip, |t, l| {
+        table[l.slot()][2 + t % 2] += 1
+    });
+}
+
 /// Each carrier's label to where its slot sends it.
 #[inline(never)]
 fn relabel<L: Label>(label: &mut [L], row: &[u64], flip: u64, table: &[Slot]) {
@@ -300,9 +347,12 @@ struct Cut {
     new_first: bool,
 }
 
-/// The engine: `Engine<Alleles>`'s state per core, over groups.
-pub struct Grouped {
+/// The engine: `Engine<R>`'s state per core, over groups.
+pub struct Grouped<R: GroupRule = Alleles> {
     m: usize,
+    alphabet: R::Alphabet,
+    /// The haplotypes of the first population (0 without one).
+    split: usize,
     labels: Labels,
     grouping: Grouping,
     /// Every slot, with room beyond the `slots` used so far, and those of
@@ -324,10 +374,13 @@ pub struct Grouped {
     next_d: Vec<u32>,
     /// Over the order with the groups of the step cut: haplotypes and
     /// carriers of the rarer allele before each entry; where runs of one
-    /// allele start, the new divergence there (a change boundary's link), and
-    /// the allele of the last run.
+    /// allele start (the first `starts` of `runs`), the new divergence there
+    /// (a change boundary's link), and the allele of the last run.
     sums: Vec<[u32; 2]>,
+    /// The same of the first population's haplotypes.
+    first: Vec<[u32; 2]>,
     runs: Vec<u32>,
+    starts: usize,
     links: Vec<u32>,
     last: u8,
     cuts: Vec<Cut>,
@@ -338,7 +391,7 @@ pub struct Grouped {
     /// The most groups a step had.
     most: usize,
     /// As in `Engine`.
-    states: Vec<[u64; 2]>,
+    states: Vec<R::State>,
     splits: Vec<u32>,
     live: Live,
     hit: Changed,
@@ -346,12 +399,34 @@ pub struct Grouped {
 }
 
 impl Grouped {
-    /// One group of all `m` haplotypes, before step 0.
-    pub fn new(m: usize, grouping: Grouping) -> Grouped {
+    /// The groups that the haplotypes of `p` fall into over the sites
+    /// `sites`: its distinct haplotypes there.
+    pub fn distinct(p: &Panel, sites: Range<usize>) -> usize {
+        let mut engine = Grouped::<Alleles>::new(p, Grouping::ON);
+        for (step, site) in sites.enumerate() {
+            engine.step(p.row(site), p.n1[site] as usize, step, 0, 0);
+        }
+        engine.groups()
+    }
+}
+
+impl<R: GroupRule> Grouped<R> {
+    /// One group of all haplotypes of `p`, before step 0.
+    pub fn new(p: &Panel, grouping: Grouping) -> Grouped<R> {
+        const { assert!(R::Alphabet::SYMBOLS == 2) };
+        let m = p.m;
+        let split = if R::Alphabet::FIRST {
+            p.split.expect("two populations (Panel::split)")
+        } else {
+            0
+        };
         let mut table = vec![[0; 8]; NARROW];
         table[0][WEIGHT] = m as u32;
+        table[0][FIRST] = split as u32;
         Grouped {
             m,
+            alphabet: R::Alphabet::of(p),
+            split,
             labels: Labels::Narrow(vec![0; m]),
             grouping,
             table,
@@ -365,7 +440,9 @@ impl Grouped {
             next_a: Vec::new(),
             next_d: Vec::new(),
             sums: Vec::new(),
+            first: Vec::new(),
             runs: Vec::new(),
+            starts: 0,
             links: Vec::new(),
             last: 0,
             cuts: Vec::new(),
@@ -380,16 +457,6 @@ impl Grouped {
         }
     }
 
-    /// The groups that the haplotypes of `p` fall into over the sites
-    /// `sites`: its distinct haplotypes there.
-    pub fn distinct(p: &Panel, sites: Range<usize>) -> usize {
-        let mut engine = Grouped::new(p.m, Grouping::ON);
-        for (step, site) in sites.enumerate() {
-            engine.step(p.row(site), p.n1[site] as usize, step, 0, 0);
-        }
-        engine.groups()
-    }
-
     /// Groups that some live core tells apart.
     fn groups(&self) -> usize {
         self.a.len() - self.mergeable
@@ -399,7 +466,7 @@ impl Grouped {
     /// to go on with: `ungroup` is due.
     #[inline(always)]
     pub fn crowded(&self) -> bool {
-        let leave = self.grouping.leave;
+        let leave = self.grouping.leave.unwrap_or(R::LEAVE);
         self.groups() * leave > self.m
             || leave > 0 && self.alleles.len() * self.slots > ALLELE_WORDS * self.m
     }
@@ -433,7 +500,15 @@ impl Grouped {
         }
         let rarer = (2 * n1 <= self.m) as u8;
         let flip = if rarer == 1 { 0 } else { !0 };
-        each_width!(&mut self.labels, count_carriers(row, flip, &mut self.table));
+        if R::Alphabet::FIRST {
+            let split = self.split;
+            each_width!(
+                &mut self.labels,
+                count_both(row, flip, split, &mut self.table)
+            );
+        } else {
+            each_width!(&mut self.labels, count_carriers(row, flip, &mut self.table));
+        }
         self.cut(rarer);
         if !self.cuts.is_empty() {
             self.relabel_cuts(row, flip);
@@ -448,9 +523,20 @@ impl Grouped {
         std::mem::swap(&mut self.a, &mut self.next_a);
         std::mem::swap(&mut self.d, &mut self.next_d);
         if step < ncores {
-            self.open(step, zeros, n1);
+            let first_ones = if R::Alphabet::FIRST {
+                let carried = self.first[self.a.len()][1] as usize;
+                if rarer == 1 {
+                    carried
+                } else {
+                    self.split - carried
+                }
+            } else {
+                0
+            };
+            self.open(step, zeros, n1, first_ones);
         }
-        self.mergeable = self.d.iter().map(|&d| (d as usize <= lo) as usize).sum();
+        let lo = lo as u32;
+        self.mergeable = self.d.iter().map(|&d| (d <= lo) as u32).sum::<u32>() as usize;
         self.waste += self.mergeable;
         self.most = self.most.max(self.groups());
     }
@@ -471,9 +557,18 @@ impl Grouped {
         if self.sums.len() < room {
             self.sums.resize(room, [0; 2]);
         }
+        if R::Alphabet::FIRST && self.first.len() < room {
+            self.first.resize(room, [0; 2]);
+        }
+        if runs.len() < room {
+            runs.resize(room, 0);
+        }
         let (table, sums) = (&mut self.table[..], &mut self.sums[..room]);
-        runs.clear();
+        let first = &mut self.first[..];
+        // The first population's sums (`FIRST`).
+        let [mut haps_first, mut carried_first] = [0u32; 2];
         cuts.clear();
+        let mut starts = 0;
         // Whether the entry before carries the allele (2: there is none, so
         // the first starts a run either way), and the sums and number of
         // entries so far.
@@ -485,25 +580,35 @@ impl Grouped {
             let mut both = None;
             for (&s, sum) in a[from..].iter().zip(&mut sums[e + 1..]) {
                 let slot = &mut table[s as usize];
-                let [c0, c1, c2, c3, weight, ..] = *slot;
+                let [c0, c1, c2, c3, weight, _, weight_first, _] = *slot;
                 slot[..WEIGHT].fill(0);
-                let carriers = c0 + c1 + c2 + c3;
+                let (carriers, of_first) = if R::Alphabet::FIRST {
+                    (c0 + c1, c2 + c3)
+                } else {
+                    (c0 + c1 + c2 + c3, 0)
+                };
                 // Neither 0 nor all of them, in one comparison.
                 if carriers.wrapping_sub(1) < weight - 1 {
-                    both = Some((s, weight, carriers));
+                    both = Some((s, weight, carriers, of_first));
                     break;
                 }
                 let carries = (carriers != 0) as u8;
                 if carries != prev {
-                    runs.push(e as u32);
+                    runs[starts] = e as u32;
+                    starts += 1;
                     prev = carries;
                 }
                 haps += weight;
                 carried += carriers;
                 *sum = [haps, carried];
                 e += 1;
+                if R::Alphabet::FIRST {
+                    haps_first += weight_first;
+                    carried_first += of_first;
+                    first[e] = [haps_first, carried_first];
+                }
             }
-            let Some((old, weight, carriers)) = both else {
+            let Some((old, weight, carriers, of_first)) = both else {
                 break;
             };
             let new = free.pop().unwrap_or_else(|| {
@@ -514,17 +619,33 @@ impl Grouped {
             table[old as usize][TO] = new;
             table[new as usize][WEIGHT] = carriers;
             table[new as usize][TO] = new;
+            let mut weight_first = 0;
+            if R::Alphabet::FIRST {
+                weight_first = table[old as usize][FIRST];
+                table[old as usize][FIRST] = weight_first - of_first;
+                table[new as usize][FIRST] = of_first;
+            }
             // First the part that goes on the run before.
             let new_first = prev == 1;
             for carries in [new_first, !new_first] {
                 if carries as u8 != prev {
-                    runs.push(e as u32);
+                    runs[starts] = e as u32;
+                    starts += 1;
                     prev = carries as u8;
                 }
                 e += 1;
                 haps += if carries { carriers } else { weight - carriers };
                 carried += if carries { carriers } else { 0 };
                 sums[e] = [haps, carried];
+                if R::Alphabet::FIRST {
+                    haps_first += if carries {
+                        of_first
+                    } else {
+                        weight_first - of_first
+                    };
+                    carried_first += if carries { of_first } else { 0 };
+                    first[e] = [haps_first, carried_first];
+                }
             }
             let at = e - 2 - cuts.len();
             cuts.push(Cut {
@@ -535,6 +656,7 @@ impl Grouped {
             });
             from = at + 1;
         }
+        self.starts = starts;
         self.last = if prev == 1 { rarer } else { 1 - rarer };
     }
 
@@ -589,7 +711,8 @@ impl Grouped {
     /// starts (`pbwt::link`). Returns how many entries have allele 0.
     #[inline(never)]
     fn partition(&mut self, start: u32) -> usize {
-        let (a, d, runs) = (&self.a[..], &self.d[..], &self.runs[..]);
+        let (a, d) = (&self.a[..], &self.d[..]);
+        let runs = &self.runs[..self.starts];
         let n = a.len();
         let ends = || runs[1..].iter().copied().chain([n as u32]);
         // The first run's allele: they alternate.
@@ -632,7 +755,9 @@ impl Grouped {
             a,
             d,
             sums,
+            first,
             runs,
+            starts,
             links,
             alleles,
             first_word,
@@ -648,7 +773,7 @@ impl Grouped {
         walk::for_each_segment(
             d,
             d.len(),
-            &runs[1..],
+            &runs[1..*starts],
             live,
             lo,
             top,
@@ -657,8 +782,14 @@ impl Grouped {
             #[inline(always)]
             |left, right, from, to| {
                 let ([h0, c0], [h1, c1]) = (sums[left], sums[right]);
-                let carriers = (c1 - c0) as u64;
-                let lost = ((h1 - h0) as u64 - carriers) * carriers;
+                let carriers = c1 - c0;
+                let of_first = if R::Alphabet::FIRST {
+                    let ([h0, c0], [h1, c1]) = (first[left], first[right]);
+                    [h1 - h0 - (c1 - c0), c1 - c0]
+                } else {
+                    [0; 2]
+                };
+                let lost = R::lost_of([h1 - h0 - carriers, carriers], of_first);
                 let slot = a[left] as usize;
                 cores::words(
                     |w| live[w],
@@ -667,11 +798,15 @@ impl Grouped {
                     #[inline(always)]
                     |w, mut bits| {
                         hit.add(w, bits);
-                        let class = alleles[w - *first_word][slot];
+                        let class = if R::CLASSES {
+                            alleles[w - *first_word][slot]
+                        } else {
+                            0
+                        };
                         while bits != 0 {
                             let t = bits.trailing_zeros() as usize;
                             bits &= bits - 1;
-                            states[w * 64 + t][(class >> t & 1) as usize] -= lost;
+                            R::apply(&mut states[w * 64 + t], || (class >> t & 1) as usize, lost);
                             if counters::ENABLED {
                                 splits[w * 64 + t] += 1;
                             }
@@ -684,23 +819,30 @@ impl Grouped {
     }
 
     /// The core of the step just taken, `c`: entries from `zeros` on carry
-    /// allele 1, `n1` haplotypes.
+    /// allele 1, `n1` haplotypes, `first_ones` of the first population.
     #[inline(never)]
-    fn open(&mut self, c: usize, zeros: usize, n1: usize) {
-        if c.is_multiple_of(64) {
+    fn open(&mut self, c: usize, zeros: usize, n1: usize, first_ones: usize) {
+        if R::CLASSES && c.is_multiple_of(64) {
             let mut word = self.spare.pop().unwrap_or_default();
             word.clear();
             word.resize(self.slots, 0);
             self.alleles.push_back(word);
         }
-        let word = self.alleles.back_mut().expect("the core's word is open");
-        for &s in &self.a[zeros..] {
-            word[s as usize] |= 1 << (c % 64);
+        if R::CLASSES {
+            let word = self.alleles.back_mut().expect("the core's word is open");
+            for &s in &self.a[zeros..] {
+                word[s as usize] |= 1 << (c % 64);
+            }
         }
         self.live.open(c);
         self.hit.open(c);
-        self.states
-            .push([choose2((self.m - n1) as u64), choose2(n1 as u64)]);
+        self.states.push(R::state(Totals {
+            n: self.m,
+            ones: n1,
+            first: self.split,
+            first_ones,
+            ..Totals::default()
+        }));
         if counters::ENABLED {
             self.splits.push(0);
         }
@@ -716,6 +858,7 @@ impl Grouped {
             if i > 0 && d as usize <= lo {
                 let into = self.a[kept - 1];
                 self.table[into as usize][WEIGHT] += self.table[s as usize][WEIGHT];
+                self.table[into as usize][FIRST] += self.table[s as usize][FIRST];
                 self.table[s as usize][TO] = into;
                 self.free.push(s);
             } else {
@@ -736,7 +879,7 @@ impl Grouped {
     /// The plain engine in this one's place: the haplotypes in the order of
     /// their groups, agreeing since before `lo` within one (divergence 0),
     /// and the cores as they are.
-    pub fn ungroup(mut self) -> Incremental {
+    pub fn ungroup(mut self) -> Engine<R> {
         let (mut order, mut divergences) = (vec![0; self.m], vec![0; self.m]);
         let mut at = vec![0; self.slots.max(NARROW)];
         let mut k = 0;
@@ -746,7 +889,7 @@ impl Grouped {
             k += self.table[s as usize][WEIGHT];
         }
         each_width!(&mut self.labels, place_members(&mut at, &mut order));
-        let mut columns = Columns::sized(Haplotypes, self.m);
+        let mut columns = Columns::sized(self.alphabet, self.m);
         columns.pbwt = Pbwt::with_column(order, divergences);
         Engine {
             columns,
@@ -762,11 +905,11 @@ impl Grouped {
     }
 }
 
-impl LazyEngine for Grouped {
-    type Sums = <Incremental as LazyEngine>::Sums;
+impl<R: GroupRule> LazyEngine for Grouped<R> {
+    type Sums = R::Sums;
 
-    fn for_panel(p: &Panel) -> Grouped {
-        Grouped::new(p.m, Grouping::current())
+    fn for_panel(p: &Panel) -> Grouped<R> {
+        Grouped::new(p, Grouping::current())
     }
 
     #[inline(always)]
@@ -786,14 +929,18 @@ impl LazyEngine for Grouped {
     }
 
     #[inline(always)]
-    fn sums(&mut self, c: usize) -> ([u64; 2], u64) {
+    fn sums(&mut self, c: usize) -> (R::Sums, u64) {
         debug_assert!(self.live.contains(c), "core {c} is retired");
         let visited = if counters::ENABLED {
             std::mem::take(&mut self.splits[c]) as u64
         } else {
             0
         };
-        (self.states[c], visited)
+        let (a, table) = (&self.a, &self.table);
+        let sums = R::read_groups(&mut self.states[c], c, &self.d, |i| {
+            table[a[i] as usize][WEIGHT]
+        });
+        (sums, visited)
     }
 }
 
@@ -804,9 +951,9 @@ mod tests {
     use crate::testutil::{Rng, columns};
 
     /// Grouped until some step, then plain, as `scan::drive_grouped`.
-    enum Either {
-        Grouped(Grouped),
-        Plain(Incremental),
+    enum Either<R: GroupRule> {
+        Grouped(Grouped<R>),
+        Plain(Engine<R>),
     }
 
     /// The panels: few distinct haplotypes, a few founders with mutations,
@@ -850,23 +997,26 @@ mod tests {
     /// cores retired at random: the same cores change at every step, and
     /// every live core has the same pairs. With `leave`, the groups are left
     /// at a random step.
-    fn same_as_plain(
+    fn same_as_plain<R: GroupRule>(
         x: &[Vec<u8>],
         (ncores, lag): (usize, usize),
         narrow: usize,
         leave: bool,
         rng: &mut Rng,
         met: &mut Met,
-    ) {
-        let (p, order) = panel_of(x);
+    ) where
+        R::Sums: PartialEq + std::fmt::Debug,
+    {
+        let (mut p, order) = panel_of(x);
+        p.split = Some(p.m / 3);
         let (m, nsites) = (p.m, order.len());
         let grouping = Grouping {
             narrow,
-            leave: 0,
+            leave: Some(0),
             ..Grouping::ON
         };
-        let mut plain = Incremental::for_panel(&p);
-        let mut engine = Either::Grouped(Grouped::new(m, grouping));
+        let mut plain = Engine::<R>::for_panel(&p);
+        let mut engine = Either::Grouped(Grouped::<R>::new(&p, grouping));
         let leave_at = if leave {
             rng.next() as usize % nsites
         } else {
@@ -930,6 +1080,23 @@ mod tests {
 
     #[test]
     fn groups_give_the_plain_engines_pairs() {
+        groups_equal_plain::<Alleles>();
+    }
+
+    #[test]
+    fn groups_give_the_plain_engines_largest_families() {
+        groups_equal_plain::<crate::incremental::LargestFamilies>();
+    }
+
+    #[test]
+    fn groups_give_the_plain_engines_pairs_of_populations() {
+        groups_equal_plain::<crate::incremental::Pops>();
+    }
+
+    fn groups_equal_plain<R: GroupRule>()
+    where
+        R::Sums: PartialEq + std::fmt::Debug,
+    {
         let mut rng = Rng(3);
         let mut met = Met::default();
         for (seed, (m, nsites, ncores, lag)) in SHAPES.into_iter().enumerate() {
@@ -937,7 +1104,7 @@ mod tests {
                 // Labels of 16 bits, of 32 from the first cut or later on.
                 for narrow in [NARROW, 1, 6] {
                     for leave in [false, true, true] {
-                        same_as_plain(&x, (ncores, lag), narrow, leave, &mut rng, &mut met);
+                        same_as_plain::<R>(&x, (ncores, lag), narrow, leave, &mut rng, &mut met);
                     }
                 }
             }
@@ -978,10 +1145,10 @@ mod tests {
         let (p, order) = panel_of(&random);
         for (leave, at) in [(0, None), (1, Some(512))] {
             let grouping = Grouping {
-                leave,
+                leave: Some(leave),
                 ..Grouping::ON
             };
-            let mut g = Grouped::new(p.m, grouping);
+            let mut g = Grouped::<Alleles>::new(&p, grouping);
             let left = (0..order.len()).find(|&step| {
                 g.advance(&p, &order, step, 0, order.len());
                 g.crowded()
@@ -991,11 +1158,36 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_says_when_its_groups_are_left() {
+        // The groups grow step by step, to one a haplotype.
+        fn left_with<R: GroupRule>(p: &Panel, order: &[usize]) -> usize {
+            let mut g = Grouped::<R>::new(p, Grouping::ON);
+            for step in 0..order.len() {
+                g.advance(p, order, step, 0, order.len());
+                if g.crowded() {
+                    return g.groups();
+                }
+            }
+            unreachable!("every haplotype is its own");
+        }
+        let [_, _, random] = panels(9, 600, 60);
+        let (p, order) = panel_of(&random);
+        let (sixth, third) = (p.m / 6, p.m / 3);
+        let alleles = left_with::<Alleles>(&p, &order);
+        let top = left_with::<crate::incremental::LargestFamilies>(&p, &order);
+        assert!(alleles > sixth && alleles <= 2 * sixth, "{alleles}");
+        assert!(top > third && top <= 2 * third, "{top}");
+    }
+
+    #[test]
     fn the_environment_names_a_grouping() {
         assert_eq!(Grouping::parse("on"), Some(Grouping::ON));
         assert_eq!(Grouping::parse("off"), Some(Grouping::OFF));
         let some = Grouping::parse("5000:4").unwrap();
-        assert_eq!((some.from, some.leave, some.narrow), (5000, 4, NARROW));
+        assert_eq!(
+            (some.from, some.leave, some.narrow),
+            (5000, Some(4), NARROW)
+        );
         assert!(some.takes(5000) && !some.takes(4999));
         assert!(!Grouping::OFF.takes(5_000_000) && Grouping::ON.takes(2));
         for bad in ["", "yes", "5", "5:", ":4", "-1:4"] {

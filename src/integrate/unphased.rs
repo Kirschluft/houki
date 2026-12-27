@@ -47,9 +47,9 @@
 use super::ihs::Distance;
 use super::xpehh::SiteSteps;
 use super::{
-    Extent, Gaps, Homozygosity, LazyIntegrator, Norm, Reach, Steps, with_distance,
-    with_homozygosity,
+    Gaps, Homozygosity, LazyIntegrator, Limit, Norm, Reach, Steps, with_distance, with_homozygosity,
 };
+use crate::families::choose2;
 use crate::incremental::IncrementalGeno;
 use crate::panel::Panel;
 use crate::scan::{Join, Locus, Statistic, halves};
@@ -97,7 +97,7 @@ impl Statistic for UnphasedParams {
                     ncores,
                     &Unphased {
                         params,
-                        extent: params.extend.extent(),
+                        limit: Limit::new(params.extend),
                         distance,
                         hom,
                     },
@@ -110,7 +110,7 @@ impl Statistic for UnphasedParams {
                     ncores,
                     &Unphased {
                         params,
-                        extent: params.extend.extent(),
+                        limit: Limit::new(params.extend),
                         distance,
                         hom,
                     },
@@ -163,7 +163,7 @@ pub fn one_genotype(p: &Panel, site: usize) -> bool {
 pub struct Unphased<D: Distance, H: Homozygosity> {
     pub params: UnphasedParams,
     /// The max-extend test from the parameters, built once per scan.
-    pub extent: Extent,
+    limit: Limit<D>,
     pub distance: D,
     /// How EHH is formed from pairs (`--alt`: `Squared`).
     pub hom: H,
@@ -186,7 +186,11 @@ pub struct UnphasedCore {
     /// n_k and n - n_k individuals).
     norm: [Norm; 2],
     cnorm: [Norm; 2],
-    /// The max-extend cap's base (`Extent`; unused for a reach in sites).
+    /// The same as divisors (`step_binomial`): infinite for a class without
+    /// an EHH.
+    over: [f64; 2],
+    cover: [f64; 2],
+    /// The max-extend cap's base (`Limit`).
     base: u64,
     first: u32,
     last: u32,
@@ -218,7 +222,7 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
             None => (c.v, c.cv),
         };
         for k in 0..2 {
-            if c.prev[k] > cutoff || self.params.nsl {
+            if D::SITES || c.prev[k] > cutoff {
                 if c.norm[k].defined() {
                     c.v[k] = new_v[k];
                     c.ihh[k] += (c.v[k] + c.prev[k]) * 0.5 * d;
@@ -236,6 +240,26 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
                 c.cv[k] = 0.0;
             }
         }
+    }
+
+    /// `step_exact` with `pairs`, for a core whose complements both have an
+    /// EHH (binomial). A class of fewer than two individuals has no pairs
+    /// and an infinite normaliser here (`UnphasedCore::over`), so its EHH is
+    /// 0 from its first step on, as `step_exact` has it.
+    #[inline(always)]
+    fn step_binomial(&self, c: &mut UnphasedCore, d: f64, [p0, p1, p2]: [u64; 3]) {
+        // Counts are below 2^63, and a signed conversion is one instruction.
+        let f = |pairs: u64| pairs as i64 as f64;
+        let ehh = [f(p0) / c.over[0], f(p2) / c.over[1]];
+        let cehh = [f(p1 + p2) / c.cover[0], f(p0 + p1) / c.cover[1]];
+        for k in 0..2 {
+            if D::SITES || c.prev[k] > self.params.cutoff {
+                c.ihh[k] += (ehh[k] + c.prev[k]) * 0.5 * d;
+                c.prev[k] = ehh[k];
+            }
+            c.cihh[k] += (cehh[k] + c.cv[k]) * 0.5 * d;
+        }
+        c.cv = cehh;
     }
 
     /// Steps `last+1 ..= b`, none of which changes the core's families (the
@@ -256,7 +280,7 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
             // first step.
             let span = steps.span(a, b);
             for k in 0..2 {
-                if c.prev[k] > self.params.cutoff || self.params.nsl {
+                if D::SITES || c.prev[k] > self.params.cutoff {
                     c.ihh[k] += c.prev[k] * span;
                 }
                 c.cihh[k] += c.cv[k] * span;
@@ -269,11 +293,7 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
     /// `step`.
     #[inline]
     fn out_of_reach(&self, p: &Panel, c: &UnphasedCore, step: usize, site: usize) -> bool {
-        match self.params.extend {
-            Reach::Bp(_) | Reach::Both(_, _) => self.extent.reached(p.pos[site], c.base),
-            Reach::Sites(k) => step - c.first as usize >= k,
-            Reach::Unbounded => false,
-        }
+        self.limit.reached(p, step, site, c.base)
     }
 
     /// iHS's stop: both classes' EHH at or below the cutoff; a class of
@@ -288,7 +308,7 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
                 c.prev[k]
             }
         };
-        !self.params.nsl && (0..2).all(|k| ehh(k) <= self.params.cutoff)
+        !D::SITES && (0..2).all(|k| ehh(k) <= self.params.cutoff)
     }
 
     #[inline]
@@ -333,6 +353,13 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Unphased<D, H> {
         let n = n0 + het + n2;
         let norm = [Norm::new::<H>(n0), Norm::new::<H>(n2)];
         let cnorm = [Norm::new::<H>(n - n0), Norm::new::<H>(n - n2)];
+        let over = |n: u64| {
+            if n >= 2 {
+                choose2(n) as f64
+            } else {
+                f64::INFINITY
+            }
+        };
         let mut c = UnphasedCore {
             ihh: [0.0; 2],
             cihh: [0.0; 2],
@@ -342,7 +369,9 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Unphased<D, H> {
             cv: [1.0; 2],
             norm,
             cnorm,
-            base: self.extent.base(p.pos[site]),
+            over: [n0, n2].map(over),
+            cover: [n - n0, n - n2].map(over),
+            base: self.limit.base(p, step, site),
             first: step as u32,
             last: step as u32,
             done: false,
@@ -369,10 +398,18 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Unphased<D, H> {
         steps: &Steps,
     ) {
         self.run_to(c, step - 1, steps);
-        self.step_exact(c, steps.step(step), Some(pairs));
+        let d = steps.step(step);
+        let decayed = if H::SQUARED || c.exact {
+            self.step_exact(c, d, Some(pairs));
+            self.decayed(c)
+        } else {
+            self.step_binomial(c, d, pairs);
+            let cutoff = self.params.cutoff;
+            !D::SITES && c.prev[0] <= cutoff && c.prev[1] <= cutoff
+        };
         c.last = step as u32;
-        if pairs.iter().sum::<u64>() == 0 || self.out_of_reach(p, c, step, site) || self.decayed(c)
-        {
+        let [p0, p1, p2] = pairs;
+        if p0 | p1 | p2 == 0 || self.out_of_reach(p, c, step, site) || decayed {
             self.stop_at(c, step, steps);
         }
     }

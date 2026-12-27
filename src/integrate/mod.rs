@@ -190,12 +190,30 @@ impl Norm {
     /// exactly as they divided before).
     #[inline]
     pub fn ratio<H: Homozygosity>(&self, pairs: u64) -> f64 {
+        let pairs = pairs as f64;
         if H::SQUARED {
-            (2.0 * pairs as f64 + self.0.sqrt()) / self.0
+            (2.0 * pairs + self.0.sqrt()) / self.0
         } else {
-            pairs as f64 / self.0
+            pairs / self.0
         }
     }
+}
+
+/// The largest count of pairs whose EHH among `n` samples is at or below
+/// `cutoff`, -1 if none: EHH rises with the pairs, so `pairs as i64 <=`
+/// this decides as the quotient does, without it.
+pub fn decayed_pairs<H: Homozygosity>(n: u64, cutoff: f64) -> i64 {
+    let norm = Norm::new::<H>(n);
+    let (mut lo, mut hi) = (-1i64, choose2(n) as i64);
+    while lo < hi {
+        let mid = lo + (hi - lo + 1) / 2;
+        if norm.ratio::<H>(mid as u64) <= cutoff {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    lo
 }
 
 /// Evaluate `$body` with `$h` bound to the homozygosity `$alt` asks for:
@@ -374,6 +392,46 @@ impl Reach {
     }
 }
 
+/// The stop of a curve at its reach as one test: in sites where `D` steps
+/// by them, else in bp.
+#[derive(Clone, Copy, Debug)]
+pub struct Limit<D>(Extent, std::marker::PhantomData<D>);
+
+impl<D: ihs::Distance> Limit<D> {
+    pub fn new(reach: Reach) -> Limit<D> {
+        let extent = match reach {
+            Reach::Sites(k) => {
+                assert!(D::SITES, "a reach in sites for steps of a distance");
+                Extent::new(k as u64)
+            }
+            Reach::Bp(_) | Reach::Both(..) => {
+                assert!(!D::SITES, "a reach in bp for steps of a site");
+                reach.extent()
+            }
+            Reach::Unbounded => reach.extent(),
+        };
+        Limit(extent, std::marker::PhantomData)
+    }
+
+    /// Panel `site`, scan step `step`, on the reach's scale.
+    #[inline(always)]
+    fn point(p: &Panel, step: usize, site: usize) -> u64 {
+        if D::SITES { step as u64 } else { p.pos[site] }
+    }
+
+    /// The `Extent::base` of a core there.
+    #[inline(always)]
+    pub fn base(self, p: &Panel, step: usize, site: usize) -> u64 {
+        self.0.base(Self::point(p, step, site))
+    }
+
+    /// Whether the curve of the core with `base` has reached its end there.
+    #[inline(always)]
+    pub fn reached(self, p: &Panel, step: usize, site: usize, base: u64) -> bool {
+        self.0.reached(Self::point(p, step, site), base)
+    }
+}
+
 /// A statistic integrated lazily (docs/algorithm.md): a core's EHH is
 /// constant between the steps where its pair counts change, so the scan
 /// touches a core only at those steps, at its first step, where `reached`
@@ -435,7 +493,56 @@ pub trait LazyIntegrator {
 
 #[cfg(test)]
 mod tests {
-    use super::{Extent, UNLIMITED};
+    use super::{
+        Binomial, Extent, Homozygosity, Limit, Norm, Reach, Squared, UNLIMITED, decayed_pairs,
+    };
+    use super::{ihs::Physical, xpehh::SiteSteps};
+    use crate::families::choose2;
+
+    #[test]
+    fn a_count_of_pairs_stops_where_the_quotient_does() {
+        fn check<H: Homozygosity>(n: u64, cutoff: f64) {
+            let (norm, most) = (Norm::new::<H>(n), decayed_pairs::<H>(n, cutoff));
+            for pairs in 0..=choose2(n) {
+                let want = norm.ratio::<H>(pairs) <= cutoff;
+                assert_eq!(pairs as i64 <= most, want, "{pairs} of {n}, {cutoff}");
+            }
+        }
+        for n in 0..45 {
+            // Quotients themselves among the cutoffs: 0.05 is 39 of 780.
+            for cutoff in [0.0, 1e-9, 0.05, 0.1, 1.0 / 3.0, 0.5, 0.999, 1.0, 2.0] {
+                check::<Binomial>(n, cutoff);
+                check::<Squared>(n, cutoff);
+            }
+        }
+    }
+
+    #[test]
+    fn a_limit_is_the_reach_in_bp_or_in_sites() {
+        let rows: [&[u8]; 6] = [&[0, 1]; 6];
+        let pos = [10, 11, 30, 60, 61, 500];
+        let p = crate::testutil::panel_at(&pos, &rows);
+        for core in 0..6 {
+            for step in core + 1..6 {
+                let reached = |reach: Reach| {
+                    let limit = Limit::<Physical>::new(reach);
+                    limit.reached(&p, step, step, limit.base(&p, core, core))
+                };
+                let reached_in_sites = |reach: Reach| {
+                    let limit = Limit::<SiteSteps>::new(reach);
+                    limit.reached(&p, step, step, limit.base(&p, core, core))
+                };
+                for k in 1..60 {
+                    let far = pos[step] - pos[core] >= k;
+                    assert_eq!(reached(Reach::Bp(k)), far);
+                    assert_eq!(reached(Reach::Both(k, 1)), far);
+                    let k = k as usize;
+                    assert_eq!(reached_in_sites(Reach::Sites(k)), step - core >= k);
+                }
+                assert!(!reached(Reach::Unbounded) && !reached_in_sites(Reach::Unbounded));
+            }
+        }
+    }
 
     #[test]
     fn extent_is_the_distance_in_bp() {

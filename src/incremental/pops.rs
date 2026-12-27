@@ -1,15 +1,17 @@
 //! XP-EHH and XP-nSL: pairs within each of two populations and pooled.
 
-use super::{AtomicSums, Rule};
+use super::{AtomicSums, Engine, GroupRule, Rule};
 use crate::families::choose2;
+use crate::panel::Panel;
 use crate::pbwt::TwoPops;
+use crate::scan::{Members, drive_by_width};
 use crate::team::{Prefix, Split, Totals};
 
 /// Haplotypes `0..split` are the first population (`Panel::split`), the
 /// rest the second. A family can hold both, so a core keeps the pairs that
 /// agree within the first population, within the second, and over both
 /// pooled; a split takes z x o pairs of each, counted with prefix counts of
-/// each population along the previous order. For XP-EHH, whose EHH of a
+/// the first population along the new order. For XP-EHH, whose EHH of a
 /// population is over all its haplotypes, whatever their allele at the core.
 pub struct Pops;
 
@@ -37,6 +39,36 @@ impl Rule for Pops {
     fn read_state(state: &mut [u64; 3], _c: usize, _d: &[u32]) -> [u64; 3] {
         *state
     }
+
+    /// Over groups of haplotypes where the panel is wide enough.
+    fn drive_alone<M: Members<Engine = Engine<Pops>, Pairs = [u64; 3]>>(
+        p: &Panel,
+        order: &[usize],
+        ncores: usize,
+        members: &mut M,
+    ) {
+        drive_by_width(p, order, ncores, members)
+    }
+}
+
+impl GroupRule for Pops {
+    const CLASSES: bool = false;
+
+    #[inline(always)]
+    fn lost_of(parts: [u32; 2], first: [u32; 2]) -> [u64; 3] {
+        let ([z, o], [za, oa]) = (parts.map(u64::from), first.map(u64::from));
+        [za * oa, (z - za) * (o - oa), z * o]
+    }
+
+    #[inline(always)]
+    fn read_groups(
+        state: &mut [u64; 3],
+        _c: usize,
+        _d: &[u32],
+        _weight: impl Fn(usize) -> u32,
+    ) -> [u64; 3] {
+        *state
+    }
 }
 
 impl Split for Pops {
@@ -50,10 +82,10 @@ impl Split for Pops {
     /// The pairs a split of `[left, right)` loses: [first, second, pooled].
     #[inline(always)]
     fn lost(left: usize, right: usize, pre: &Prefix) -> [u64; 3] {
-        let o = (pre.ones[right] - pre.ones[left]) as u64;
-        let z = (right - left) as u64 - o;
-        let oa = (pre.first_ones[right] - pre.first_ones[left]) as u64;
-        let za = (pre.first[right] - pre.first[left]) as u64 - oa;
+        let (ol, or) = (pre.ones[left] as usize, pre.ones[right] as usize);
+        let (zl, zr) = (left - ol, right - or);
+        let (z, o) = ((zr - zl) as u64, (or - ol) as u64);
+        let (za, oa) = (pre.first_of(0, zl, zr), pre.first_of(1, ol, or));
         [za * oa, (z - za) * (o - oa), z * o]
     }
 

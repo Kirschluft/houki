@@ -1,11 +1,11 @@
 //! iHS and nSL: pairs by the core's allele, over haplotypes.
 
-use super::{AtomicSums, Columns, Engine, Grouping, Rule};
+use super::{AtomicSums, Columns, Engine, GroupRule, Rule};
 use crate::engine::PairEngine;
 use crate::families::choose2;
 use crate::panel::Panel;
 use crate::pbwt::Haplotypes;
-use crate::scan::{Members, drive, drive_grouped};
+use crate::scan::{Members, drive_by_width};
 use crate::team::{Prefix, Split, Totals};
 
 /// The pairs of a core's haplotypes that agree, by the core's allele
@@ -38,11 +38,26 @@ impl Rule for Alleles {
         ncores: usize,
         members: &mut M,
     ) {
-        if Grouping::current().takes(p.m) {
-            drive_grouped(p, order, ncores, members)
-        } else {
-            drive(p, order, ncores, members)
-        }
+        drive_by_width(p, order, ncores, members)
+    }
+}
+
+impl GroupRule for Alleles {
+    const CLASSES: bool = true;
+
+    #[inline(always)]
+    fn lost_of([z, o]: [u32; 2], _first: [u32; 2]) -> u64 {
+        z as u64 * o as u64
+    }
+
+    #[inline(always)]
+    fn read_groups(
+        state: &mut [u64; 2],
+        _c: usize,
+        _d: &[u32],
+        _weight: impl Fn(usize) -> u32,
+    ) -> [u64; 2] {
+        *state
     }
 }
 

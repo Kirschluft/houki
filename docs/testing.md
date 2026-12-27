@@ -69,7 +69,9 @@ blocks, and every statistic gives the same result with either.
 `prototype/incremental_proto.py`). Families and pair counts equal grouping
 by alleles, with no overflow at 100,000 haplotypes. Every incremental
 engine (by allele, by population, largest families, genotypes) equals a
-brute force at every step.
+brute force at every step. The scan over groups equals the plain one at
+every step for every rule that has it, and every phased statistic over
+groups equals its brute force.
 
 **Integration rules** (`src/integrate/ihs.rs`, `nsl.rs`,
 `src/schedule.rs`). Hand-computed iHH, `--max-extend` (including a site
@@ -96,7 +98,9 @@ test-spin` runs the unit tests with spinning team members. The team's recount of
 recount.
 
 **H12** (`src/garud.rs`). The statistics of counts, window groups equal to
-a brute force, and teams equal to one thread on every window.
+a brute force, and teams equal to one thread on every window. The groups
+by labels equal those by the PBWT for steps that do and do not divide the
+window, and for blocks over 64 sites.
 
 **Normalisation and windows** (`src/post/`). Left-closed bins on decimal
 edges, bin widths, `--crit-percent` quantiles, and density scores equal to

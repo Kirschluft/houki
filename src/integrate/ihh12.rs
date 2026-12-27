@@ -50,6 +50,9 @@ impl Statistic for Ihh12Params {
     type Out = Locus;
     type Half = Half;
     const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
+    fn grouped(&self) -> bool {
+        true
+    }
 
     fn reach(&self) -> Reach {
         Reach::bp(self.max_extend_bp)
@@ -222,10 +225,19 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Ihh12<D, H> {
 mod tests {
     use super::*;
     use crate::integrate::UNLIMITED;
-    use crate::testutil::{brute_ihh12, close, random_panel};
+    use crate::testutil::{brute_ihh12, close, over_groups, random_panel};
 
     #[test]
     fn ihh12_scan_matches_brute_force() {
+        scan_equals_brute_force();
+    }
+
+    #[test]
+    fn grouped_ihh12_scan_matches_brute_force() {
+        over_groups(scan_equals_brute_force);
+    }
+
+    fn scan_equals_brute_force() {
         // As XP-EHH's: gaps up to 50 kb, so the gap scale and --max-gap bite.
         for (seed, m) in [(1, 8), (2, 12), (3, 30), (4, 70)] {
             let p = random_panel(seed, m, 80);

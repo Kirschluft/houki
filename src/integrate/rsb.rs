@@ -53,7 +53,7 @@
 
 use super::ihs::Distance;
 use super::xpehh::{Genotypes, Haplotypes, Samples, SiteSteps, XpEhh, XpParams};
-use super::{Binomial, Extent, Gaps, LazyIntegrator, Reach, Steps, with_distance};
+use super::{Binomial, Gaps, LazyIntegrator, Limit, Reach, Steps, with_distance};
 use crate::families::choose2;
 use crate::panel::Panel;
 use crate::scan::{Half, Locus, Statistic, halves, pair_halves, triple_halves};
@@ -99,6 +99,9 @@ impl Statistic for RsbParams {
     type Out = Locus;
     type Half = Half;
     const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
+    fn grouped(&self) -> bool {
+        !self.unphased
+    }
 
     fn reach(&self) -> Reach {
         self.extend
@@ -124,6 +127,9 @@ impl Statistic for XpRsb {
     type Out = (Locus, Locus);
     type Half = (Half, Half);
     const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
+    fn grouped(&self) -> bool {
+        !self.rsb.unphased
+    }
 
     fn reach(&self) -> Reach {
         self.xp.reach().union(self.rsb.extend)
@@ -135,10 +141,10 @@ impl Statistic for XpRsb {
         with_samples!(self.rsb.unphased, |samples| with_distance!(p, |distance| {
             let rsb = Rsb::new(self.rsb, distance, samples);
             if self.xp.sites() {
-                let xpnsl = XpEhh::new(self.xp, SiteSteps, samples, Binomial);
+                let xpnsl = XpEhh::new(p, self.xp, SiteSteps, samples, Binomial);
                 pair_halves(p, order, ncores, &xpnsl, &rsb)
             } else {
-                let xpehh = XpEhh::new(self.xp, distance, samples, Binomial);
+                let xpehh = XpEhh::new(p, self.xp, distance, samples, Binomial);
                 pair_halves(p, order, ncores, &xpehh, &rsb)
             }
         }))
@@ -157,6 +163,9 @@ impl Statistic for XpJointRsb {
     type Out = (Locus, Locus, Locus);
     type Half = (Half, Half, Half);
     const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
+    fn grouped(&self) -> bool {
+        !self.rsb.unphased
+    }
 
     fn reach(&self) -> Reach {
         self.xpehh
@@ -171,9 +180,9 @@ impl Statistic for XpJointRsb {
         debug_assert_eq!(self.xpnsl.unphased, self.rsb.unphased);
         debug_assert!(!self.xpehh.nsl && self.xpnsl.nsl);
         with_samples!(self.rsb.unphased, |samples| {
-            let xpnsl = XpEhh::new(self.xpnsl, SiteSteps, samples, Binomial);
+            let xpnsl = XpEhh::new(p, self.xpnsl, SiteSteps, samples, Binomial);
             with_distance!(p, |distance| {
-                let xpehh = XpEhh::new(self.xpehh, distance, samples, Binomial);
+                let xpehh = XpEhh::new(p, self.xpehh, distance, samples, Binomial);
                 let rsb = Rsb::new(self.rsb, distance, samples);
                 triple_halves(p, order, ncores, &xpehh, &xpnsl, &rsb)
             })
@@ -185,7 +194,7 @@ impl Statistic for XpJointRsb {
 pub struct Rsb<D: Distance, S: Samples> {
     params: RsbParams,
     /// The max-extend test from the parameters, built once per scan.
-    extent: Extent,
+    limit: Limit<D>,
     distance: D,
     /// Only its type is read.
     _samples: S,
@@ -195,7 +204,7 @@ impl<D: Distance, S: Samples> Rsb<D, S> {
     pub fn new(params: RsbParams, distance: D, samples: S) -> Rsb<D, S> {
         Rsb {
             params,
-            extent: params.extend.extent(),
+            limit: Limit::new(params.extend),
             distance,
             _samples: samples,
         }
@@ -236,7 +245,8 @@ impl Curve {
     /// (homozygosity.c:20-22): 2 pairs, divided as rehh divides.
     #[inline]
     fn homozygosity(pairs_norm: f64, pairs: u64) -> f64 {
-        (2 * pairs) as f64 / pairs_norm
+        // Below 2^63, and a signed conversion is one instruction.
+        (2 * pairs) as i64 as f64 / pairs_norm
     }
 
     /// The constant stretch of `span` up to the step before a change, or
@@ -271,7 +281,7 @@ impl Curve {
 /// One core in one direction: both populations' curves.
 pub struct RsbCore {
     curves: [Curve; 2],
-    /// The max-extend cap's base (`Extent`).
+    /// The max-extend cap's base (`Limit`).
     base: u64,
     first: u32,
     last: u32,
@@ -293,11 +303,7 @@ impl<D: Distance, S: Samples> Rsb<D, S> {
 
     #[inline]
     fn out_of_reach(&self, p: &Panel, core: &RsbCore, step: usize, site: usize) -> bool {
-        match self.params.extend {
-            Reach::Bp(_) | Reach::Both(_, _) => self.extent.reached(p.pos[site], core.base),
-            Reach::Sites(k) => step - core.first as usize >= k,
-            Reach::Unbounded => false,
-        }
+        self.limit.reached(p, step, site, core.base)
     }
 
     /// Both curves end at `step`: written, unless one crossed a gap over
@@ -354,7 +360,7 @@ impl<D: Distance, S: Samples> LazyIntegrator for Rsb<D, S> {
         RsbCore {
             done: !curves.iter().any(|c| c.open),
             curves,
-            base: self.extent.base(p.pos[site]),
+            base: self.limit.base(p, step, site),
             first: step as u32,
             last: step as u32,
             truncated: false,
@@ -405,7 +411,7 @@ impl<D: Distance, S: Samples> LazyIntegrator for Rsb<D, S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{brute_rsb, close, panel, random_panel};
+    use crate::testutil::{brute_rsb, close, over_groups, panel, random_panel};
 
     #[test]
     fn brute_force_matches_a_hand_count() {
@@ -468,6 +474,15 @@ mod tests {
 
     #[test]
     fn rsb_scan_matches_brute_force() {
+        scan_equals_brute_force();
+    }
+
+    #[test]
+    fn grouped_rsb_scan_matches_brute_force() {
+        over_groups(scan_equals_brute_force);
+    }
+
+    fn scan_equals_brute_force() {
         // Gaps up to 50 kb, so a 20 kb scale shortens many steps and a
         // 48 kb --max-gap drops some loci; populations of 2 haplotypes (or
         // individuals) have cores without a curve.
@@ -542,6 +557,15 @@ mod tests {
 
     #[test]
     fn joint_scans_equal_each_statistic_alone() {
+        joint_scans_equal_single_ones();
+    }
+
+    #[test]
+    fn grouped_joint_scans_equal_each_statistic_alone() {
+        over_groups(joint_scans_equal_single_ones);
+    }
+
+    fn joint_scans_equal_single_ones() {
         // XP-EHH, XP-nSL and Rsb in one scan, in any pair or all three: each
         // the same bits as its own scan, with reaches, gaps, --trunc-ok and
         // --wagh that differ between them.

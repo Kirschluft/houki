@@ -41,6 +41,8 @@ pub struct Params {
 /// measured on the physical `Panel::pos`, as selscan measures it in bp
 /// with or without a map (stats/ihs.cpp:754).
 pub trait Distance: Copy {
+    /// Whether steps are counted in sites (nSL and its relatives).
+    const SITES: bool = false;
     /// What a core remembers of the site it extended to last, so that the
     /// next step reads only the new site (the scan's innermost loop).
     type At: Copy;
@@ -412,7 +414,10 @@ impl Statistic for Params {
     type Out = Locus;
     type Half = Half;
     const TEAMS: Option<Teams> = Some(Teams::CACHE);
-    const GROUPED: bool = true;
+    const TEAMS_FOR_MANY_GROUPS: bool = true;
+    fn grouped(&self) -> bool {
+        true
+    }
 
     fn reach(&self) -> Reach {
         Reach::bp(self.max_extend_bp)
@@ -451,7 +456,10 @@ impl Statistic for IhsNsl {
     type Out = (Locus, Locus);
     type Half = (Half, Half);
     const TEAMS: Option<Teams> = Some(Teams::CACHE);
-    const GROUPED: bool = true;
+    const TEAMS_FOR_MANY_GROUPS: bool = true;
+    fn grouped(&self) -> bool {
+        true
+    }
 
     fn reach(&self) -> Reach {
         self.ihs.reach().union(self.nsl.reach())
@@ -497,9 +505,10 @@ mod tests {
     //! scan against brute force on random panels.
 
     use super::*;
-    use crate::incremental::{GroupedUse, Grouping};
     use crate::integrate::UNLIMITED;
-    use crate::testutil::{HAND, brute_ihs, close, identical, ihs_params, panel, random_panel};
+    use crate::testutil::{
+        HAND, brute_ihs, close, identical, ihs_params, over_groups, panel, random_panel,
+    };
 
     #[test]
     fn lazy_core_stays_small() {
@@ -570,17 +579,9 @@ mod tests {
 
     #[test]
     fn grouped_scan_matches_brute_force() {
-        // Over groups of haplotypes to the end, and left on the way.
-        for leave in [0, 3] {
-            let grouping = Grouping {
-                leave,
-                ..Grouping::ON
-            };
-            grouping.with(scan_equals_brute_force);
-            let used = GroupedUse::take();
-            // The trace build integrates eagerly, without groups.
-            let grouped = used.tasks > 0 && (used.left > 0) == (leave > 0);
-            assert!(grouped || crate::trace::ENABLED);
+        // The trace build integrates eagerly, without groups.
+        if !crate::trace::ENABLED {
+            over_groups(scan_equals_brute_force);
         }
     }
 

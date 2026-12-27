@@ -12,6 +12,16 @@ follow [Semantic Versioning](https://semver.org/).
   takes eight haplotypes at a time, for every statistic and with any number
   of threads. Other processors keep the previous step. The output is
   unchanged.
+- iHH12, XP-EHH, XP-nSL and Rsb scan groups of haplotypes on wide panels,
+  as iHS and nSL did, and groups are used from 2,000 haplotypes on in place
+  of 10,000. The outputs are unchanged.
+- iHH12 keeps track of each locus's largest families with less work, and
+  XP-EHH, XP-nSL, Rsb and unphased iHS and nSL do less per change of a
+  curve. The outputs are unchanged.
+- H12 groups the haplotypes of a window by labels of runs of sites when
+  its windows start at least 30 sites apart, as they do by default. On
+  wide panels this is several times faster and takes more memory (about
+  100 MB at 1,000,000 haplotypes and 8 threads). The output is unchanged.
 
 ## [1.3.0] - 2026-12-26
 

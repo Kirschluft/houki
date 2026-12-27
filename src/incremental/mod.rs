@@ -34,8 +34,9 @@
 //! | `Genotypes` | `IncrementalGeno` | unphased iHS, nSL | pairs by the core's genotype |
 //! | `GenotypePops` | `IncrementalGenoPops` | unphased XP-EHH, XP-nSL | pairs of individuals within each population and pooled |
 //!
-//! On wide panels `Alleles` has an equal that is not an `Engine`: `Grouped`
-//! runs the same step over groups of haplotypes in place of haplotypes.
+//! On wide panels the rules that are a `GroupRule` too have an equal that is
+//! not an `Engine`: `Grouped` runs the same step over groups of haplotypes in
+//! place of haplotypes.
 
 mod alleles;
 pub(crate) mod cores;
@@ -50,7 +51,7 @@ pub use alleles::Alleles;
 pub use geno::Genotypes;
 pub use geno_pops::GenotypePops;
 pub(crate) use grouped::Grouped;
-pub use grouped::{GroupedUse, Grouping};
+pub use grouped::{GroupRule, GroupedUse, Grouping};
 pub use pops::Pops;
 pub use top::{LargestFamilies, PairsTop};
 pub(crate) use walk::{BIG, big_maxima, reach_left_big, reach_right_big};
@@ -336,9 +337,8 @@ pub struct Columns<A: Alphabet> {
     pbwt: Pbwt,
     ones: Vec<u32>,
     twos: Vec<u32>,
+    /// Over the new order (`pbwt::count_first`).
     first: Vec<u32>,
-    first_ones: Vec<u32>,
-    first_twos: Vec<u32>,
     counts: [usize; 3],
 }
 
@@ -357,8 +357,6 @@ impl<A: Alphabet> Columns<A> {
             ones: counts(true),
             twos: counts(A::SYMBOLS == 3),
             first: counts(A::FIRST),
-            first_ones: counts(A::FIRST),
-            first_twos: counts(A::FIRST_TWOS),
             counts: [0; 3],
         }
     }
@@ -374,8 +372,9 @@ impl<A: Alphabet> Columns<A> {
         changes: &mut Vec<u32>,
     ) {
         self.counts = counts;
-        let (alphabet, pbwt, pre) = self.parts();
-        pbwt.prepare_in(alphabet, step, symbol, counts, pre, changes);
+        let (pbwt, pre) = self.parts();
+        pbwt.prepare_in::<A>(step, symbol, counts, pre, changes);
+        self.count_first();
     }
 
     /// `prepare` from a panel's row, with the boundaries' links.
@@ -389,22 +388,28 @@ impl<A: Alphabet> Columns<A> {
         links: &mut Vec<u32>,
     ) {
         self.counts = counts;
-        let (alphabet, pbwt, pre) = self.parts();
-        pbwt.prepare_row(alphabet, step, row, counts, pre, changes, links);
+        let (pbwt, pre) = self.parts();
+        pbwt.prepare_row::<A>(step, row, counts, pre, changes, links);
+        self.count_first();
     }
 
     /// What a pass takes: of the prefix counts positions 1..=n, since
     /// entry 0 stays 0.
     #[inline(always)]
-    fn parts(&mut self) -> (A, &mut Pbwt, PrefixOut<'_>) {
+    fn parts(&mut self) -> (&mut Pbwt, PrefixOut<'_>) {
         let pre = PrefixOut {
             ones: tail(&mut self.ones),
             twos: tail(&mut self.twos),
-            first: tail(&mut self.first),
-            first_ones: tail(&mut self.first_ones),
-            first_twos: tail(&mut self.first_twos),
         };
-        (self.alphabet, &mut self.pbwt, pre)
+        (&mut self.pbwt, pre)
+    }
+
+    /// The first population along the order being prepared.
+    #[inline(always)]
+    fn count_first(&mut self) {
+        if A::FIRST {
+            self.pbwt.count_first(self.alphabet, tail(&mut self.first));
+        }
     }
 
     /// The prefix counts of the step being prepared.
@@ -414,23 +419,13 @@ impl<A: Alphabet> Columns<A> {
             ones: &self.ones,
             twos: &self.twos,
             first: &self.first,
-            first_ones: &self.first_ones,
-            first_twos: &self.first_twos,
+            starts: Prefix::starts(self.counts),
         }
     }
 
     /// The column's counts (after `prepare`).
     fn totals(&self) -> Totals {
-        let n = self.pbwt.order().len();
-        let last = |v: &Vec<u32>| v.last().map_or(0, |&x| x as usize);
-        Totals {
-            n,
-            ones: self.counts[1],
-            twos: self.counts[2],
-            first: last(&self.first),
-            first_ones: last(&self.first_ones),
-            first_twos: last(&self.first_twos),
-        }
+        Totals::of::<A>(self.counts, &self.prefix())
     }
 
     /// The new column replaces the previous one.

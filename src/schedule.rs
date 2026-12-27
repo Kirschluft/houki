@@ -234,6 +234,12 @@ const TASK_BYTES_PER_HAPLOTYPE: usize = 20;
 /// Bytes a task that scans groups of haplotypes works on per haplotype: a
 /// 16-bit label. What it keeps per group is small beside them.
 const GROUPED_BYTES_PER_HAPLOTYPE: usize = 2;
+/// Fewest haplotypes whose scan is planned for groups (`Schedule::grouped`).
+/// Narrower panels are scanned by groups too (`Grouping::AUTO`), but real
+/// ones leave them early, and at 20 bytes a haplotype all threads' tasks fit
+/// the cache either way. So they keep the region split, whose chunks may be
+/// small enough to give every thread a task.
+const GROUPED_PLAN_FROM: usize = 10_000;
 /// Smallest team once teams are chosen (grid of 2026-11-19: at 22
 /// threads one team of 22 beat two of 11 on m1-1 and m1-10 by 10-20%; at 8
 /// threads one team of 8 beat four of 2 on m1-1, 1.40 against 1.93 s).
@@ -252,7 +258,9 @@ const MIN_TEAM_HAPLOTYPES: usize = 100_000;
 /// task's, and scan by groups against teams of 22: 1 Mb at 22 threads, 2,
 /// 1.32 against 0.95 s; 4 Mb at 44, 4, 4.9 against 4.7 s; 4 Mb at 22, 6, 4.2
 /// against 4.0 s and with one cell in 1,000 4.8 against 6.2 s; and on a team
-/// of 8, 1 Mb, 2, 1.39 against 1.48 s.
+/// of 8, 1 Mb, 2, 1.39 against 1.48 s. For iHS and nSL alone: the other
+/// statistics scan groups twice as fast as teams of 22 do even there (1 Mb,
+/// one cell in 1,000: iHH12 0.33 against 0.72 s, XP-EHH 0.95 against 2.07).
 const TEAM_THREADS_A_GROUP_STEP: usize = 4;
 /// `many_groups`: sites looked at in each of so many places, and the
 /// haplotypes per group there below which the groups are many. Simulated
@@ -359,10 +367,14 @@ impl Schedule {
         let grouping = Grouping::current();
         let m = panels.iter().map(|p| p.m).max().unwrap_or(0);
         let plain = || Schedule::regions(panels, stat.reach(), S::TEAMS, threads, team, machine);
-        if !S::GROUPED || team.is_some() || !grouping.takes(m) {
+        let by_groups = stat.grouped() && grouping.takes(m) && m >= GROUPED_PLAN_FROM;
+        if !by_groups || team.is_some() {
             return plain();
         }
         let grouped = Schedule::grouped(panels, stat.reach(), threads, machine);
+        if !S::TEAMS_FOR_MANY_GROUPS {
+            return grouped;
+        }
         let plain = Grouping::OFF.with(plain);
         let teams = plain.teams_before(&grouped, panels, || many_groups(panels, plain.available));
         if teams { plain } else { grouped }
@@ -1282,10 +1294,10 @@ mod tests {
 
     #[test]
     fn chunked_equals_whole_with_trunc_ok_and_alt() {
+        use crate::integrate::ihh12::Ihh12Params;
         // Curves that reach either end of the panel are reported: the chunks
         // at the ends must give them as the whole scan does, and the inner
         // chunks none.
-        use crate::integrate::ihh12::Ihh12Params;
         use crate::integrate::nsl::NslParams;
         use crate::integrate::unphased::UnphasedParams;
         use crate::integrate::xpehh::XpParams;
@@ -1382,7 +1394,7 @@ mod tests {
     #[test]
     fn grouped_max_extend_in_bp_matches_brute_force_and_chunks() {
         let grouping = Grouping {
-            leave: 0,
+            leave: Some(0),
             ..Grouping::ON
         };
         grouping.with(max_extend_in_bp_equals_brute_force_and_chunks);
@@ -1608,78 +1620,57 @@ mod tests {
         }
     }
 
-    /// iHS, nSL and both in one pass, planned as a run plans them and
-    /// scanned over groups on 1 to 44 threads, equal the plain scan on one.
-    #[test]
-    fn grouped_chunks_equal_the_plain_whole_scan() {
-        use crate::integrate::ihs::IhsNsl;
-        use crate::integrate::nsl::NslParams;
-        let _serial = crate::testutil::many_threads();
-        let both = IhsNsl {
-            ihs: Params {
-                gaps: Gaps::new(20_000.0, Some(48_000)),
-                alt: false,
-                ..ihs_params(500_000)
-            },
-            nsl: NslParams {
-                max_extend_sites: Some(30),
-                gaps: Gaps::new(20_000.0, None),
-                alt: false,
-            },
-        };
-        fn grouped<S: Statistic>(p: &Panel, stat: &S, threads: usize) -> (Vec<S::Out>, GroupedUse) {
-            let panels = std::slice::from_ref(p);
-            let schedule = Schedule::of(panels, stat, threads, None, XEON);
-            assert!(!schedule.teams());
+    /// `stat` scanned over groups on 1 to 44 threads, planned as for a narrow
+    /// panel and as for a wide one, equals the plain scan on one thread:
+    /// every site is `same`.
+    fn grouped_equals_plain<S: Statistic>(stat: &S, same: impl Fn(&S::Out, &S::Out) -> bool) {
+        let mut left = 0;
+        let check = |p: &Panel, whole: &[S::Out], grouping: Grouping, schedule: &Schedule| {
             let out = Mutex::new(vec![S::Out::default(); p.nsites()]);
-            let used = scan_chunks(
-                panels,
-                &schedule,
-                stat,
-                &AtomicUsize::new(0),
-                None,
-                || true,
-                |_, _, rs, re, r| out.lock().unwrap()[rs..re].copy_from_slice(&r),
-            );
+            let used = grouping.with(|| {
+                scan_chunks(
+                    std::slice::from_ref(p),
+                    schedule,
+                    stat,
+                    &AtomicUsize::new(0),
+                    None,
+                    || true,
+                    |_, _, rs, re, r| out.lock().unwrap()[rs..re].copy_from_slice(&r),
+                )
+            });
+            let what = format!("m {}, {grouping:?}, {} threads", p.m, schedule.threads);
             let tasks = 2 * schedule.plans[0].ranges.len();
             // The trace build scans iHS eagerly, without groups.
             let every = used.tasks == tasks || crate::trace::ENABLED;
-            assert!(every, "{} of {tasks} tasks over groups", used.tasks);
-            assert!(tasks > threads / 2);
-            (out.into_inner().unwrap(), used)
-        }
-        let mut left = 0;
+            assert!(every, "{} of {tasks} tasks over groups, {what}", used.tasks);
+            assert!(grouping.leave > Some(0) || used.left == 0);
+            for (s, (g, w)) in out.into_inner().unwrap().iter().zip(whole).enumerate() {
+                assert!(same(g, w), "{what}, site {s}");
+            }
+            used.left
+        };
         for (seed, m) in [(7, 40), (8, 130)] {
-            let p = random_panel(seed, m, 400);
-            let one = |stat: &IhsNsl| {
-                Grouping::OFF.with(|| scan(&p, &plan_chunks(&p, 1, stat.reach()), 1, stat))
-            };
-            let whole = one(&both);
+            let mut p = random_panel(seed, m, 400);
+            p.split = Some(m / 3);
+            let whole = Grouping::OFF.with(|| scan(&p, &plan_chunks(&p, 1, stat.reach()), 1, stat));
             for (leave, narrow) in [(0, 1 << 16), (0, 5), (2, 1 << 16), (4, 5)] {
                 let grouping = Grouping {
                     from: 0,
-                    leave,
+                    leave: Some(leave),
                     narrow,
                 };
                 for threads in [1, 2, 3, 8, 22, 44] {
-                    let what = format!("m {m}, {grouping:?}, {threads} threads");
-                    let (pair, ihs, nsl) = grouping.with(|| {
+                    let panels = std::slice::from_ref(&p);
+                    let (narrow, wide) = grouping.with(|| {
                         (
-                            grouped(&p, &both, threads),
-                            grouped(&p, &both.ihs, threads),
-                            grouped(&p, &both.nsl, threads),
+                            Schedule::of(panels, stat, threads, None, XEON),
+                            Schedule::grouped(panels, stat.reach(), threads, XEON),
                         )
                     });
-                    assert!(leave > 0 || pair.1.left + ihs.1.left + nsl.1.left == 0);
-                    left += pair.1.left.min(ihs.1.left).min(nsl.1.left);
-                    for (s, w) in whole.iter().enumerate() {
-                        assert!(
-                            identical(&pair.0[s].0, &w.0)
-                                && identical(&pair.0[s].1, &w.1)
-                                && identical(&ihs.0[s], &w.0)
-                                && identical(&nsl.0[s], &w.1),
-                            "{what}, site {s}"
-                        );
+                    for schedule in [narrow, wide] {
+                        assert!(!schedule.teams());
+                        assert!(2 * schedule.plans[0].ranges.len() > threads / 2);
+                        left += check(&p, &whole, grouping, &schedule);
                     }
                 }
             }
@@ -1689,8 +1680,66 @@ mod tests {
     }
 
     #[test]
-    fn grouped_scans_plan_no_teams() {
+    fn grouped_chunks_equal_the_plain_whole_scan() {
         use crate::integrate::ihh12::Ihh12Params;
+        use crate::integrate::ihs::IhsNsl;
+        use crate::integrate::nsl::NslParams;
+        use crate::integrate::rsb::{RsbParams, XpJointRsb};
+        use crate::integrate::xpehh::XpParams;
+        let _serial = crate::testutil::many_threads();
+        let gaps = Gaps::new(20_000.0, Some(48_000));
+        let ihs = Params {
+            gaps,
+            alt: false,
+            ..ihs_params(500_000)
+        };
+        let nsl = NslParams {
+            max_extend_sites: Some(30),
+            gaps: Gaps::new(20_000.0, None),
+            alt: false,
+        };
+        let ihh12 = Ihh12Params {
+            cutoff: 0.05,
+            max_extend_bp: 500_000,
+            gaps,
+            alt: false,
+        };
+        let xpehh = XpParams {
+            cutoff: 0.05,
+            extend: Reach::Bp(500_000),
+            nsl: false,
+            gaps,
+            alt: false,
+            wagh: false,
+            unphased: false,
+        };
+        let xpnsl = XpParams {
+            extend: Reach::Sites(30),
+            nsl: true,
+            ..xpehh
+        };
+        let rsb = RsbParams {
+            cutoff: 0.05,
+            extend: Reach::Bp(500_000),
+            gaps,
+            unphased: false,
+        };
+        let all = XpJointRsb { xpehh, xpnsl, rsb };
+        grouped_equals_plain(&ihs, identical);
+        grouped_equals_plain(&nsl, identical);
+        grouped_equals_plain(&IhsNsl { ihs, nsl }, |g, w| {
+            identical(&g.0, &w.0) && identical(&g.1, &w.1)
+        });
+        grouped_equals_plain(&ihh12, identical);
+        grouped_equals_plain(&xpehh, identical);
+        grouped_equals_plain(&all, |g, w| {
+            identical(&g.0, &w.0) && identical(&g.1, &w.1) && identical(&g.2, &w.2)
+        });
+    }
+
+    #[test]
+    fn grouped_scans_plan_no_teams() {
+        use crate::integrate::unphased::UnphasedParams;
         let p = [shape(1_000_000, 150_000, 100.0)];
         let ihs = ihs_params(1_000_000);
         let plan = |threads, team| Schedule::of(&p, &ihs, threads, team, XEON);
@@ -1705,18 +1754,28 @@ mod tests {
         assert_eq!((s.workers, s.threads), (2, 44));
         let s = Grouping::AUTO.with(|| plan(44, Some(11)));
         assert_eq!((s.workers, s.threads), (4, 44));
-        let ihh12 = Ihh12Params {
+        let unphased = UnphasedParams {
             cutoff: 0.05,
-            max_extend_bp: 1_000_000,
+            nsl: false,
+            extend: Reach::Bp(1_000_000),
             gaps: Gaps::off(),
+            maf: 0.05,
             alt: false,
         };
-        let s = Grouping::AUTO.with(|| Schedule::of(&p, &ihh12, 44, None, XEON));
+        let s = Grouping::AUTO.with(|| Schedule::of(&p, &unphased, 44, None, XEON));
         assert_eq!((s.workers, s.threads), (4, 44));
-        // Below the bound, the plain region split.
-        let small = [shape(1_000, 15_000, 10.0)];
-        let s = Grouping::AUTO.with(|| Schedule::of(&small, &ihs, 8, None, XEON));
-        assert_eq!((s.workers, s.threads), (8, 8));
+        // Below the bound, the plain region split, by groups or not: a short
+        // input has chunks for every thread, and not above it.
+        for (m, plain) in [(1_000, true), (6_404, true), (9_998, true), (10_000, false)] {
+            let short = [shape(m, 1_400, 1.0)];
+            let ranges = |grouping: Grouping| {
+                let s = grouping.with(|| Schedule::of(&short, &ihs, 44, None, XEON));
+                assert!(!s.teams());
+                s.plans[0].ranges.clone()
+            };
+            let same = ranges(Grouping::AUTO) == ranges(Grouping::OFF);
+            assert_eq!(same, plain, "{m} haplotypes");
+        }
         // No more at once than the cache holds labels of.
         let wide = [shape(4_000_000, 150_000, 100.0)];
         let s = Schedule::grouped(&wide, Reach::Bp(1_000_000), 44, XEON);
@@ -1754,6 +1813,15 @@ mod tests {
                 grouped.plans[0].ranges.len() <= (mb * 4.0) as usize + 1,
                 "{what}"
             );
+            // iHH12 never asks for them (`Panel::empty` has no rows to read).
+            let ihh12 = crate::integrate::ihh12::Ihh12Params {
+                cutoff: 0.05,
+                max_extend_bp: 1_000_000,
+                gaps: Gaps::off(),
+                alt: false,
+            };
+            let s = Grouping::AUTO.with(|| Schedule::of(&p, &ihh12, threads, None, XEON));
+            assert!(!s.teams(), "{what}");
         }
     }
 

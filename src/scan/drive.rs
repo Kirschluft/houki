@@ -5,7 +5,7 @@
 
 use crate::counters;
 use crate::engine::LazyEngine;
-use crate::incremental::{Grouped, Incremental};
+use crate::incremental::{Engine, GroupRule, Grouped, Grouping};
 use crate::integrate::{LazyIntegrator, Steps};
 use crate::panel::Panel;
 
@@ -170,7 +170,10 @@ impl<A: Members, B: Members<Pairs = A::Pairs>> Members for (A, B) {
 /// The lazy scan of one direction: the PBWT and the incremental engine,
 /// feeding `members` the pair counts of each core where they change. Only
 /// the first `ncores` steps are cores; the scan stops once every core is
-/// done for every member.
+/// done for every member. Out of line, once a task: inlined, its loop's
+/// registers depended on what the caller does before it (iHS +0.6%
+/// instructions).
+#[inline(never)]
 pub fn drive<M: Members>(p: &Panel, order: &[usize], ncores: usize, members: &mut M) {
     let mut at = Reached::default();
     let mut engine = M::Engine::for_panel(p);
@@ -178,16 +181,30 @@ pub fn drive<M: Members>(p: &Panel, order: &[usize], ncores: usize, members: &mu
     members.finish(at.lo, at.last);
 }
 
+/// `drive`, over groups of haplotypes where `Grouping` takes the panel.
+pub fn drive_by_width<R: GroupRule, M: Members<Engine = Engine<R>, Pairs = R::Sums>>(
+    p: &Panel,
+    order: &[usize],
+    ncores: usize,
+    members: &mut M,
+) {
+    if Grouping::current().takes(p.m) {
+        drive_grouped(p, order, ncores, members)
+    } else {
+        drive(p, order, ncores, members)
+    }
+}
+
 /// `drive` over groups of haplotypes, and without them from the step at
 /// which they are too many (`Grouped`).
-pub fn drive_grouped<M: Members<Engine = Incremental, Pairs = [u64; 2]>>(
+fn drive_grouped<R: GroupRule, M: Members<Engine = Engine<R>, Pairs = R::Sums>>(
     p: &Panel,
     order: &[usize],
     ncores: usize,
     members: &mut M,
 ) {
     let mut at = Reached::default();
-    let mut engine = Grouped::for_panel(p);
+    let mut engine = Grouped::<R>::for_panel(p);
     steps(&mut engine, p, order, ncores, members, &mut at, |e| {
         e.crowded()
     });

@@ -53,7 +53,7 @@
 
 use super::ihs::Distance;
 use super::{
-    Extent, Gaps, Homozygosity, LazyIntegrator, Norm, Reach, Steps, with_distance,
+    Gaps, Homozygosity, LazyIntegrator, Limit, Norm, Reach, Steps, decayed_pairs, with_distance,
     with_homozygosity,
 };
 use crate::engine::LazyEngine;
@@ -110,6 +110,9 @@ impl Statistic for XpParams {
     type Out = Locus;
     type Half = Half;
     const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
+    fn grouped(&self) -> bool {
+        !self.unphased
+    }
 
     fn reach(&self) -> Reach {
         self.extend
@@ -120,7 +123,7 @@ impl Statistic for XpParams {
         with_homozygosity!(params.alt, |hom| {
             with_samples!(params, |samples| {
                 if params.sites() {
-                    let xpnsl = XpEhh::new(params, SiteSteps, samples, hom);
+                    let xpnsl = XpEhh::new(p, params, SiteSteps, samples, hom);
                     return halves(p, order, ncores, &xpnsl);
                 }
                 with_distance!(p, |distance| {
@@ -128,7 +131,7 @@ impl Statistic for XpParams {
                         p,
                         order,
                         ncores,
-                        &XpEhh::new(params, distance, samples, hom),
+                        &XpEhh::new(p, params, distance, samples, hom),
                     )
                 })
             })
@@ -148,6 +151,9 @@ impl Statistic for XpJoint {
     type Out = (Locus, Locus);
     type Half = (Half, Half);
     const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
+    fn grouped(&self) -> bool {
+        !self.xpehh.unphased
+    }
 
     fn reach(&self) -> Reach {
         self.xpehh.reach().union(self.xpnsl.reach())
@@ -161,9 +167,9 @@ impl Statistic for XpJoint {
         let params = self.xpehh;
         with_homozygosity!(params.alt, |hom| {
             with_samples!(params, |samples| {
-                let xpnsl = XpEhh::new(self.xpnsl, SiteSteps, samples, hom);
+                let xpnsl = XpEhh::new(p, self.xpnsl, SiteSteps, samples, hom);
                 with_distance!(p, |distance| {
-                    let xpehh = XpEhh::new(params, distance, samples, hom);
+                    let xpehh = XpEhh::new(p, params, distance, samples, hom);
                     pair_halves(p, order, ncores, &xpehh, &xpnsl)
                 })
             })
@@ -184,6 +190,7 @@ impl XpParams {
 pub struct SiteSteps;
 
 impl Distance for SiteSteps {
+    const SITES: bool = true;
     type At = u64;
 
     #[inline]
@@ -205,6 +212,8 @@ pub trait Samples: Copy {
     /// At core `site`: the pairs that agree there, and the samples, [first,
     /// second, pooled].
     fn core(p: &Panel, site: usize) -> ([u64; 3], [u64; 3]);
+    /// The samples of both populations.
+    fn pooled(p: &Panel) -> u64;
 }
 
 /// Phased data: haplotypes `0..split` and the rest.
@@ -213,6 +222,9 @@ pub struct Haplotypes;
 
 impl Samples for Haplotypes {
     type Engine = IncrementalPops;
+    fn pooled(p: &Panel) -> u64 {
+        p.m as u64
+    }
     fn core(p: &Panel, site: usize) -> ([u64; 3], [u64; 3]) {
         let split = p
             .split
@@ -235,6 +247,9 @@ pub struct Genotypes;
 
 impl Samples for Genotypes {
     type Engine = IncrementalGenoPops;
+    fn pooled(p: &Panel) -> u64 {
+        (p.m / 2) as u64
+    }
     /// By popcount, as the engine's column counts (a loop over the
     /// individuals would run on a team's leader alone).
     fn core(p: &Panel, site: usize) -> ([u64; 3], [u64; 3]) {
@@ -266,17 +281,20 @@ impl Samples for Genotypes {
 pub struct XpEhh<D: Distance, S: Samples, H: Homozygosity> {
     pub params: XpParams,
     /// The max-extend test from the parameters, built once per scan.
-    pub extent: Extent,
+    limit: Limit<D>,
+    /// The most pooled pairs that agree at a stop (`decayed_pairs`).
+    decayed: i64,
     pub distance: D,
     pub samples: S,
     pub hom: H,
 }
 
 impl<D: Distance, S: Samples, H: Homozygosity> XpEhh<D, S, H> {
-    pub fn new(params: XpParams, distance: D, samples: S, hom: H) -> XpEhh<D, S, H> {
+    pub fn new(p: &Panel, params: XpParams, distance: D, samples: S, hom: H) -> XpEhh<D, S, H> {
         XpEhh {
             params,
-            extent: params.extend.extent(),
+            limit: Limit::new(params.extend),
+            decayed: decayed_pairs::<H>(S::pooled(p), params.cutoff),
             distance,
             samples,
             hom,
@@ -284,25 +302,21 @@ impl<D: Distance, S: Samples, H: Homozygosity> XpEhh<D, S, H> {
     }
 }
 
-/// One core in one direction.
+/// One core in one direction; index 0 is the first population, 1 the
+/// second.
 pub struct XpCore {
-    /// iHH of the first and the second population so far.
-    pub ihh_a: f64,
-    pub ihh_b: f64,
+    /// iHH so far.
+    pub ihh: [f64; 2],
     /// Each population's EHH since the last change.
-    ehh_a: f64,
-    ehh_b: f64,
+    ehh: [f64; 2],
+    /// EHH from pairs (`Norm`) of each population.
+    norm: [Norm; 2],
     /// Whether some pair of each population still agrees: one whose samples
     /// are all distinct is no longer integrated (xpihh.cpp:329-336 and the
     /// phased loop's `totgc != nhaps`). Kept by `Squared` alone, where its
     /// EHH is then 1/n; binomial it is 0 and the integral the same.
-    open_a: bool,
-    open_b: bool,
-    /// EHH from pairs (`Norm`) of each population and pooled.
-    norm_a: Norm,
-    norm_b: Norm,
-    norm_pooled: Norm,
-    /// The max-extend cap's base (`Extent`; unused for a reach in sites).
+    open: [bool; 2],
+    /// The max-extend cap's base (`Limit`).
     base: u64,
     first: u32,
     last: u32,
@@ -316,11 +330,10 @@ impl<D: Distance, S: Samples, H: Homozygosity> XpEhh<D, S, H> {
     #[inline]
     fn run_to(&self, core: &mut XpCore, b: usize, steps: &Steps) {
         let span = steps.span(core.last as usize, b);
-        if !H::SQUARED || core.open_a {
-            core.ihh_a += core.ehh_a * span;
-        }
-        if !H::SQUARED || core.open_b {
-            core.ihh_b += core.ehh_b * span;
+        for k in 0..2 {
+            if !H::SQUARED || core.open[k] {
+                core.ihh[k] += core.ehh[k] * span;
+            }
         }
         core.last = b as u32;
     }
@@ -328,11 +341,7 @@ impl<D: Distance, S: Samples, H: Homozygosity> XpEhh<D, S, H> {
     /// Whether the core's curve has reached its end at `step` (panel `site`).
     #[inline]
     fn out_of_reach(&self, p: &Panel, core: &XpCore, step: usize, site: usize) -> bool {
-        match self.params.extend {
-            Reach::Bp(_) | Reach::Both(_, _) => self.extent.reached(p.pos[site], core.base),
-            Reach::Sites(k) => step - core.first as usize >= k,
-            Reach::Unbounded => false,
-        }
+        self.limit.reached(p, step, site, core.base)
     }
 
     /// The core stops at `step`, after integrating it: written, unless it
@@ -379,30 +388,24 @@ impl<D: Distance, S: Samples, H: Homozygosity> LazyIntegrator for XpEhh<D, S, H>
 
     fn begin(&self, p: &Panel, site: usize, step: usize) -> XpCore {
         let (agree, samples) = S::core(p, site);
-        let [mut norm_a, mut norm_b, norm_pooled] = samples.map(Norm::new::<H>);
+        let mut norm = [samples[0], samples[1]].map(Norm::new::<H>);
         // --wagh: over the pairs within the core's alleles. A population
         // with none (every allele once) keeps its EHH 0 either way; selscan
         // never integrates it (totgc == nhaps).
         if self.params.wagh {
             debug_assert!(!H::SQUARED, "--wagh is binomial");
-            if agree[0] > 0 {
-                norm_a = Norm::pairs(agree[0]);
-            }
-            if agree[1] > 0 {
-                norm_b = Norm::pairs(agree[1]);
+            for (norm, &agree) in norm.iter_mut().zip(&agree) {
+                if agree > 0 {
+                    *norm = Norm::pairs(agree);
+                }
             }
         }
         let mut core = XpCore {
-            ihh_a: 0.0,
-            ihh_b: 0.0,
-            ehh_a: norm_a.ratio::<H>(agree[0]),
-            ehh_b: norm_b.ratio::<H>(agree[1]),
-            open_a: agree[0] > 0,
-            open_b: agree[1] > 0,
-            norm_a,
-            norm_b,
-            norm_pooled,
-            base: self.extent.base(p.pos[site]),
+            ihh: [0.0; 2],
+            ehh: [norm[0].ratio::<H>(agree[0]), norm[1].ratio::<H>(agree[1])],
+            norm,
+            open: [agree[0] > 0, agree[1] > 0],
+            base: self.limit.base(p, step, site),
             first: step as u32,
             last: step as u32,
             done: false,
@@ -411,8 +414,7 @@ impl<D: Distance, S: Samples, H: Homozygosity> LazyIntegrator for XpEhh<D, S, H>
         // selscan tests the pooled EHH before the first site too; then both
         // iHH stay 0 and the locus is not written. So is a core where every
         // sample of both populations agrees (no variation).
-        let pooled = norm_pooled.ratio::<H>(agree[2]);
-        if pooled <= self.params.cutoff || agree[2] == choose2(samples[2]) {
+        if agree[2] as i64 <= self.decayed || agree[2] == choose2(samples[2]) {
             core.done = true;
             core.truncated = false;
         }
@@ -432,21 +434,19 @@ impl<D: Distance, S: Samples, H: Homozygosity> LazyIntegrator for XpEhh<D, S, H>
         steps: &Steps,
     ) {
         self.run_to(core, step - 1, steps);
-        let (ea, eb) = (core.norm_a.ratio::<H>(sa), core.norm_b.ratio::<H>(sb));
+        let ehh = [core.norm[0].ratio::<H>(sa), core.norm[1].ratio::<H>(sb)];
         let dist = steps.step(step);
-        if !H::SQUARED || core.open_a {
-            core.ihh_a += 0.5 * (core.ehh_a + ea) * dist;
+        for (k, &ehh) in ehh.iter().enumerate() {
+            if !H::SQUARED || core.open[k] {
+                core.ihh[k] += 0.5 * (core.ehh[k] + ehh) * dist;
+            }
         }
-        if !H::SQUARED || core.open_b {
-            core.ihh_b += 0.5 * (core.ehh_b + eb) * dist;
-        }
-        (core.ehh_a, core.ehh_b) = (ea, eb);
+        core.ehh = ehh;
         if H::SQUARED {
-            (core.open_a, core.open_b) = (sa > 0, sb > 0);
+            core.open = [sa > 0, sb > 0];
         }
         core.last = step as u32;
-        let pooled = core.norm_pooled.ratio::<H>(sp);
-        if pooled <= self.params.cutoff || self.out_of_reach(p, core, step, site) {
+        if sp as i64 <= self.decayed || self.out_of_reach(p, core, step, site) {
             self.stop_at(core, step, steps);
         }
     }
@@ -468,17 +468,26 @@ impl<D: Distance, S: Samples, H: Homozygosity> LazyIntegrator for XpEhh<D, S, H>
 
     #[inline]
     fn result(&self, core: &XpCore) -> Half {
-        (core.ihh_a, core.ihh_b, core.truncated)
+        (core.ihh[0], core.ihh[1], core.truncated)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{brute_xpehh, close, random_panel};
+    use crate::testutil::{brute_xpehh, close, over_groups, random_panel};
 
     #[test]
     fn xpehh_scan_matches_brute_force() {
+        scan_equals_brute_force();
+    }
+
+    #[test]
+    fn grouped_xpehh_scan_matches_brute_force() {
+        over_groups(scan_equals_brute_force);
+    }
+
+    fn scan_equals_brute_force() {
         // Gaps are up to 50 kb: a 20 kb gap scale shortens many steps and a
         // 48 kb --max-gap cuts some extensions (4% of steps are longer).
         for ((seed, m), unphased) in [(1, 8), (2, 12), (3, 30), (4, 70)]

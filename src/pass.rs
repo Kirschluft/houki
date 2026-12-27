@@ -141,7 +141,6 @@ pub struct Pass<'a> {
 /// Every entry of `p.a` is below `p.a.len()`.
 #[target_feature(enable = "avx2,popcnt,bmi1,bmi2")]
 pub unsafe fn pass<A: Alphabet, const SPLITS: bool>(
-    alphabet: A,
     step: usize,
     row: &[u64],
     counts: [usize; 3],
@@ -162,7 +161,7 @@ pub unsafe fn pass<A: Alphabet, const SPLITS: bool>(
     }
     // SAFETY: `a`'s entries are the caller's word, and `row` has a symbol
     // for each number below n.
-    let found = unsafe { read::<A, SPLITS, false>(alphabet, row, p.a, None, pre, p.y, p.changes) };
+    let found = unsafe { read::<A, SPLITS, false>(0, row, p.a, None, pre, p.y, p.changes) };
     assert!(
         found == [counts[1], counts[2]],
         "the column's sequences of each symbol were given as {counts:?}"
@@ -190,8 +189,6 @@ pub unsafe fn pass<A: Alphabet, const SPLITS: bool>(
 fn assert_sized<A: Alphabet>(pre: &PrefixOut<'_>, n: usize) {
     assert!(pre.ones.len() == n);
     assert!(A::SYMBOLS == 2 || pre.twos.len() == n);
-    assert!(!A::FIRST || (pre.first.len() == n && pre.first_ones.len() == n));
-    assert!(!A::FIRST_TWOS || pre.first_twos.len() == n);
 }
 
 /// Phase 1 of a team's pass (`pbwt::summarise`) over the block `a`, `d`
@@ -218,7 +215,7 @@ pub unsafe fn count_block<A: Alphabet>(
     let none = PrefixOut::none();
     // SAFETY: the caller's word.
     let [n1, n2] =
-        unsafe { read::<A, false, true>(alphabet, row, a, Some(prev), none, y, changes) };
+        unsafe { read::<A, false, true>(alphabet.split(), row, a, Some(prev), none, y, changes) };
     for i in changes.iter_mut() {
         *i += b0 as u32;
     }
@@ -228,10 +225,13 @@ pub unsafe fn count_block<A: Alphabet>(
     };
     if A::FIRST {
         for (w, &f) in y.first.iter().enumerate() {
-            out.first += f.count_ones() as usize;
-            out.first_ones += (f & y.ones[w]).count_ones() as usize;
-            if A::FIRST_TWOS {
-                out.first_twos += (f & y.twos[w]).count_ones() as usize;
+            let two = if A::SYMBOLS == 3 { y.twos[w] } else { 0 };
+            for (n, of) in out
+                .first
+                .iter_mut()
+                .zip([!(y.ones[w] | two), y.ones[w], two])
+            {
+                *n += (f & of).count_ones() as usize;
             }
         }
     }
@@ -280,17 +280,10 @@ pub unsafe fn place_block<A: Alphabet>(
     if n == 0 {
         return;
     }
-    let (y1, y2, yf) = (&y.ones[..], &y.twos[..], &y.first[..]);
+    let (y1, y2) = (&y.ones[..], &y.twos[..]);
     prefixes(pre.ones, start.ones, |w| y1[w]);
     if A::SYMBOLS == 3 {
         prefixes(pre.twos, start.twos, |w| y2[w]);
-    }
-    if A::FIRST {
-        prefixes(pre.first, start.first, |w| yf[w]);
-        prefixes(pre.first_ones, start.first_ones, |w| yf[w] & y1[w]);
-    }
-    if A::FIRST_TWOS {
-        prefixes(pre.first_twos, start.first_twos, |w| yf[w] & y2[w]);
     }
     // The block's first run starts it, whatever is before.
     let changes = match changes {
@@ -301,6 +294,33 @@ pub unsafe fn place_block<A: Alphabet>(
     unsafe {
         split::<A>(a, d, y, to);
         join::<A, false>(d, y, to, carry, changes, b0, &mut Vec::new());
+    }
+}
+
+/// `pbwt::count_first` for the sequences below `split`; `_cpu` as the proof
+/// that the CPU runs it.
+#[target_feature(enable = "avx2,popcnt,bmi1,bmi2")]
+pub fn count_first(split: u32, a: &[u32], start: u32, out: &mut [u32], _cpu: &Symbols) {
+    let n = a.len();
+    assert_eq!(n, out.len());
+    let (a, out) = (a.as_ptr(), out.as_mut_ptr());
+    let split = _mm256_set1_epi32(split as i32);
+    let mut base = _mm256_set1_epi32(start as i32);
+    let first = |h: __m256i| _mm256_cmpgt_epi32(split, h);
+    let mask = |v: __m256i| _mm256_movemask_ps(_mm256_castsi256_ps(v)) as u8;
+    for j in (0..n / 8).map(|b| 8 * b) {
+        // SAFETY: j + 8 <= n.
+        unsafe { count(out.add(j), &mut base, mask(first(load(a.add(j)))), None) };
+    }
+    if !n.is_multiple_of(8) {
+        let j = n / 8 * 8;
+        // SAFETY: the lanes of the mask are the entries from j to n.
+        unsafe {
+            let some = first_lanes(n % 8);
+            let h = _mm256_maskload_epi32(a.add(j).cast(), some);
+            let m = mask(_mm256_and_si256(some, first(h)));
+            count(out.add(j), &mut base, m, Some(some));
+        }
     }
 }
 
@@ -388,8 +408,8 @@ unsafe fn count(out: *mut u32, base: &mut __m256i, m: u8, whole: Option<__m256i>
 
 /// Part 1, after a position of symbol `prev` if there is one: the symbols of
 /// `a` into `y`, their boundaries into `changes`, with `PREFIX` the counts
-/// into `pre` (`assert_sized`), and with `KEEP` the first population into
-/// `y`. Returns the sequences of symbols 1 and 2.
+/// into `pre` (`assert_sized`), and with `KEEP` the first population, the
+/// sequences below `split`, into `y`. Returns the sequences of symbols 1 and 2.
 ///
 /// # Safety
 /// `row` has a symbol for every entry of `a`, and with `PREFIX` every count
@@ -397,7 +417,7 @@ unsafe fn count(out: *mut u32, base: &mut __m256i, m: u8, whole: Option<__m256i>
 #[inline]
 #[target_feature(enable = "avx2,popcnt,bmi1,bmi2")]
 unsafe fn read<A: Alphabet, const PREFIX: bool, const KEEP: bool>(
-    alphabet: A,
+    split: u32,
     row: &[u64],
     a: &[u32],
     prev: Option<u8>,
@@ -409,16 +429,10 @@ unsafe fn read<A: Alphabet, const PREFIX: bool, const KEEP: bool>(
     changes.clear();
     changes.reserve(n + 3);
     let bits: *const i32 = row.as_ptr().cast();
-    let split = _mm256_set1_epi32(alphabet.split() as i32);
+    let split = _mm256_set1_epi32(split as i32);
     let zero = _mm256_setzero_si256();
     let (mut ones, mut twos) = (zero, zero);
-    let (mut first, mut first_ones, mut first_twos) = (zero, zero, zero);
     let (o1, o2) = (pre.ones.as_mut_ptr(), pre.twos.as_mut_ptr());
-    let (f0, f1, f2) = (
-        pre.first.as_mut_ptr(),
-        pre.first_ones.as_mut_ptr(),
-        pre.first_twos.as_mut_ptr(),
-    );
     // Eight positions from j on, or the lanes of `whole`: their symbols'
     // masks, their counts written.
     let mut eight = |j: usize, h: __m256i, whole: Option<__m256i>| -> (u8, u8, u8) {
@@ -447,7 +461,7 @@ unsafe fn read<A: Alphabet, const PREFIX: bool, const KEEP: bool>(
                 m1 = (x ^ z) & valid;
                 m2 = x & z & valid;
             }
-            let mine = if A::FIRST && (PREFIX || KEEP) {
+            let mine = if A::FIRST && KEEP {
                 mask(_mm256_cmpgt_epi32(split, h)) & valid
             } else {
                 0
@@ -456,13 +470,6 @@ unsafe fn read<A: Alphabet, const PREFIX: bool, const KEEP: bool>(
                 count(o1.add(j), &mut ones, m1, whole);
                 if A::SYMBOLS == 3 {
                     count(o2.add(j), &mut twos, m2, whole);
-                }
-                if A::FIRST {
-                    count(f0.add(j), &mut first, mine, whole);
-                    count(f1.add(j), &mut first_ones, mine & m1, whole);
-                    if A::FIRST_TWOS {
-                        count(f2.add(j), &mut first_twos, mine & m2, whole);
-                    }
                 }
             }
             (m1, m2, mine)
@@ -804,13 +811,12 @@ mod tests {
         links: Vec<u32>,
     }
 
-    fn want<A: Alphabet>(alphabet: A, a: &[u32], d: &[u32], col: &[u8], step: usize) -> Want {
+    fn want<A: Alphabet>(a: &[u32], d: &[u32], col: &[u8], step: usize) -> Want {
         let n = a.len();
         let mut pb = Pbwt::with_column(a.to_vec(), d.to_vec());
         let mut pre = Counted::new::<A>(n);
         let (mut changes, mut links) = (vec![], vec![]);
-        pb.prepare_in(
-            alphabet,
+        pb.prepare_in::<A>(
             step,
             |s| col[s],
             counts_of(col),
@@ -829,9 +835,9 @@ mod tests {
     }
 
     /// `pass` with and without what the splits read, against `place`.
-    fn check_pass<A: Alphabet>(alphabet: A, a: &[u32], d: &[u32], col: &[u8], step: usize) {
+    fn check_pass<A: Alphabet>(a: &[u32], d: &[u32], col: &[u8], step: usize) {
         let n = a.len();
-        let want = want(alphabet, a, d, col, step);
+        let want = want::<A>(a, d, col, step);
         let row = packed_row(col, A::SYMBOLS);
         let mut y = Symbols::detect().expect("checked by the test");
         let (mut changes, mut links) = (vec![], vec![]);
@@ -852,9 +858,9 @@ mod tests {
             unsafe {
                 if splits {
                     let out = pre.out(PAD..PAD + n);
-                    pass::<A, true>(alphabet, step, &row, counts, out, p);
+                    pass::<A, true>(step, &row, counts, out, p);
                 } else {
-                    pass::<A, false>(alphabet, step, &row, counts, PrefixOut::none(), p);
+                    pass::<A, false>(step, &row, counts, PrefixOut::none(), p);
                 }
             }
             let what = format!("n {n}, splits {splits}, {col:?}");
@@ -878,9 +884,6 @@ mod tests {
     fn copy(to: PrefixOut<'_>, from: PrefixOut<'_>) {
         to.ones.copy_from_slice(from.ones);
         to.twos.copy_from_slice(from.twos);
-        to.first.copy_from_slice(from.first);
-        to.first_ones.copy_from_slice(from.first_ones);
-        to.first_twos.copy_from_slice(from.first_twos);
     }
 
     /// The blocks between `cuts` as a team takes them: `count_block` against
@@ -894,7 +897,7 @@ mod tests {
         last_first: bool,
     ) {
         let n = a.len();
-        let want = want(alphabet, a, d, col, step);
+        let want = want::<A>(a, d, col, step);
         let row = packed_row(col, A::SYMBOLS);
         let what = format!("n {n}, cuts {cuts:?}, last first {last_first}, {col:?}");
         let blocks: Vec<(usize, usize)> = cuts.windows(2).map(|w| (w[0], w[1])).collect();
@@ -949,9 +952,6 @@ mod tests {
             }
             start.ones += s.count[1] as u32;
             start.twos += s.count[2] as u32;
-            start.first += s.first as u32;
-            start.first_ones += s.first_ones as u32;
-            start.first_twos += s.first_twos as u32;
         }
         let (mut na, mut nd) = (vec![GUARD; n + 2 * PAD], vec![GUARD; n + 2 * PAD]);
         let mut pre = Counted::new::<A>(n);
@@ -986,8 +986,7 @@ mod tests {
             let mut parts = [0, 1, 2].map(|v| (vec![0; mine[v]], vec![0; mine[v]]));
             let [p0, p1, p2] = &mut parts;
             let mut out = Counted::new::<A>(b1 - b0);
-            place(
-                alphabet,
+            place::<A>(
                 &a[b0..b1],
                 &d[b0..b1],
                 |_, s| col[s as usize],
@@ -1036,13 +1035,29 @@ mod tests {
         if Symbols::detect().is_none() {
             return;
         }
-        each_case(|rng, a, d, [alleles, genotypes], step| {
-            // From none to all of them in the first population.
-            let split = (rng.next() % (a.len() as u64 + 1)) as u32;
-            check_pass(Haplotypes, a, d, alleles, step);
-            check_pass(TwoPops { split }, a, d, alleles, step);
-            check_pass(Individuals, a, d, genotypes, step);
-            check_pass(IndividualPops { split }, a, d, genotypes, step);
+        each_case(|_, a, d, [alleles, genotypes], step| {
+            check_pass::<Haplotypes>(a, d, alleles, step);
+            check_pass::<Individuals>(a, d, genotypes, step);
+        });
+    }
+
+    #[test]
+    fn counts_of_the_first_population_equal_the_portable_ones() {
+        let Some(cpu) = Symbols::detect() else {
+            return;
+        };
+        each_case(|rng, a, _, _, step| {
+            let n = a.len();
+            // Any number of them, none and all among them.
+            for split in [0, n as u32, (rng.next() % (n as u64 + 1)) as u32] {
+                let start = step as u32;
+                let (mut got, mut want) = (vec![GUARD; n + 2 * PAD], vec![GUARD; n + 2 * PAD]);
+                let part = PAD..PAD + n;
+                // SAFETY: `detect` found the CPU's features.
+                unsafe { count_first(split, a, start, &mut got[part.clone()], &cpu) };
+                crate::pbwt::count_first(TwoPops { split }, a, start, &mut want[part]);
+                assert_eq!(got, want, "split {split}, {a:?}");
+            }
         });
     }
 

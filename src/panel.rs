@@ -122,6 +122,13 @@ impl Panel {
         debug_assert!(hap < self.words * 64);
         ((self.bits[site * self.words + (hap >> 6)] >> (hap & 63)) & 1) as u8
     }
+    /// Individual `i`'s two alleles at `site`, haplotype 2i's in bit 0 and
+    /// 2i + 1's in bit 1: they share a word. As `allele_across`.
+    #[inline]
+    pub(crate) fn alleles_across(&self, site: usize, i: usize) -> u8 {
+        debug_assert!(i < self.words * 32);
+        (self.bits[site * self.words + (i >> 5)] >> ((2 * i) & 63)) as u8 & 3
+    }
     /// The bitset row of `site`, for many lookups at one site
     /// (`row_allele`): a scan's per-haplotype loop then reads the row
     /// directly instead of the panel's fields through a closure.

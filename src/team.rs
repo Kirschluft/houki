@@ -28,7 +28,9 @@ use crate::incremental::{BIG, big_maxima, reach_left_big, reach_right_big};
 use crate::panel::Panel;
 #[cfg(target_arch = "x86_64")]
 use crate::pass;
-use crate::pbwt::{Alphabet, Bucket, Counts, PrefixOut, Summary, link, place, summarise};
+use crate::pbwt::{
+    Alphabet, Bucket, Counts, PrefixOut, Summary, count_first, link, place, summarise,
+};
 use crate::scan::Members;
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -52,20 +54,35 @@ pub fn with_size<T>(k: usize, f: impl FnOnce() -> T) -> T {
 }
 
 /// Prefix counts over the previous order, as an engine's one-thread pass
-/// records them, `seqs + 1` each: of symbol 1 (`ones`), of symbol 2
-/// (`twos`, genotypes only), of the first population and of its ones
-/// (`first`, `first_ones`, XP only) and twos (`first_twos`, unphased XP).
-/// Empty where the engine has none.
+/// records them, `seqs + 1` each: of symbol 1 (`ones`) and of symbol 2
+/// (`twos`, genotypes only); and over the new order those of the first
+/// population (`first`, XP only). Empty where the engine has none.
 pub struct Prefix<'a> {
     pub ones: &'a [u32],
     pub twos: &'a [u32],
     pub first: &'a [u32],
-    pub first_ones: &'a [u32],
-    pub first_twos: &'a [u32],
+    /// Where each symbol's sequences start in the new order.
+    pub starts: [usize; 3],
+}
+
+impl Prefix<'_> {
+    /// `starts` of a column with `counts[v]` sequences of symbol v.
+    #[inline(always)]
+    pub fn starts(counts: [usize; 3]) -> [usize; 3] {
+        [0, counts[0], counts[0] + counts[1]]
+    }
+
+    /// The first population's sequences among those of symbol `v` from the
+    /// `from`-th to before the `to`-th in the order.
+    #[inline(always)]
+    pub fn first_of(&self, v: usize, from: usize, to: usize) -> u64 {
+        let first = &self.first[self.starts[v]..];
+        (first[to] - first[from]) as u64
+    }
 }
 
 /// A column's counts: sequences, of symbols 1 and 2, of the first
-/// population and of its ones and twos (the last entries of `Prefix`).
+/// population and of its ones and twos.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Totals {
     pub n: usize,
@@ -74,6 +91,30 @@ pub struct Totals {
     pub first: usize,
     pub first_ones: usize,
     pub first_twos: usize,
+}
+
+impl Totals {
+    /// Of a column with `counts[v]` sequences of symbol v and the prefix
+    /// counts `pre`.
+    #[inline(always)]
+    pub fn of<A: Alphabet>(counts: [usize; 3], pre: &Prefix) -> Totals {
+        let first = |v: usize| {
+            if A::FIRST && v < A::SYMBOLS {
+                pre.first_of(v, 0, counts[v]) as usize
+            } else {
+                0
+            }
+        };
+        let (zeros, ones, twos) = (first(0), first(1), first(2));
+        Totals {
+            n: counts.iter().sum(),
+            ones: counts[1],
+            twos: counts[2],
+            first: zeros + ones + twos,
+            first_ones: ones,
+            first_twos: twos,
+        }
+    }
 }
 
 /// What a team needs of an incremental engine: its alphabet, the prefix
@@ -235,13 +276,10 @@ struct Cols {
     d: *mut u32,
     na: *mut u32,
     nd: *mut u32,
-    /// `Prefix`'s counts over the previous order, `n + 1` each where the
-    /// engine has them.
+    /// `Prefix`'s counts, `n + 1` each where the engine has them.
     ones: *mut u32,
     twos: *mut u32,
     first: *mut u32,
-    first_ones: *mut u32,
-    first_twos: *mut u32,
     /// The new symbol at each position of the previous order.
     y: *mut u8,
     /// The walks' block maxima of `d` (`big_maxima`), `n / BIG`, from
@@ -318,11 +356,10 @@ impl Cols {
     }
 
     /// Phase 2: block `[b0, b1)`'s prefix counts, entries `b0 + 1 ..= b1`
-    /// of each the engine keeps (`has`: twos, first, first_ones and
-    /// first_twos), with their first entries set to 0 by thread 0 (`head`).
-    fn prefix_mut(&self, b0: usize, b1: usize, has: [bool; 4], head: bool) -> PrefixOut<'_> {
+    /// of each the engine keeps over the previous order (`twos`: that of
+    /// symbol 2), with their first entries set to 0 by thread 0 (`head`).
+    fn prefix_mut(&self, b0: usize, b1: usize, twos: bool, head: bool) -> PrefixOut<'_> {
         assert!(b0 <= b1 && b1 <= self.n);
-        let [twos, first, first_ones, first_twos] = has;
         let part = |x: *mut u32, kept: bool| -> &mut [u32] {
             if !kept {
                 return &mut [];
@@ -340,9 +377,21 @@ impl Cols {
         PrefixOut {
             ones: part(self.ones, true),
             twos: part(self.twos, twos),
-            first: part(self.first, first),
-            first_ones: part(self.first_ones, first_ones),
-            first_twos: part(self.first_twos, first_twos),
+        }
+    }
+
+    /// Phase 2: the first population's counts of entries `[at, at + len)` of
+    /// the new order, to write, the first entry of all set to 0 by thread 0
+    /// (`head`).
+    #[allow(clippy::mut_from_ref)]
+    fn first_mut(&self, at: usize, len: usize, head: bool) -> &mut [u32] {
+        assert!(at + len <= self.n);
+        // SAFETY: as `bucket`, one entry further on; entry 0 is thread 0's.
+        unsafe {
+            if head {
+                *self.first = 0;
+            }
+            std::slice::from_raw_parts_mut(self.first.add(at + 1), len)
         }
     }
 
@@ -352,10 +401,9 @@ impl Cols {
         unsafe { std::slice::from_raw_parts(self.nd, self.n) }
     }
 
-    /// Phase 3: the prefix counts the engine keeps (`has`, as
-    /// `prefix_mut`), whole.
-    fn prefix(&self, has: [bool; 4]) -> Prefix<'_> {
-        let [twos, first, first_ones, first_twos] = has;
+    /// Phase 3: the prefix counts the engine keeps, whole, of a column with
+    /// `counts[v]` sequences of symbol v.
+    fn prefix<A: Alphabet>(&self, counts: [usize; 3]) -> Prefix<'_> {
         let whole = |x: *mut u32, kept: bool| -> &[u32] {
             if !kept {
                 return &[];
@@ -365,10 +413,9 @@ impl Cols {
         };
         Prefix {
             ones: whole(self.ones, true),
-            twos: whole(self.twos, twos),
-            first: whole(self.first, first),
-            first_ones: whole(self.first_ones, first_ones),
-            first_twos: whole(self.first_twos, first_twos),
+            twos: whole(self.twos, A::SYMBOLS == 3),
+            first: whole(self.first, A::FIRST),
+            starts: Prefix::starts(counts),
         }
     }
 }
@@ -452,14 +499,6 @@ struct Step<'c> {
 }
 
 impl<E: Split> Shared<'_, E> {
-    /// The prefix counts beside `ones` that engine `E` keeps.
-    const HAS: [bool; 4] = [
-        E::Alphabet::SYMBOLS == 3,
-        E::Alphabet::FIRST,
-        E::Alphabet::FIRST,
-        E::Alphabet::FIRST_TWOS,
-    ];
-
     /// Thread t's block of the order: whole blocks of `BIG` entries, so
     /// that each thread computes its own entries of `big` (the last block
     /// takes the rest).
@@ -484,9 +523,9 @@ impl<E: Split> Shared<'_, E> {
             let s = peek(cell);
             t.ones += s.count[1];
             t.twos += s.count[2];
-            t.first += s.first;
-            t.first_ones += s.first_ones;
-            t.first_twos += s.first_twos;
+            t.first += s.first.iter().sum::<usize>();
+            t.first_ones += s.first[1];
+            t.first_twos += s.first[2];
         }
         t
     }
@@ -583,11 +622,15 @@ impl<E: Split> Shared<'_, E> {
         // Per symbol: entries in earlier blocks, in all blocks, and the
         // carry entering this one.
         let (mut before, mut total) = ([0usize; 3], [0usize; 3]);
-        let (mut first, mut first_ones, mut first_twos) = (0usize, 0usize, 0usize);
+        // The first population's, by symbol, likewise.
+        let (mut first, mut first_total) = ([0usize; 3], [0usize; 3]);
         let mut carry = [s.cmd.step as u32 + 1; 3];
         for (u, cell) in self.summary.iter().enumerate() {
             let sum = peek(cell);
             for (x, y) in total.iter_mut().zip(sum.count) {
+                *x += y;
+            }
+            for (x, y) in first_total.iter_mut().zip(sum.first) {
                 *x += y;
             }
             if u >= t {
@@ -601,46 +644,61 @@ impl<E: Split> Shared<'_, E> {
                     carry[v].max(sum.tail[v])
                 };
             }
-            first += sum.first;
-            first_ones += sum.first_ones;
-            first_twos += sum.first_twos;
+            for (x, y) in first.iter_mut().zip(sum.first) {
+                *x += y;
+            }
         }
         let mine = peek(&self.summary[t]).count;
         let at = |v: usize| total[..v].iter().sum::<usize>() + before[v];
         let start = Counts {
             ones: before[1] as u32,
             twos: before[2] as u32,
-            first: first as u32,
-            first_ones: first_ones as u32,
-            first_twos: first_twos as u32,
         };
-        let pre = s.cols.prefix_mut(b0, b1, Self::HAS, t == 0);
+        let twos = E::Alphabet::SYMBOLS == 3;
+        let pre = s.cols.prefix_mut(b0, b1, twos, t == 0);
         let (a, d) = (&s.a[b0..b1], &s.d[b0..b1]);
-        #[cfg(target_arch = "x86_64")]
-        if let Some(y) = peek(&self.symbols[t]) {
-            let changes = peek(&self.changes[t]);
-            let to = s.cols.targets([at(0), at(1), at(2)], mine);
-            // SAFETY: `y`, `changes` and `mine`, the block's entries of each
-            // symbol, are phase 1's. The new column has room for them
-            // (`Cols::targets`), at places no other block writes
-            // (`Cols::bucket`).
-            unsafe {
-                pass::place_block::<E::Alphabet>(a, d, y, changes, b0, carry, to, start, pre)
-            };
-            return;
+        let place_all = || {
+            #[cfg(target_arch = "x86_64")]
+            if let Some(y) = peek(&self.symbols[t]) {
+                let changes = peek(&self.changes[t]);
+                let to = s.cols.targets([at(0), at(1), at(2)], mine);
+                // SAFETY: `y`, `changes` and `mine`, the block's entries of
+                // each symbol, are phase 1's. The new column has room for
+                // them (`Cols::targets`), at places no other block writes
+                // (`Cols::bucket`).
+                unsafe {
+                    pass::place_block::<E::Alphabet>(a, d, y, changes, b0, carry, to, start, pre)
+                };
+                return;
+            }
+            let y = s.cols.y(b0, b1);
+            place::<E::Alphabet>(
+                a,
+                d,
+                |j, _| y[j],
+                |_, _| {},
+                carry,
+                [0, 1, 2].map(|v| s.cols.bucket(at(v), mine[v])),
+                start,
+                pre,
+            );
+        };
+        place_all();
+        if E::Alphabet::FIRST {
+            for v in 0..E::Alphabet::SYMBOLS {
+                let start = (first_total[..v].iter().sum::<usize>() + first[v]) as u32;
+                let order = s.cols.bucket(at(v), mine[v]).a;
+                let out = s.cols.first_mut(at(v), mine[v], t == 0 && v == 0);
+                #[cfg(target_arch = "x86_64")]
+                if let Some(cpu) = peek(&self.symbols[t]) {
+                    let split = self.alphabet.split();
+                    // SAFETY: having `Symbols` proves that the CPU runs it.
+                    unsafe { pass::count_first(split, order, start, out, cpu) };
+                    continue;
+                }
+                count_first(self.alphabet, order, start, out);
+            }
         }
-        let y = s.cols.y(b0, b1);
-        place(
-            self.alphabet,
-            a,
-            d,
-            |j, _| y[j],
-            |_, _| {},
-            carry,
-            [0, 1, 2].map(|v| s.cols.bucket(at(v), mine[v])),
-            start,
-            pre,
-        );
     }
 
     /// Phase 3: the splits of the block's change boundaries, gathered per
@@ -662,7 +720,13 @@ impl<E: Split> Shared<'_, E> {
     #[inline(never)]
     fn phase3_split(&self, t: usize, s: &Step) {
         let (a, d, n) = (s.a, s.d, self.n);
-        let pre = s.cols.prefix(Self::HAS);
+        let mut counts = [0usize; 3];
+        for cell in &self.summary {
+            for (x, y) in counts.iter_mut().zip(peek(cell).count) {
+                *x += y;
+            }
+        }
+        let pre = s.cols.prefix::<E::Alphabet>(counts);
         let next_d = s.cols.next_d();
         let big = s.cols.big();
         let changed = own(&self.changed[t]);
@@ -910,8 +974,6 @@ struct Storage {
     ones: Vec<u32>,
     twos: Vec<u32>,
     first: Vec<u32>,
-    first_ones: Vec<u32>,
-    first_twos: Vec<u32>,
     y: Vec<u8>,
     big: Vec<u32>,
 }
@@ -929,8 +991,6 @@ impl Storage {
             ones: counts(true),
             twos: counts(E::Alphabet::SYMBOLS == 3),
             first: counts(E::Alphabet::FIRST),
-            first_ones: counts(E::Alphabet::FIRST),
-            first_twos: counts(E::Alphabet::FIRST_TWOS),
             y: vec![0; n],
             big: vec![0; n / BIG],
         }
@@ -946,8 +1006,6 @@ impl Storage {
             ones: self.ones.as_mut_ptr(),
             twos: self.twos.as_mut_ptr(),
             first: self.first.as_mut_ptr(),
-            first_ones: self.first_ones.as_mut_ptr(),
-            first_twos: self.first_twos.as_mut_ptr(),
             y: self.y.as_mut_ptr(),
             big: self.big.as_mut_ptr(),
         }

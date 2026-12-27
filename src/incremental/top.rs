@@ -1,7 +1,9 @@
 //! iHH12: pairs over all haplotypes, and each core's largest families.
 
-use super::Rule;
+use super::{Engine, GroupRule, Rule};
 use crate::families::choose2;
+use crate::panel::Panel;
+use crate::scan::{Members, drive_by_width};
 use crate::team::{Prefix, Split, Totals};
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,8 +32,43 @@ impl Rule for LargestFamilies {
     /// A stale core is recounted from the column first.
     #[inline(always)]
     fn read_state(state: &mut (u64, Top), c: usize, d: &[u32]) -> PairsTop {
-        if state.1.stale {
+        if state.1.stale() {
             state.1 = Top::recount(family_sizes(d, c));
+        }
+        PairsTop {
+            pairs: state.0,
+            top: state.1.top(),
+        }
+    }
+
+    /// Over groups of haplotypes where the panel is wide enough.
+    fn drive_alone<M: Members<Engine = Engine<LargestFamilies>, Pairs = PairsTop>>(
+        p: &Panel,
+        order: &[usize],
+        ncores: usize,
+        members: &mut M,
+    ) {
+        drive_by_width(p, order, ncores, members)
+    }
+}
+
+impl GroupRule for LargestFamilies {
+    const CLASSES: bool = false;
+
+    #[inline(always)]
+    fn lost_of([z, o]: [u32; 2], _first: [u32; 2]) -> (u32, u32, u32) {
+        (z + o, z, o)
+    }
+
+    #[inline(always)]
+    fn read_groups(
+        state: &mut (u64, Top),
+        c: usize,
+        d: &[u32],
+        weight: impl Fn(usize) -> u32,
+    ) -> PairsTop {
+        if state.1.stale() {
+            state.1 = Top::recount_groups(c, d, weight);
         }
         PairsTop {
             pairs: state.0,
@@ -61,7 +98,7 @@ impl Split for LargestFamilies {
 
     fn needs_pass(core: &TopCore) -> bool {
         // SAFETY: between steps (see `TopCore`).
-        unsafe { (*core.cell.get()).1.stale }
+        unsafe { (*core.cell.get()).1.stale() }
     }
 
     fn pass(c: usize, d: &[u32], lo: usize, hi: usize) -> TopPart {
@@ -132,167 +169,134 @@ pub struct PairsTop {
     pub top: [u32; 2],
 }
 
-/// How many of a core's largest families `Top` keeps exactly.
-const TRACKED: usize = 6;
+/// How many of a core's largest families `Top` holds.
+const HELD: usize = 8;
 
-/// What a core knows of its family sizes, for the two largest: the sizes of
-/// its largest families above `floor` (descending, at most `TRACKED`), how
-/// many families are exactly `floor`, and that every other one is smaller.
-/// Sizes only shrink, so a split of a family below the floor cannot change
-/// the two largest and is passed over with one comparison; a split of a
-/// tracked family touches a few entries. When fewer than two families are
-/// known (a floor above 0 and fewer than two at or above it), the core is
-/// stale until `recount` reads its families off the PBWT column. Exact, in
-/// a fixed few bytes per core.
+/// What a core knows of its family sizes, for the two largest: `HELD` sizes,
+/// descending (0 where there are fewer), and `bound`, which no family
+/// outside them exceeds. Sizes only shrink, so a split of a family below the
+/// bound cannot change the two largest and is passed over with one
+/// comparison. Families of one size are interchangeable: a split of a family
+/// of the bound's size may be of one that is not held, and then its parts
+/// are not either. So the sizes held from the bound up are exact, those
+/// below it may be out of date, and the two largest are known while the
+/// second one held is not below the bound; else the core is stale until
+/// `recount` reads its families off the PBWT column.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Top {
-    size: [u32; TRACKED],
-    len: u8,
-    stale: bool,
-    floor: u32,
-    at_floor: u32,
+    size: [u32; HELD],
+    bound: u32,
 }
 
 impl Top {
     /// The families of a new core: its two alleles' haplotypes.
     fn new(n0: u32, n1: u32) -> Top {
-        let mut t = Top {
-            size: [0; TRACKED],
-            len: 0,
-            stale: false,
-            floor: 0,
-            at_floor: 0,
-        };
-        for n in [n0.max(n1), n0.min(n1)] {
-            if n > 0 {
-                t.size[t.len as usize] = n;
-                t.len += 1;
-            }
-        }
-        t
+        let mut size = [0; HELD];
+        (size[0], size[1]) = (n0.max(n1), n0.min(n1));
+        Top { size, bound: 0 }
     }
 
     /// A family of `n` split into `z` and `o` (z + o = n, both positive).
     #[inline(always)]
     fn split(&mut self, n: u32, z: u32, o: u32) {
-        if n < self.floor || self.stale {
+        if n < self.bound {
             return;
         }
-        self.remove(n);
-        self.add(z);
-        self.add(o);
-        if self.floor > 0 && self.len as u32 + self.at_floor < 2 {
-            self.stale = true;
-        }
+        self.replace(n, z.max(o), z.min(o));
     }
 
-    #[inline]
-    fn remove(&mut self, n: u32) {
-        if n == self.floor {
-            self.at_floor -= 1;
-            return;
-        }
-        let len = self.len as usize;
-        let i = self.size[..len]
-            .iter()
-            .position(|&x| x == n)
-            .expect("a split family above the floor is tracked");
-        self.size.copy_within(i + 1..len, i);
-        self.len -= 1;
-    }
-
-    /// A family of `x`: passed over below the floor, counted at it, held
-    /// above it. The checks are inlined into every split; the insertion is
-    /// one call (left to LLVM, a heuristic flip outlined the checks too:
-    /// iHH12 one thread +5% cycles, 2026-11-20).
+    /// The family of `n`, not below the bound, became `large` and `small`.
+    /// The larger part takes its place and moves down past the sizes above
+    /// it; the smaller one is held if it exceeds the bound.
     #[inline(always)]
-    fn add(&mut self, x: u32) {
-        if x < self.floor {
+    fn replace(&mut self, n: u32, large: u32, small: u32) {
+        let size = &mut self.size;
+        let mut i = 0;
+        while size[i] > n {
+            i += 1;
+            if i == HELD {
+                return;
+            }
+        }
+        if size[i] != n {
             return;
         }
-        if x == self.floor {
-            self.at_floor += 1;
-            return;
+        while i + 1 < HELD && size[i + 1] > large {
+            size[i] = size[i + 1];
+            i += 1;
         }
-        self.hold(x);
+        size[i] = large;
+        if small > self.bound {
+            self.hold(small);
+        }
     }
 
-    /// `add` of a family above the floor.
-    #[inline(never)]
+    /// Hold `x`, above the bound, in place of the smallest size held, or
+    /// not if it is no larger; the one left out is the bound if it exceeds
+    /// it.
+    #[inline(always)]
     fn hold(&mut self, x: u32) {
-        let len = self.len as usize;
-        let i = self.size[..len].iter().position(|&y| y < x).unwrap_or(len);
-        if len < TRACKED {
-            self.size.copy_within(i..len, i + 1);
-            self.size[i] = x;
-            self.len += 1;
+        let size = &mut self.size;
+        let last = size[HELD - 1];
+        self.bound = self.bound.max(last.min(x));
+        if x <= last {
             return;
         }
-        // Full: the smallest size held (x among them) becomes the floor, and
-        // every family of it is counted there instead.
-        let smallest = self.size[TRACKED - 1].min(x);
-        if x > smallest {
-            self.size.copy_within(i..TRACKED - 1, i + 1);
-            self.size[i] = x;
+        let mut i = HELD - 1;
+        while i > 0 && size[i - 1] < x {
+            size[i] = size[i - 1];
+            i -= 1;
         }
-        let keep = self
-            .size
-            .iter()
-            .position(|&y| y == smallest)
-            .unwrap_or(TRACKED);
-        // One family of the floor's size is no longer held: `x` itself, or
-        // the entry `x` pushed out.
-        self.at_floor = (TRACKED - keep) as u32 + 1;
-        self.len = keep as u8;
-        self.floor = smallest;
+        size[i] = x;
+    }
+
+    /// Whether the two largest are not known (see `Top`).
+    #[inline(always)]
+    fn stale(&self) -> bool {
+        self.size[1] < self.bound
     }
 
     /// The two largest sizes (0 where there are fewer families).
-    #[inline]
+    #[inline(always)]
     fn top(&self) -> [u32; 2] {
-        let len = self.len as usize;
-        let below = if self.at_floor > 0 { self.floor } else { 0 };
-        match len {
-            0 => [below, if self.at_floor > 1 { self.floor } else { 0 }],
-            1 => [self.size[0], below],
-            _ => [self.size[0], self.size[1]],
-        }
+        [self.size[0], self.size[1]]
     }
 
-    /// Know the families again, from their sizes: the largest `TRACKED`
-    /// above the size of the next one, which is the floor.
-    fn recount(sizes: impl Iterator<Item = u32> + Clone) -> Top {
-        // The TRACKED + 1 largest, descending.
-        let mut best = [0u32; TRACKED + 1];
-        for n in sizes.clone() {
-            if n > best[TRACKED] {
-                let i = best.iter().position(|&y| y < n).unwrap();
-                best.copy_within(i..TRACKED, i + 1);
-                best[i] = n;
+    /// `recount` of core `c` from groups of haplotypes in order.
+    #[inline(never)]
+    fn recount_groups(c: usize, d: &[u32], weight: impl Fn(usize) -> u32) -> Top {
+        let mut t = Top::default();
+        let mut size = 0;
+        for i in 0..=d.len() {
+            if i == d.len() || d[i] as usize > c {
+                if size > t.bound {
+                    t.hold(size);
+                }
+                size = 0;
+            }
+            if i < d.len() {
+                size += weight(i);
             }
         }
-        let floor = best[TRACKED];
-        let len = best.iter().position(|&y| y <= floor).unwrap_or(TRACKED);
-        let at_floor = if floor > 0 {
-            sizes.filter(|&n| n == floor).count() as u32
-        } else {
-            0
-        };
-        let mut size = [0; TRACKED];
-        size[..len].copy_from_slice(&best[..len]);
-        Top {
-            size,
-            len: len as u8,
-            stale: false,
-            floor,
-            at_floor,
+        t
+    }
+
+    /// Know the families again, from their sizes: the largest `HELD`, and
+    /// the size of the next one as the bound.
+    fn recount(sizes: impl Iterator<Item = u32>) -> Top {
+        let mut t = Top::default();
+        for n in sizes {
+            if n > t.bound {
+                t.hold(n);
+            }
         }
+        t
     }
 }
 
 /// The family sizes of core `c` in the column with divergence `d`: runs of
 /// the prefix order that no boundary with d > c breaks.
-fn family_sizes(d: &[u32], c: usize) -> impl Iterator<Item = u32> + Clone + '_ {
+fn family_sizes(d: &[u32], c: usize) -> impl Iterator<Item = u32> + '_ {
     let m = d.len();
     let mut start = 0;
     (1..=m)
@@ -331,56 +335,29 @@ pub struct TopPart {
 
 /// `Top::recount` of a whole column from its blocks' parts, in order, for a
 /// column of `n`. The families crossing block edges are joined from the
-/// boundaries; the rest come from each block's `Top`, which holds every
-/// family above its floor and counts those at it. A block's floor never
-/// exceeds the column's (a block floor above 0 means `TRACKED + 1` families
-/// at or above it), so these give the column's largest families and the
-/// count at its floor exactly.
+/// boundaries; the rest come from each block's `Top`, and no family it does
+/// not hold exceeds its bound. A block's bound above 0 is the size of its
+/// family after the `HELD` largest, so it never exceeds the column's.
 fn merge_parts(n: usize, parts: &[TopPart]) -> Top {
-    let mut cand: Vec<(u32, u32)> = Vec::with_capacity(parts.len() * (TRACKED + 2) + 1);
+    let mut t = Top::default();
     let mut prev = 0usize;
+    let mut add = |x: u32| {
+        if x > t.bound {
+            t.hold(x);
+        }
+    };
+    let mut bound = 0;
     for p in parts {
         if p.has {
-            cand.push(((p.first as usize - prev) as u32, 1));
+            add((p.first as usize - prev) as u32);
             prev = p.last as usize;
         }
-        let t = &p.top;
-        cand.extend(t.size[..t.len as usize].iter().map(|&x| (x, 1)));
-        if t.at_floor > 0 {
-            cand.push((t.floor, t.at_floor));
-        }
+        p.top.size.iter().for_each(|&x| add(x));
+        bound = bound.max(p.top.bound);
     }
-    cand.push(((n - prev) as u32, 1));
-    cand.sort_unstable_by_key(|x| std::cmp::Reverse(x.0));
-    let mut floor = 0;
-    let mut seen = 0usize;
-    for &(v, k) in &cand {
-        seen += k as usize;
-        if seen > TRACKED {
-            floor = v;
-            break;
-        }
-    }
-    let mut size = [0; TRACKED];
-    let mut len = 0;
-    for &(v, k) in cand.iter().filter(|x| x.0 > floor) {
-        for _ in 0..k {
-            size[len] = v;
-            len += 1;
-        }
-    }
-    let at_floor = if floor > 0 {
-        cand.iter().filter(|x| x.0 == floor).map(|x| x.1).sum()
-    } else {
-        0
-    };
-    Top {
-        size,
-        len: len as u8,
-        stale: false,
-        floor,
-        at_floor,
-    }
+    add((n - prev) as u32);
+    t.bound = t.bound.max(bound);
+    t
 }
 
 #[cfg(test)]
@@ -421,8 +398,8 @@ mod tests {
                     .collect();
                 let got = merge_parts(n, &parts);
                 assert_eq!(
-                    (got.size, got.len, got.floor, got.at_floor, got.stale),
-                    (want.size, want.len, want.floor, want.at_floor, want.stale),
+                    (got.size, got.bound, got.stale()),
+                    (want.size, want.bound, false),
                     "trial {trial}, n {n}, cuts {cuts:?}"
                 );
             }
@@ -499,7 +476,7 @@ mod tests {
                 let mut sizes: Vec<u32> = [m - n1, n1].into_iter().filter(|&n| n > 0).collect();
                 let mut t = Top::new(m - n1, n1);
                 loop {
-                    if t.stale {
+                    if t.stale() {
                         t = Top::recount(sizes.iter().copied());
                         recounts += 1;
                     }
@@ -522,9 +499,9 @@ mod tests {
                     let z = 1 + (rng.next() % (n as u64 - 1)) as u32;
                     sizes[i] = z;
                     sizes.push(n - z);
-                    let floor = t.floor;
+                    let bound = t.bound;
                     t.split(n, z, n - z);
-                    evictions += (t.floor > floor) as usize;
+                    evictions += (t.bound > bound) as usize;
                 }
             }
         }

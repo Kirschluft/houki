@@ -7,7 +7,7 @@
 mod drive;
 mod eager;
 
-pub use drive::{Members, drive, drive_grouped, halves, pair_halves, triple_halves};
+pub use drive::{Members, drive, drive_by_width, halves, pair_halves, triple_halves};
 pub use eager::scan_direction;
 pub(crate) use eager::trace_halves;
 
@@ -287,7 +287,13 @@ pub trait Statistic: Sync {
     const TEAMS: Option<Teams> = None;
     /// Whether wide panels are scanned by groups of haplotypes
     /// (`incremental::Grouping`), which needs no teams.
-    const GROUPED: bool = false;
+    fn grouped(&self) -> bool {
+        false
+    }
+    /// Whether a short wide input of many groups is scanned by teams all the
+    /// same (`Schedule::of`): iHS and nSL, whose groups cost more
+    /// (`GroupRule::CLASSES`).
+    const TEAMS_FOR_MANY_GROUPS: bool = false;
     /// The bound on any extension, which sets the chunk overlap.
     fn reach(&self) -> Reach;
     /// The sites a chunk `[start, end)` must scan: `extend_bounds` of its

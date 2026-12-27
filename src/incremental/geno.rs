@@ -13,31 +13,43 @@ use crate::team::{Prefix, Split, Totals};
 /// n0 n1 + n0 n2 + n1 n2 pairs from its class. The split walk is the same:
 /// a family is visited once, by its first change boundary, whatever the
 /// alphabet.
+///
+/// A family's class is its first individual's two alleles as they lie in the
+/// core's row (0 to 3), not their sum: a core counts both ways to be
+/// heterozygous apart, each modulo 2^64, and `sums` joins them.
 pub struct Genotypes;
 
+/// The pairs by genotype of a core's four counts.
+#[inline(always)]
+fn sums([p0, a, b, p2]: [u64; 4]) -> [u64; 3] {
+    [p0, a.wrapping_add(b), p2]
+}
+
 impl Rule for Genotypes {
-    /// Pairs that agree within each class (core genotype 0, 1, 2).
-    type State = [u64; 3];
+    /// Pairs that agree within each class, all heterozygous ones at first
+    /// in the second.
+    type State = [u64; 4];
 
-    fn state(t: Totals) -> [u64; 3] {
-        [t.n - t.ones - t.twos, t.ones, t.twos].map(|n| choose2(n as u64))
+    fn state(t: Totals) -> [u64; 4] {
+        [t.n - t.ones - t.twos, t.ones, 0, t.twos].map(|n| choose2(n as u64))
     }
 
     #[inline(always)]
-    fn apply(state: &mut [u64; 3], class: impl FnOnce() -> usize, lost: u64) {
-        state[class()] -= lost;
+    fn apply(state: &mut [u64; 4], class: impl FnOnce() -> usize, lost: u64) {
+        let s = &mut state[class() & 3];
+        *s = s.wrapping_sub(lost);
     }
 
     #[inline(always)]
-    fn read_state(state: &mut [u64; 3], _c: usize, _d: &[u32]) -> [u64; 3] {
-        *state
+    fn read_state(state: &mut [u64; 4], _c: usize, _d: &[u32]) -> [u64; 3] {
+        sums(*state)
     }
 }
 
 impl Split for Genotypes {
     type Sums = [u64; 3];
-    type Core = AtomicSums<3>;
-    type Local = [u64; 3];
+    type Core = AtomicSums<4>;
+    type Local = [u64; 4];
     type Part = ();
     type Alphabet = Individuals;
     type Lost = u64;
@@ -51,32 +63,31 @@ impl Split for Genotypes {
         n0 * n1 + n0 * n2 + n1 * n2
     }
 
-    /// The core's genotype of the family's first individual (the unphased
-    /// integrator's class).
+    /// The two alleles of the family's first individual at the core.
     #[inline(always)]
     fn class(p: &Panel, core_site: usize, i: usize) -> usize {
-        (p.allele_across(core_site, 2 * i) + p.allele_across(core_site, 2 * i + 1)) as usize
+        p.alleles_across(core_site, i) as usize
     }
 
-    fn core() -> AtomicSums<3> {
+    fn core() -> AtomicSums<4> {
         AtomicSums::new()
     }
 
-    fn open(core: &AtomicSums<3>, t: Totals) {
+    fn open(core: &AtomicSums<4>, t: Totals) {
         core.store(Genotypes::state(t));
     }
 
     #[inline(always)]
-    fn split(_core: &AtomicSums<3>, local: &mut [u64; 3], class: usize, lost: u64) {
+    fn split(_core: &AtomicSums<4>, local: &mut [u64; 4], class: usize, lost: u64) {
         local[class] += lost;
     }
 
-    fn flush(core: &AtomicSums<3>, local: [u64; 3]) {
+    fn flush(core: &AtomicSums<4>, local: [u64; 4]) {
         core.subtract(local);
     }
 
-    fn read(core: &AtomicSums<3>, _c: usize, _d: &[u32]) -> [u64; 3] {
-        core.load()
+    fn read(core: &AtomicSums<4>, _c: usize, _d: &[u32]) -> [u64; 3] {
+        sums(core.load())
     }
 }
 

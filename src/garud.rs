@@ -8,16 +8,21 @@
 //! H1 = sum f^2; H12 = (f1 + f2)^2 + sum over the rest of f^2; H123 the same
 //! with the top three; H2/H1 = (H1 - f1^2) / H1.
 //!
-//! The groups come from the PBWT rather than from hashing: after the update
-//! to step e, `a[i-1]` and `a[i]` agree over steps s..=e exactly when
+//! Where the windows' edges are far enough apart, as at the default step,
+//! the groups come from labels: numbers that two haplotypes share exactly
+//! when they agree over a run of sites, joined from block to block
+//! (`scan_windows_labels`). Else they come from the PBWT: after the update to
+//! step e, `a[i-1]` and `a[i]` agree over steps s..=e exactly when
 //! `d[i] <= s`, so a window's groups are the runs of `a` that no `d[i] > s`
-//! breaks: one pass over the column at the window's last site. The sums are
-//! of integer counts (H1 n^2 = sum c^2, H12 n^2 = H1 n^2 + 2 c1 c2, ...), so
-//! the values do not depend on the order of summation.
+//! breaks: one pass over the column at the window's last site
+//! (`scan_windows_pbwt`). The sums are of integer counts (H1 n^2 = sum c^2,
+//! H12 n^2 = H1 n^2 + 2 c1 c2, ...), so the values do not depend on the order
+//! of summation.
 
 use crate::panel::Panel;
 use crate::pbwt::Pbwt;
 use crate::schedule::{Machine, Schedule};
+use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Garud et al. (2015)'s windows: 400 sites, every 50.
@@ -224,9 +229,250 @@ pub fn windows(p: &Panel, prm: &GarudParams) -> Vec<(usize, usize)> {
     out
 }
 
+/// Windows are grouped by labels (`scan_windows_labels`) where the blocks
+/// that their starts and ends cut the sites into have this many sites on
+/// average, and by the PBWT below it, whose cost is per site and not per
+/// block. Even at about 30 on 240 and 6,404 haplotypes, and at 16 on 10,000
+/// and more (scan times at steps of 5 to 150 sites, 2026-12-26).
+const LABELS_FROM: usize = 30;
+
+/// The statistics of consecutive windows `wins` (ascending starts, equal
+/// sizes).
+fn scan_windows(p: &Panel, wins: &[(usize, usize)]) -> Vec<GarudWindow> {
+    if by_labels(wins) {
+        scan_windows_labels(p, wins)
+    } else {
+        scan_windows_pbwt(p, wins)
+    }
+}
+
+/// Whether `wins` are grouped by labels.
+fn by_labels(wins: &[(usize, usize)]) -> bool {
+    let Some(&(start, last)) = wins.first() else {
+        return false;
+    };
+    let size = last + 1 - start;
+    // From one start to the next, where the windows overlap: a block, or
+    // two if a window ends between them.
+    match wins.get(1).map(|w| w.0 - start) {
+        Some(step) if step < size => {
+            let blocks = if size.is_multiple_of(step) { 1 } else { 2 };
+            step >= LABELS_FROM * blocks
+        }
+        _ => size >= LABELS_FROM,
+    }
+}
+
+/// Dense labels of 64-bit keys, 0, 1, ... in the order they first occur: an
+/// open-addressed table whose slots point into the list of distinct keys, so
+/// that it is compared exactly and emptied at the cost of the distinct keys.
+struct Labels {
+    /// 1 + the label of the key in the slot, or 0.
+    slots: Vec<u32>,
+    shift: u32,
+    /// By label: the key, its slot, and how many were given it.
+    keys: Vec<u64>,
+    at: Vec<u32>,
+    count: Vec<u32>,
+}
+
+impl Labels {
+    /// For up to `n` distinct keys.
+    fn new(n: usize) -> Labels {
+        let bits = (2 * n.max(1)).next_power_of_two().trailing_zeros().max(4);
+        Labels {
+            slots: vec![0; 1 << bits],
+            shift: 64 - bits,
+            keys: Vec::new(),
+            at: Vec::new(),
+            count: Vec::new(),
+        }
+    }
+
+    fn clear(&mut self) {
+        for &s in &self.at {
+            self.slots[s as usize] = 0;
+        }
+        self.keys.clear();
+        self.at.clear();
+        self.count.clear();
+    }
+
+    /// The label of `key`, counted.
+    #[inline(always)]
+    fn label(&mut self, key: u64) -> u32 {
+        let mask = self.slots.len() - 1;
+        // Fibonacci hashing, the high half folded in first: a pair of labels
+        // differs in both halves.
+        let mixed = (key ^ (key >> 29)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut s = (mixed >> self.shift) as usize;
+        loop {
+            let slot = self.slots[s & mask];
+            if slot == 0 {
+                self.keys.push(key);
+                self.at.push((s & mask) as u32);
+                self.count.push(1);
+                self.slots[s & mask] = self.keys.len() as u32;
+                return self.keys.len() as u32 - 1;
+            }
+            let l = slot as usize - 1;
+            if self.keys[l] == key {
+                self.count[l] += 1;
+                return slot - 1;
+            }
+            s += 1;
+        }
+    }
+}
+
+/// Bit `c` of `rows[r]` to bit `r` of the result's word `c` (Hacker's
+/// Delight 7-3, for the lowest bit first).
+fn transpose(x: &mut [u64; 64]) {
+    let (mut j, mut mask) = (32, 0x0000_0000_FFFF_FFFFu64);
+    while j != 0 {
+        for block in x.chunks_exact_mut(2 * j) {
+            let (low, high) = block.split_at_mut(j);
+            for (l, h) in low.iter_mut().zip(high) {
+                let t = ((*l >> j) ^ *h) & mask;
+                *l ^= t << j;
+                *h ^= t;
+            }
+        }
+        j /= 2;
+        mask ^= mask << j;
+    }
+}
+
+/// Two labels as one key.
+#[inline(always)]
+fn pair(a: u32, b: u32) -> u64 {
+    (a as u64) << 32 | b as u64
+}
+
+/// Each haplotype's alleles at the sites `sites` (at most 64) as one word.
+fn keys_of(p: &Panel, sites: Range<usize>, keys: &mut [u64]) {
+    for (w, out) in keys.chunks_mut(64).enumerate() {
+        let mut x = [0u64; 64];
+        for (r, site) in x.iter_mut().zip(sites.clone()) {
+            *r = p.row(site)[w];
+        }
+        transpose(&mut x);
+        out.copy_from_slice(&x[..out.len()]);
+    }
+}
+
+/// Each haplotype's label over the sites `sites`, into `out`.
+fn label_block(
+    p: &Panel,
+    sites: Range<usize>,
+    out: &mut [u32],
+    keys: &mut [u64],
+    table: &mut Labels,
+) {
+    let mut from = sites.start;
+    while from < sites.end {
+        let to = sites.end.min(from + 64);
+        keys_of(p, from..to, keys);
+        table.clear();
+        if from == sites.start {
+            for (l, &k) in out.iter_mut().zip(&*keys) {
+                *l = table.label(k);
+            }
+        } else {
+            for k in keys.iter_mut() {
+                *k = table.label(*k) as u64;
+            }
+            table.clear();
+            for (l, &k) in out.iter_mut().zip(&*keys) {
+                *l = table.label(pair(*l, k as u32));
+            }
+        }
+        from = to;
+    }
+}
+
+/// Each haplotype's label over the sites of `out` and of `with` together,
+/// into `out`.
+fn join(out: &mut [u32], with: &[u32], table: &mut Labels) {
+    table.clear();
+    for (l, &w) in out.iter_mut().zip(with) {
+        *l = table.label(pair(*l, w));
+    }
+}
+
+/// The statistics of `wins` from labels of the haplotypes: two haplotypes
+/// have one label over a run of sites exactly when they agree there. The
+/// starts and ends of the windows cut the sites into blocks. A block's
+/// labels are those of its sites' bits, and the labels of two adjoining runs
+/// give those of both, as the pairs of labels do. Every window is the run
+/// from its first block to a middle (`front`, one for each start before the
+/// middle, extended backwards) joined with the run from the middle to its
+/// end (`back`, extended as the windows move on); a window that starts past
+/// the middle sets the next one. So a window costs about three joins and the
+/// blocks it adds, whatever its size, against a sort at each of its sites.
+fn scan_windows_labels(p: &Panel, wins: &[(usize, usize)]) -> Vec<GarudWindow> {
+    let mut cuts: Vec<usize> = wins.iter().flat_map(|&(f, l)| [f, l + 1]).collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    let block_at = |site: usize| cuts.binary_search(&site).expect("a window's edge");
+    let sites = |b: usize| cuts[b]..cuts[b + 1];
+    let m = p.m;
+    let (mut keys, mut table) = (vec![0u64; m], Labels::new(m));
+    // `front[i]`: the labels of blocks `middle - 1 - i .. middle`; `spare`:
+    // vectors that an earlier middle had.
+    let mut front: Vec<Vec<u32>> = Vec::new();
+    let mut spare: Vec<Vec<u32>> = Vec::new();
+    // The labels of blocks `middle .. end`, if any, and of the last one.
+    let (mut back, mut block) = (vec![0u32; m], vec![0u32; m]);
+    let (mut middle, mut end) = (0, 0);
+    let mut out = Vec::with_capacity(wins.len());
+    for &(first, last) in wins {
+        let (b0, b1) = (block_at(first), block_at(last + 1));
+        if b0 >= middle {
+            // The next middle: this window's end.
+            (middle, end) = (b1, b1);
+            spare.append(&mut front);
+            for b in (b0..b1).rev() {
+                let mut labels = spare.pop().unwrap_or_else(|| vec![0; m]);
+                label_block(p, sites(b), &mut labels, &mut keys, &mut table);
+                if let Some(after) = front.last() {
+                    join(&mut labels, after, &mut table);
+                }
+                front.push(labels);
+            }
+        }
+        while end < b1 {
+            if end == middle {
+                label_block(p, sites(end), &mut back, &mut keys, &mut table);
+            } else {
+                label_block(p, sites(end), &mut block, &mut keys, &mut table);
+                join(&mut back, &block, &mut table);
+            }
+            end += 1;
+        }
+        let labels = &front[middle - 1 - b0];
+        table.clear();
+        if end == middle {
+            for &l in labels {
+                table.label(l as u64);
+            }
+        } else {
+            for (&a, &b) in labels.iter().zip(&back) {
+                table.label(pair(a, b));
+            }
+        }
+        let mut groups = Groups::default();
+        for &c in &table.count {
+            groups.add(c as u64);
+        }
+        out.push(groups.window(first, last, m as u64));
+    }
+    out
+}
+
 /// The statistics of consecutive windows `wins` (ascending starts), from one
 /// PBWT pass over their sites.
-fn scan_windows(p: &Panel, wins: &[(usize, usize)]) -> Vec<GarudWindow> {
+fn scan_windows_pbwt(p: &Panel, wins: &[(usize, usize)]) -> Vec<GarudWindow> {
     let Some(&(start, _)) = wins.first() else {
         return Vec::new();
     };
@@ -312,7 +558,7 @@ pub fn scan_panels(
                     let Some(&(k, wins)) = tasks.get(t) else {
                         break;
                     };
-                    *results[t].lock().unwrap() = if team > 1 {
+                    *results[t].lock().unwrap() = if team > 1 && !by_labels(wins) {
                         scan_windows_team(&panels[k], wins, team)
                     } else {
                         scan_windows(&panels[k], wins)
@@ -331,7 +577,7 @@ pub fn scan_panels(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{portable, random_panel};
+    use crate::testutil::{Rng, portable, random_panel};
     use std::collections::HashMap;
 
     /// By definition: hash each haplotype's alleles over the window.
@@ -361,7 +607,7 @@ mod tests {
                 }
                 let want = scan_windows(&p, &wins);
                 let what = format!("seed {seed}, m {m}, size {size}, portable");
-                assert_eq!(portable(|| scan_windows(&p, &wins)), want, "{what}");
+                assert_eq!(portable(|| scan_windows_pbwt(&p, &wins)), want, "{what}");
                 assert_eq!(portable(|| scan_windows_team(&p, &wins, 3)), want, "{what}");
                 for k in [2, 3, 5, 13, 64] {
                     for c in [1, 4, wins.len()] {
@@ -377,6 +623,66 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Copies of few founders with rare flips, so that long windows have
+    /// large groups as well as single haplotypes.
+    fn panel_of_copies(seed: u64, m: usize, nsites: usize) -> Panel {
+        let mut rng = Rng(seed);
+        let parent: Vec<u64> = (0..m).map(|_| rng.next() % 6).collect();
+        let rows: Vec<Vec<u8>> = (0..nsites)
+            .map(|_| {
+                let f = rng.next();
+                let flipped = |rng: &mut Rng| rng.next().is_multiple_of(200) as u8;
+                parent
+                    .iter()
+                    .map(|&q| (f >> q) as u8 & 1 ^ flipped(&mut rng))
+                    .collect()
+            })
+            .collect();
+        crate::testutil::panel(&rows.iter().map(|r| &r[..]).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn labels_equal_the_pbwt() {
+        // Steps that do and do not divide the size, blocks over 64 sites,
+        // steps larger than the window, chunks of every length.
+        let layouts = [(1, 1), (40, 10), (50, 8), (47, 9), (200, 70), (150, 150)];
+        let more = [(20, 90), (400, 50), (130, 129), (65, 64)];
+        for (seed, m) in [(1, 4), (2, 62), (3, 64), (4, 130), (5, 300), (6, 66)] {
+            let p = panel_of_copies(seed, m, 500);
+            let mut shared = 0;
+            for (size, step) in layouts.into_iter().chain(more) {
+                let wins = windows(&p, &GarudParams { size, step });
+                for c in [1, 2, 7, wins.len()] {
+                    for w in wins.chunks(c) {
+                        let got = scan_windows_labels(&p, w);
+                        let what = format!("m {m}, size {size}, step {step}, chunk {c}");
+                        assert_eq!(got, scan_windows_pbwt(&p, w), "{what}");
+                        let some = |g: &&GarudWindow| 2 < g.haplotypes && g.haplotypes < m;
+                        shared += got.iter().filter(some).count();
+                    }
+                }
+            }
+            assert!(
+                m < 60 || shared > 100,
+                "m {m}: {shared} windows with groups"
+            );
+        }
+    }
+
+    #[test]
+    fn labels_where_blocks_are_long() {
+        let by = |size: usize, step: usize| {
+            by_labels(&windows(
+                &random_panel(1, 4, 900),
+                &GarudParams { size, step },
+            ))
+        };
+        assert!(by(DEFAULT_SIZE, DEFAULT_STEP));
+        assert!(by(400, 40) && by(400, 60) && by(60, 60) && by(50, 200) && by(900, 1));
+        assert!(!by(400, 20) && !by(400, 1) && !by(400, 45) && !by(20, 200));
+        assert!(!by_labels(&[]));
     }
 
     #[test]

@@ -56,17 +56,18 @@ impl Split for GenotypePops {
     /// The pairs a split of `[left, right)` loses: [first, second, pooled].
     #[inline(always)]
     fn lost(left: usize, right: usize, pre: &Prefix) -> [u64; 3] {
-        let diff = |v: &[u32]| (v[right] - v[left]) as u64;
-        let (n, n1, n2) = ((right - left) as u64, diff(pre.ones), diff(pre.twos));
-        let (a, a1, a2) = (diff(pre.first), diff(pre.first_ones), diff(pre.first_twos));
-        let across = |n: u64, n1: u64, n2: u64| {
-            let n0 = n - n1 - n2;
-            n0 * n1 + n0 * n2 + n1 * n2
-        };
+        let (l1, r1) = (pre.ones[left] as usize, pre.ones[right] as usize);
+        let (l2, r2) = (pre.twos[left] as usize, pre.twos[right] as usize);
+        let (l0, r0) = (left - l1 - l2, right - r1 - r2);
+        let (n0, n1, n2) = ((r0 - l0) as u64, (r1 - l1) as u64, (r2 - l2) as u64);
+        let a0 = pre.first_of(0, l0, r0);
+        let a1 = pre.first_of(1, l1, r1);
+        let a2 = pre.first_of(2, l2, r2);
+        let across = |n0: u64, n1: u64, n2: u64| n0 * (n1 + n2) + n1 * n2;
         [
-            across(a, a1, a2),
-            across(n - a, n1 - a1, n2 - a2),
-            across(n, n1, n2),
+            across(a0, a1, a2),
+            across(n0 - a0, n1 - a1, n2 - a2),
+            across(n0, n1, n2),
         ]
     }
 

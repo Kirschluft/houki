@@ -77,9 +77,6 @@ pub fn counts_of(col: &[u8]) -> [usize; 3] {
 pub struct Counted {
     pub ones: Vec<u32>,
     pub twos: Vec<u32>,
-    pub first: Vec<u32>,
-    pub first_ones: Vec<u32>,
-    pub first_twos: Vec<u32>,
 }
 
 impl Counted {
@@ -89,9 +86,6 @@ impl Counted {
         Counted {
             ones: new(true),
             twos: new(A::SYMBOLS == 3),
-            first: new(A::FIRST),
-            first_ones: new(A::FIRST),
-            first_twos: new(A::FIRST_TWOS),
         }
     }
 
@@ -102,10 +96,7 @@ impl Counted {
         }
         PrefixOut {
             ones: part(&mut self.ones, at.clone()),
-            twos: part(&mut self.twos, at.clone()),
-            first: part(&mut self.first, at.clone()),
-            first_ones: part(&mut self.first_ones, at.clone()),
-            first_twos: part(&mut self.first_twos, at),
+            twos: part(&mut self.twos, at),
         }
     }
 }
@@ -120,6 +111,22 @@ pub fn portable<T>(f: impl FnOnce() -> T) -> T {
     #[cfg(not(target_arch = "x86_64"))]
     {
         f()
+    }
+}
+
+/// Run `f`, whose scans are on this thread, with every panel scanned over
+/// groups of haplotypes: to the end, and with the groups left on the way.
+pub fn over_groups(f: impl Fn()) {
+    use crate::incremental::{GroupedUse, Grouping};
+    for leave in [0, 3] {
+        let grouping = Grouping {
+            leave: Some(leave),
+            ..Grouping::ON
+        };
+        GroupedUse::take();
+        grouping.with(&f);
+        let used = GroupedUse::take();
+        assert!(used.tasks > 0 && (used.left > 0) == (leave > 0), "{used:?}");
     }
 }
 
