@@ -2152,6 +2152,70 @@ fn map_for(vcf: &Path, scale: f64, every: usize) -> String {
     map
 }
 
+/// A team of threads against one thread, from the command line, with a map
+/// and without: every pass that joins statistics, and each of them alone.
+/// With a map a team once left the integrals of the statistic counted in
+/// sites unsummed where it shared its pass with one read on the map.
+#[test]
+fn a_team_writes_what_one_thread_writes_with_a_map_too() {
+    let d = dir("team_and_map");
+    let a: String = (0..10).map(|i| format!("tsk_{i}\n")).collect();
+    let b: String = (10..20).map(|i| format!("tsk_{i}\n")).collect();
+    std::fs::write(d.join("a.txt"), a).unwrap();
+    std::fs::write(d.join("b.txt"), b).unwrap();
+    std::fs::write(d.join("m.map"), map_for(&fixture(), 2.0, 3)).unwrap();
+    let pops = ["--pop", "a.txt", "--ref-pop", "b.txt"];
+    let passes: [(&str, Vec<&str>, &[&str]); 5] = [
+        (
+            "one",
+            vec!["--ihs", "--nsl", "--ihh12"],
+            &["ihs", "nsl", "ihh12"],
+        ),
+        (
+            "unphased",
+            vec!["--ihs", "--nsl", "--unphased"],
+            &["ihs", "nsl"],
+        ),
+        (
+            "two",
+            [&["--xpehh", "--xpnsl", "--rsb"][..], &pops].concat(),
+            &["xpehh", "xpnsl", "rsb"],
+        ),
+        (
+            "rsb",
+            [&["--xpnsl", "--rsb"][..], &pops].concat(),
+            &["xpnsl", "rsb"],
+        ),
+        (
+            "two_unphased",
+            [&["--xpehh", "--xpnsl", "--rsb", "--unphased"][..], &pops].concat(),
+            &["xpehh", "xpnsl", "rsb"],
+        ),
+    ];
+    for map in [&[][..], &["--map", "m.map"][..]] {
+        for (name, stats, outs) in &passes {
+            for team in ["1", "2", "3"] {
+                let out = format!("{name}_{}_{team}", map.len());
+                let run = ["--no-norm", "--threads", "3", "--team", team, "--out", &out];
+                houki(&d, &[&stats[..], map, &run].concat());
+            }
+            for team in ["2", "3"] {
+                for stat in *outs {
+                    let read = |t: &str| {
+                        std::fs::read(d.join(format!("{name}_{}_{t}.{stat}.out", map.len())))
+                            .unwrap()
+                    };
+                    assert!(
+                        read(team) == read("1"),
+                        "{name}, {stat}, team {team}, map {}",
+                        !map.is_empty()
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_genetic_map_scales_the_integral_only() {
     // A map at exactly 2 cM per Mb, gap scaling off: the same loci, the same

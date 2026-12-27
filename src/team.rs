@@ -970,9 +970,14 @@ fn integrate_changed<M: Members>(
             counters::core_sites(1, sh.splits[c].swap(0, Ordering::Relaxed) as u64);
         }
         let core = &mut cores[c];
-        if !M::Areas::EVERY {
+        // The splits of the step go into the core's sums wherever a member
+        // has sums, also in a pass with a member that is summed stepwise
+        // and sees every change (iHS along a map beside nSL): only the
+        // skipping of a core is for passes without such a member.
+        if !M::Areas::EVERY || M::Areas::SUMS {
             let pairs = M::Rule::read(&sh.cores[c], c, committed);
-            if !M::Rule::follow(core, pairs, at) && c != newest {
+            let below = M::Rule::follow(core, pairs, at);
+            if !M::Areas::EVERY && !below && c != newest {
                 continue;
             }
         }

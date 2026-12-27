@@ -24,6 +24,9 @@ pub trait Areas<R: Rule>: Copy {
     /// Whether some statistic must see a core wherever its pairs change, and
     /// not only where they fall below what it asked for (`Rule::Until`).
     const EVERY: bool;
+    /// Whether there is anything to sum. A pair of a statistic summed
+    /// stepwise and one summed here has `EVERY` and sums both.
+    const SUMS: bool;
     /// What the sums need of a step.
     type At: Copy + Default;
     /// What a split adds, the same for every core that has the family.
@@ -51,6 +54,7 @@ pub trait Areas<R: Rule>: Copy {
 
 impl<R: Rule> Areas<R> for () {
     const EVERY: bool = true;
+    const SUMS: bool = false;
     type At = ();
     type Terms = ();
     #[inline(always)]
@@ -68,6 +72,7 @@ pub struct Area<S>(S);
 
 impl<R: Rule> Areas<R> for Area<R::Sum> {
     const EVERY: bool = false;
+    const SUMS: bool = true;
     type At = At;
     type Terms = R::Terms;
     #[inline(always)]
@@ -97,6 +102,7 @@ pub struct Latest<S> {
 
 impl<R: Rule> Areas<R> for Latest<R::Sum> {
     const EVERY: bool = false;
+    const SUMS: bool = true;
     type At = At;
     type Terms = R::Terms;
     fn open(state: &R::State, at: At) -> Latest<R::Sum> {
@@ -128,6 +134,7 @@ impl<R: Rule> Areas<R> for Latest<R::Sum> {
 
 impl<R: Rule, A: Areas<R>, B: Areas<R>> Areas<R> for (A, B) {
     const EVERY: bool = A::EVERY || B::EVERY;
+    const SUMS: bool = A::SUMS || B::SUMS;
     type At = (A::At, B::At);
     type Terms = (A::Terms, B::Terms);
     #[inline(always)]

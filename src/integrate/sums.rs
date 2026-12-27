@@ -539,7 +539,6 @@ mod tests {
     /// the statistics that do: curves summed exactly beside curves summed
     /// step by step.
     #[test]
-    #[ignore = "a team does not sum the exact curves of such a pass"]
     fn sites_and_a_map_in_one_pass_match_brute_force() {
         let _serial = many_threads();
         let gaps = Gaps::new(20_000.0, Some(48_000)).with_trunc_ok(true);
