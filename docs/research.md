@@ -331,7 +331,7 @@ Section 3.43 uses the same YRI and CEU individuals on all 22 autosomes,
 with the same filter: 8.7 million loci at MAF ≥ 0.05 in YRI and 5.9
 million in CEU.
 
-Sections 3.23 and 3.36 also use the unfiltered genotypes of the same
+Sections 3.23, 3.36 and 3.51 also use the unfiltered genotypes of the same
 birds: the 11.9 million biallelic SNPs on chromosomes 1–28 and 30–33
 that passed the GATK filters, with no frequency filter. Of their genotypes, 1.2% were
 missing. Beagle 5.5 phased them and imputed the missing ones, with 20
@@ -558,6 +558,10 @@ they use.*
   reason. Data: the simulated regions and panel scans of Section 3.40, with
   iHH12 normalised again as `--recommended` normalises it, one unphased run
   and one two-population run of their own.
+- **3.51.** The two scores of Section 3.49 on a real genome: the rank of the
+  windows at known loci, what each score's top windows are made of, their
+  agreement, and the size of the pair sharing. Data: the unfiltered chicken
+  genotypes, and neutral sets of Section 3.49.
 
 ## 3. Results
 
@@ -7835,6 +7839,294 @@ for nSL and 197 of 1,964 for iHH12.*
   regions. H12 has no normalised score and no mean, and is not in this
   experiment.
 
+### 3.51 The two old-sweep scores on a real genome
+
+Section 3.49 compared the share of long-sharing pairs with windowed diversity
+on simulated sweeps only. This experiment asked whether either holds up on a
+real genome, with its marker spacing and its missing stretches: where the
+window at a known locus ranks, what each score's top windows are made of,
+whether the two agree, how large the pair sharing is among related birds, and
+what each score costs. It used houki 1.3.0.
+
+**Data.** The unfiltered genotypes of the chickens (Section 2.4), phased
+and imputed: 98 haplotypes, chromosomes 1–28 and 30–33, 11,943,353 rows and
+9,617,271 loci at MAF ≥ 0.05, with no position on two rows. The same
+genotypes before phasing, at the same positions, give the call rates and the
+stretches without a row. Unlike the file of Table 5, this one holds the
+variants with few copies of the minor allele, which diversity and Tajima's D
+depend on: 451,297 rows with one copy, 415,825 with two and 402,644 with
+three. The spectrum is nearly flat, where a constant-size population gives
+1 : 1/2 : 1/3, and the median Tajima's D of a 100 kb window is 1.95, not near
+zero. 671,485 rows are fixed for one allele. They add nothing to pi and are
+left out of Tajima's D. The median step between rows is 39 bp. 352
+stretches of 10 kb or more, chromosome ends included, hold no row, 14.6 Mb
+together.
+
+**Scores.** `ibd25`, pi and Tajima's D are those of Section 3.49. Here
+`ibd25` is computed by hashing the loci within 25 kb of each core, and a
+locus within 25 kb of the first or last locus of its chromosome is not
+scored (7,718 loci). pi and D use every segregating row. Beside them stand
+houki's iHS, nSL and iHH12 from two scans of the panel, with the defaults and
+with `--recommended`, as the share of extreme loci, the mean score (of the
+absolute score for iHS and nSL) and the largest score of a window.
+
+**Windows.** 100 kb windows every 10 kb, inside the chromosome, for every
+score, and 50 kb windows every 10 kb for pi and D. A second grid of 100 kb
+tiles, as in houki's window files, takes for pi 50 the more extreme half. A
+100 kb window is scored if it holds at least 10 loci with an `ibd25`, a 50 kb
+window if it holds at least 10 loci. A rank is the number of windows strictly
+more extreme, plus one, over the number scored, so 0.01 is the top 1%. A
+window at a gene is the one whose centre is nearest the gene's middle.
+"Fewest loci" is the tenth of the scored windows with the smallest count of
+loci.
+
+**Callable length.** Both files hold variant rows only, so a monomorphic base
+that was read and a base that could not be read look the same. pi is divided
+by the window's length and by two stand-ins for its callable length, neither
+of them a callability mask:
+
+- A: the window less every stretch of 10 kb or more without a row. It catches
+  holes and nothing smaller.
+- B: 1 kb for each 1 kb cell holding a row that is called in at least 90% of
+  the birds. It takes a lack of variants for a lack of calls, so it can
+  divide a real loss of diversity away.
+
+**Known loci.** Gene coordinates are from the Ensembl annotation of GRCg6a.
+Rubin et al. (2010) report a sweep at TSHR (5:40,973,083–41,021,853) in
+domestic chickens, and only TSHR enters the rule. Two further genes were
+named before any score was computed and are listed beside it, TBC1D1
+(4:69,696,354–69,785,880) and BCO2 (24:6,140,063–6,160,981). No claim is
+made here that either is swept in this breed, and no finding rests on them.
+
+**Rule,** fixed before any score was computed. A candidate (`ibd25` or pi)
+holds up on this genome if (a) the window at TSHR is in its top 1% of
+windows and (b) no more than 30% of its top 1% of windows lie in the tenth
+with the fewest loci. For `ibd25` the rule reads the window mean, and the
+mean of the ten largest values is reported beside it. pi is judged per base
+pair and per callable base pair.
+
+**What was run.** The plan above, on the whole genome, with these additions.
+The share of extreme loci of iHH12 under the defaults is 1 in 4,174 windows,
+more than the 950 of a top 1%, so the comparisons with iHH12 also use its
+largest score, which the plan did not name for them. What was looked at after
+the tables were seen is marked *post hoc*. `ibd25` equals the values of
+`oldsweeps.py` and a comparison of all pairs on four stretches of the panel,
+and the tiles reproduce the counts, shares and means of houki's window files.
+
+*Table 184. Windows of each grid.*
+
+| grid | windows | scored | top 1% |
+|---|---|---|---|
+| 100 kb every 10 kb | 95,775 | 94,952 | 950 |
+| 50 kb every 10 kb | 95,935 | 94,876 | 949 |
+| 100 kb tiles | 9,593 | 9,507 | 96 |
+
+*Table 185. Rank of the window at each gene, as a top share of the scored
+windows (100 kb, and 50 kb where named). "TSHR best" is the best rank of any
+window that touches TSHR, a choice that favours the score. "Among similar"
+ranks TSHR's window within its tenth of windows by locus count. "–": a share
+of 0, tied with most windows.*
+
+| score | TSHR | TSHR best | TSHR among similar | TBC1D1 | BCO2 |
+|---|---|---|---|---|---|
+| `ibd25`, mean | 0.046 | 0.029 | 0.097 | 0.574 | 0.264 |
+| `ibd25`, top ten | 0.050 | 0.038 | 0.113 | 0.619 | 0.262 |
+| pi 100 per bp | 0.099 | 0.099 | 0.114 | 0.992 | 0.269 |
+| pi 100, callable A | 0.096 | 0.096 | 0.110 | 0.992 | 0.266 |
+| pi 100, callable B | 0.081 | 0.081 | 0.093 | 0.984 | 0.246 |
+| pi 50 per bp | 0.140 | 0.048 | 0.374 | 0.994 | 0.251 |
+| pi 50, callable A | 0.138 | 0.046 | 0.366 | 0.994 | 0.249 |
+| pi 50, callable B | 0.121 | 0.033 | 0.316 | 0.987 | 0.230 |
+| D 100 | 0.170 | 0.153 | 0.268 | 0.604 | 0.189 |
+| D 50 | 0.749 | 0.049 | 0.741 | 0.624 | 0.170 |
+| iHS share, default | 0.512 | 0.415 | 0.396 | 0.374 | 0.381 |
+| iHS mean, default | 0.175 | 0.128 | 0.202 | 0.757 | 0.295 |
+| iHS share, recommended | 0.668 | 0.493 | 0.508 | 0.569 | 0.302 |
+| nSL share, default | 0.151 | 0.124 | 0.191 | 0.771 | 0.445 |
+| nSL mean, default | 0.060 | 0.053 | 0.103 | 0.741 | 0.552 |
+| nSL share, recommended | 0.119 | 0.095 | 0.160 | 0.731 | 0.290 |
+| iHH12 share, default | – | 0.067 | – | – | – |
+| iHH12 largest, default | 0.096 | 0.080 | 0.200 | 0.409 | 0.512 |
+| iHH12 mean, recommended | 0.078 | 0.068 | 0.152 | 0.364 | 0.583 |
+
+*Table 186. The two tiles over TSHR, rank as a top share of the 9,507 scored
+tiles.*
+
+| score | 40.9–41.0 Mb | 41.0–41.1 Mb |
+|---|---|---|
+| `ibd25`, mean | 0.029 | 0.196 |
+| pi 100 per bp | 0.157 | 0.175 |
+| pi 100, callable A | 0.154 | 0.172 |
+| pi 100, callable B | 0.135 | 0.153 |
+| pi 50, more extreme half | 0.182 | 0.066 |
+
+*Table 187. What each score's top 1% of windows is made of: the share in the
+tenth of windows with the fewest loci, with the fewest rows and with the
+lowest call rate, and the share that holds 10 kb or more without a row.
+"Regions" counts the top windows after joining those that overlap or touch.*
+
+| score | regions | fewest loci | fewest rows | lowest call rate | 10 kb without rows | median loci |
+|---|---|---|---|---|---|---|
+| all 100 kb windows | – | 0.10 | 0.10 | 0.10 | 0.02 | 1,041 |
+| `ibd25`, mean | 71 | 0.50 | 0.29 | 0.06 | 0.03 | 458 |
+| `ibd25`, top ten | 58 | 0.55 | 0.35 | 0.10 | 0.05 | 431 |
+| pi 100 per bp | 115 | 1.00 | 0.99 | 0.62 | 0.46 | 77 |
+| pi 100, callable A | 108 | 1.00 | 0.99 | 0.52 | 0.26 | 82 |
+| pi 100, callable B | 94 | 1.00 | 0.98 | 0.25 | 0.06 | 113 |
+| D 100 | 105 | 0.73 | 0.52 | 0.32 | 0.20 | 280 |
+| iHH12 largest, default | 12 | 0.50 | 0.35 | 0.04 | 0.02 | 461 |
+| iHS share, recommended | 63 | 0.09 | 0.04 | 0.04 | 0.01 | 850 |
+| nSL share, recommended | 90 | 0.23 | 0.14 | 0.08 | 0.03 | 722 |
+| iHH12 mean, recommended | 18 | 0.26 | 0.12 | 0.01 | 0.00 | 623 |
+| all 50 kb windows | – | 0.10 | 0.10 | 0.10 | 0.01 | 516 |
+| pi 50 per bp | 227 | 1.00 | 0.98 | 0.66 | 0.41 | 34 |
+| pi 50, callable A | 217 | 1.00 | 0.98 | 0.57 | 0.25 | 36 |
+| pi 50, callable B | 168 | 1.00 | 0.95 | 0.23 | 0.03 | 54 |
+| D 50 | 220 | 0.77 | 0.50 | 0.32 | 0.13 | 116 |
+
+*Table 188. Agreement over the 100 kb windows: the share of one score's top
+1% that is in the other's (0.01 by chance) and the Spearman correlation over
+all scored windows.*
+
+| pair | overlap | rho |
+|---|---|---|
+| `ibd25` mean and pi 100 per bp | 0.06 | 0.50 |
+| `ibd25` mean and pi 100, callable A | 0.07 | 0.50 |
+| `ibd25` mean and pi 100, callable B | 0.11 | 0.58 |
+| `ibd25` mean and iHH12 largest, default | 0.43 | 0.91 |
+| `ibd25` mean and iHH12 mean, recommended | 0.48 | 0.89 |
+| pi 100 per bp and iHH12 largest, default | 0.05 | 0.50 |
+| pi 100 per bp and iHH12 mean, recommended | 0.00 | 0.32 |
+| `ibd25` mean and locus count | – | −0.45 |
+| pi 100 per bp and locus count | – | −0.95 |
+
+*Table 189. `ibd25` per locus on the panel and on neutral regions of Section
+3.49, simulated again from its seeds (98 haplotypes of the panel; 100, over
+100 replicates, in each simulated set). The last set is not one of Section
+3.49: its mutation rate is four times higher.*
+
+| | loci per Mb | median | SD | 99% | 99.9% | largest |
+|---|---|---|---|---|---|---|
+| panel | 10,010 | 0.155 | 0.091 | 0.470 | 0.649 | 1.000 |
+| neutral, deCODE map | 1,521 | 0.094 | 0.039 | 0.213 | 0.296 | 0.428 |
+| neutral, uniform | 1,525 | 0.075 | 0.022 | 0.154 | 0.205 | 0.339 |
+| neutral, uniform, denser | 6,096 | 0.045 | 0.009 | 0.074 | 0.101 | 0.133 |
+
+*Table 190. The work of each score on this genome, as counts. Nothing was
+timed.*
+
+| | `ibd25` | pi and Tajima's D |
+|---|---|---|
+| rows read | 11,943,353 | 11,943,353 |
+| rows used | 9,617,271 loci | 11,271,868 segregating rows |
+| per row | 98 haplotypes, two sides | one addition (D: one more count) |
+| sites within 25 kb, per core and side | mean 298, at most 1,422 | – |
+| the same, summed over cores and sides | 5.74 × 10⁹ | – |
+| splits per core and side | mean 23.4 | – |
+| pairs behind a value | 4,753, from group sizes | none |
+| needs site order and phase | yes | no |
+
+*Table 191. The rule.*
+
+| candidate | (a) TSHR in the top 1% | (b) at most 30% in the fewest loci | holds up |
+|---|---|---|---|
+| `ibd25`, mean | no: 4,377 of 94,952 (4.6%) | no: 50% | no |
+| `ibd25`, top ten | no: 4,726 (5.0%) | no: 55% | no |
+| pi 100 per bp | no: 9,438 (9.9%) | no: 100% | no |
+| pi 100, callable A | no: 9,151 (9.6%) | no: 100% | no |
+| pi 100, callable B | no: 7,665 (8.1%) | no: 100% | no |
+| pi 50 per bp / A / B | no: 14.0 / 13.8 / 12.1% | no: 100% each | no |
+
+**Findings.**
+
+- **Neither candidate holds up by the rule** (Table 191). No score puts any
+  window touching TSHR in its top 1%, houki's own included (Table 185), so
+  the outcome of part (a) does not depend on how the window is placed.
+  `ibd25` comes nearest, at 0.029 for its best window. houki's own window
+  files put neither tile over TSHR in their top 5% for any statistic.
+- TSHR's window is well read: 1,093 rows, 519 loci, 99.7% of genotypes called
+  and no stretch of 10 kb without a row. Its `ibd25` is 0.372 (median of
+  windows 0.170, edge of the top 1% 0.490) and its pi 0.00157 per bp (median
+  0.00365, edge 0.00038). Both lean the way a sweep would, and neither is
+  extreme. This agrees with Section 3.10.
+- *Post hoc:* `ibd25` has no peak at TSHR. It is 0.32 to 0.48 in every tile
+  from 39.5 to 41.0 Mb, at the edge of the block of Section 3.10, and higher
+  in the tile at 40.5 Mb (0.48) than in the two over the gene (0.41 and 0.25).
+- **The top windows of pi are the windows with few markers** (Table 187). All
+  of them lie in the tenth with the fewest loci, and the rank correlation of
+  pi 100 with the locus count is −0.95 (Table 188). 62% are also in the lowest
+  tenth by call rate and 46% hold 10 kb without a row: much of this is data
+  that is missing, not diversity that is lost. Dividing by the callable
+  length lowers both (B: 25% and 6%) and leaves the share with few loci as it
+  is.
+- Without the minimum of loci, 85% of the top 1% of pi 100 would be windows
+  left unscored here, among them 728 that hold no row at all.
+- **The top of `ibd25` is sparse but well called**: half of it in the tenth
+  with the fewest loci, 6% in the lowest tenth by call rate, 3% with 10 kb
+  without a row. iHH12's largest score under the defaults, without density
+  normalisation, has the same share with few loci (0.50). Its mean score
+  under `--recommended`, density-normalised, has 0.26. The two differ in the
+  window summary as well as in the normalisation. `ibd25` was not normalised
+  by density.
+- **What a marker is decides part (b) for one score.** Counted as rows and
+  not as loci, `ibd25`'s window mean would pass part (b) narrowly (29.5%), its
+  top ten mean would not (35%), and pi would not (95% or more). The rule
+  counts loci, and part (a) fails either way.
+- *Post hoc:* 335 of the 950 top windows by `ibd25`'s mean lie in
+  chromosome 5 from 34 to 41.1 Mb, which holds 0.7% of all windows.
+- **The two candidates share few top windows** (6%, Table 188). Over the
+  genome they correlate at 0.50, more than the region scores of neutral
+  simulations did (rank correlation 0.30 to 0.39, Table 170). Both correlate
+  with the locus count, which may explain part of it.
+- **`ibd25` is close to iHH12 on this panel** (rho 0.89 and 0.91). In
+  Section 3.49 the two differed most on old sweeps. 81% of `ibd25`'s top
+  windows are among the 4,174 where iHH12's share of extreme loci is 1.
+- Taking pi from the calls before phasing, without imputation, changes
+  little: rho 0.9998 with pi from the imputed genotypes, and 91% of the top
+  1% shared.
+- **The pair sharing is high but has a tail** (Table 189). The median is 1.7
+  to 2.1 times that of Section 3.49's neutral sets and the SD 2.3 to 4.2
+  times. 0.64% of loci exceed 0.5 and 8 loci exceed 0.9. The two haplotypes of
+  one bird share about as much as any two (median 0.163 against 0.155).
+- The score has no one level across chromosomes: more than half of the loci
+  of chromosomes 16 and 30–33 are below 0.01, and the median of chromosome 24
+  is 0.30. 3.2% of all loci are below 0.01.
+
+**What the rule cannot show.**
+
+- It rests on one locus. That locus cannot tell a weak score from a sweep
+  that left little trace in this breed: every score misses TSHR, which fits
+  both. Whether the panel carries the swept haplotype was not looked up.
+- No window at TSHR is in the top 1% of any score, houki's own included, so
+  there is no score here that is known to find it.
+- Part (b) counts against pi almost by construction. pi is a sum over
+  markers, so a true sweep also lands among the sparse windows. The part
+  cannot separate variants that were lost from variants that were not read.
+  The call rates and the stretches without rows can in part, and they say
+  many were not read.
+- *Post hoc:* among the 85,456 windows outside the sparsest tenth by loci,
+  TSHR's window would rank 0.013 by pi 100 (0.011 with callable B) and 0.033
+  by `ibd25`. That is near the line for pi, but the filter was picked after
+  the result was seen, and it would also drop strong sweeps.
+
+**What the simulations of Section 3.49 did not show.** Both scores need a
+floor on the rows or loci of a window, or holes fill the top, and a
+genome-wide ranking favours sparse windows. pi needs a callable length from
+outside a variant-only file (a mask or a file of all sites), rows below the
+MAF, and a file that keeps the variants with few copies. `ibd25` has no full
+side within 25 kb of a chromosome's end, counts a side that holds no other
+locus as fully shared (286 cases, chromosome ends included), and has no rule
+for gaps. 25 kb spans 298 loci a side on this panel, so genotype and phase
+errors have more chances to break a shared stretch than in Section 3.49's
+panels.
+
+**Not run.** No check of the TSHR haplotype and no recombination map.
+Reference gaps, depth, mappability, genotype qualities and chromosome Z were
+not looked at. `ibd25` was not run with density normalisation, with a rule for
+gaps, at another length than 25 kb or on a subset of less related birds, and
+the effect of phasing and imputation errors on it was not measured. No second
+genome was used.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.** In most
@@ -8187,6 +8479,17 @@ and its run time at 64 parallel jobs unless stated.*
   under `bench/results/simnull_script/`, which must still hold their `sim/`
   trees, and needs the chicken panel and the 1000 Genomes panel of
   Section 2.4.
+- **3.51.** `python -I prototype/evaluation/oldsweeps_real.py --root
+  bench/results/oldsweeps_real STEP`, on the unfiltered genotypes of Section
+  2.4, with `STEP` in turn `extract --phased data/ixworth.phased.vcf.gz
+  --calls data/ixworth.filtered.vcf.gz`, `ibd`, `scan --phased
+  data/ixworth.phased.vcf.gz --houki <houki>`, `windows`, `analyse`, `extra`,
+  `check --calls data/ixworth.filtered.vcf.gz` and `sim`. The tables are
+  written to `tables/` under the root: `scored.tsv` (Table 184), `loci_*.tsv`
+  (185, 186), `top_*.tsv` (187), `overlap_*.tsv` and `spearman_*.tsv` (188),
+  `ibd25_distribution.tsv` and `sim_ibd25.tsv` (189), `cost.tsv` and
+  `rows.tsv` (190) and `loci_*.tsv` with `top_slide*.tsv` (191). The other
+  files there hold the numbers of the text.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
@@ -8293,9 +8596,15 @@ every power value with its confidence interval, AUC and localisation, at
   windowed diversity are equal on old complete sweeps at 2,000 generations
   and differ on either side of that age: the pairs ahead at 500 and 1,000
   generations, diversity ahead at 4,000 (Tables 160 to 165). Diversity takes
-  a mutation rate halved over 200 kb for a sweep (Table 169), and neither was
-  tried on a real genome, with errors, or with windows divided by callable
-  length.
+  a mutation rate halved over 200 kb for a sweep (Table 169). On a real
+  genome neither puts the one established locus in its top 1% of windows, and
+  nor does any statistic of houki (Section 3.51). Which score would find an
+  old sweep there is not known, since one locus was all that could be
+  tested. Also
+  open are pi with a callability mask or from a file of all sites, the share
+  of pairs normalised by marker density, with a rule for gaps, at other
+  lengths or on less related birds, and what genotype and phase errors do to
+  either score.
 - **How to rank a window.** The mean of the absolute normalised score ranks
   windows of unphased iHS and nSL better than the share of extreme loci at
   100 haplotypes and no better at 1,000, and it ranks the two-population
