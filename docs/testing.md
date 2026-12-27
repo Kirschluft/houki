@@ -447,12 +447,18 @@ statistic, and every build's five runs had a range of their own. Neither a
 common sign across statistics nor disjoint ranges can therefore tell a
 real change from layout.
 
-Compare instruction counts only between builds with the same flags. A
-build with `RUSTFLAGS="-C llvm-args=-align-loops=64"` runs 0.7–1.5% more
-instructions, for the alignment padding, and still moves cycles by about
-0.5% with its layout. Such builds, each in its own `--target-dir`, give a
-second layout sample when the changed phase itself moved. They do not
-remove the layout effect.
+Compare instruction counts only between builds with the same flags. On
+x86-64 every build starts its loops at multiples of 64 bytes
+(`.cargo/config.toml`), so that no short loop ends across a cache line:
+the scan by groups of haplotypes has loops of about 34 bytes, and a build
+that happened to put them across a line scanned 1,000,000 haplotypes an
+eighth slower. `make check` reads the binary to see that the loops are
+where they should be (`scripts/check_layout.py`), and so do CI and the
+release workflow. The alignment costs 0.7–1.5% more instructions, for the
+padding, and a build still moves cycles by about 0.5% with its layout. A
+build with `RUSTFLAGS=" "`, in its own `--target-dir`, leaves the loops
+where they fall and gives a second layout sample when the changed phase
+itself moved.
 
 For other statistics, panels, thread counts or team sizes, `bench/grid.py`
 runs any binaries over a grid of them, round-robin. It reports each

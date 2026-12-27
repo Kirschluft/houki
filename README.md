@@ -119,7 +119,12 @@ cargo install --locked --path .   # installs houki into ~/.cargo/bin
 ```
 
 or `cargo build --release`, which leaves the binary in
-`target/release/houki`.
+`target/release/houki`. On x86-64 the checkout's `.cargo/config.toml`
+makes the compiler start every loop at a multiple of 64 bytes, which the
+scan of wide panels needs for its full speed. If you set `RUSTFLAGS`
+yourself, it replaces that setting, so add `-C llvm-args=-align-loops=64`
+to it. `python3 scripts/check_layout.py target/release/houki` says whether
+a build has it (it needs `objdump`).
 
 **With [nix](https://nixos.org).** `nix develop` opens a shell with the
 Rust toolchain and everything the tests, benchmarks and evaluations use,

@@ -56,6 +56,13 @@ follow [Semantic Versioning](https://semver.org/).
   haplotypes with a reach of 5 Mb scans in less than half the time. On
   very long curves that is up to about 700 MB at 44 tasks.
 - Normalisation counts the extreme loci while it writes the rows.
+- On x86-64 a build from a checkout starts every loop at a multiple of 64
+  bytes (`.cargo/config.toml`), and so do the release binaries. The scan
+  by groups of haplotypes has loops of about 34 bytes, and where a build
+  happened to put them across a cache line, it scanned 1,000,000
+  haplotypes up to an eighth slower. A build that sets `RUSTFLAGS` has to
+  add `-C llvm-args=-align-loops=64` itself
+  ([README](README.md#install)).
 
 ### Output
 

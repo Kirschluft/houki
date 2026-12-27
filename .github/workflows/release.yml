@@ -36,11 +36,11 @@ jobs:
           - name: linux-x86_64
             target: x86_64-unknown-linux-gnu
             os: ubuntu-22.04
-            rustflags: -C target-feature=+crt-static
+            static: true
           - name: linux-arm64
             target: aarch64-unknown-linux-gnu
             os: ubuntu-22.04-arm
-            rustflags: -C target-feature=+crt-static
+            static: true
           - name: macos-x86_64
             target: x86_64-apple-darwin
             os: macos-15-intel
@@ -52,14 +52,12 @@ jobs:
           - name: windows-x86_64
             target: x86_64-pc-windows-msvc
             os: windows-2022
-            rustflags: -C target-feature=+crt-static
+            static: true
           - name: windows-arm64
             target: aarch64-pc-windows-msvc
             os: windows-11-arm
-            rustflags: -C target-feature=+crt-static
+            static: true
     runs-on: ${{ matrix.os }}
-    env:
-      RUSTFLAGS: ${{ matrix.rustflags }}
     steps:
       # The test fixtures are compared byte for byte: no CRLF on Windows.
       - name: Check out with LF line endings
@@ -79,6 +77,15 @@ jobs:
             echo "tag $TAG does not match Cargo.toml version $version" >&2
             exit 1
           fi
+      # Not through RUSTFLAGS: the variable would replace the flags of
+      # .cargo/config.toml, which align the loops, where an entry for the
+      # target is added to them.
+      - name: Link the C runtime in
+        if: matrix.static
+        shell: bash
+        run: |
+          printf '\n[target.%s]\nrustflags = ["-C", "target-feature=+crt-static"]\n' \
+            "${{ matrix.target }}" >> .cargo/config.toml
       - name: Test
         run: cargo test --locked --release --target ${{ matrix.target }}
       - name: Build
@@ -100,6 +107,12 @@ jobs:
             Windows) bin=$bin.exe ;;
           esac
           "$bin" --version
+      # The binary that is shipped, read back: its loops start at
+      # multiples of 64 bytes. Checked where objdump is at hand; the other
+      # x86-64 targets take the same flags from the same file.
+      - name: The scan's loops are aligned
+        if: matrix.name == 'linux-x86_64'
+        run: python3 scripts/check_layout.py target/${{ matrix.target }}/release/houki
       - name: Package
         shell: bash
         run: |

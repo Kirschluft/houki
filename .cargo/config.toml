@@ -1,0 +1,13 @@
+# Every loop starts at a multiple of 64 bytes, the size of a cache line.
+# Without this, where a loop lies follows from everything before it in the
+# program, and the scan of a wide panel is up to an eighth slower in a
+# build whose shortest loops happen to end across a line (docs/testing.md,
+# "Is this change faster?"). `make check-layout` reads the binary to see
+# that it holds.
+#
+# The environment variable RUSTFLAGS replaces these flags, even when it is
+# empty, so a build that sets it has to repeat them. Further flags for one
+# target go into a [target.<triple>] entry, which is added to these, as
+# .github/workflows/release.yml does for the C runtime.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-C", "llvm-args=-align-loops=64"]

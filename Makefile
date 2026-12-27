@@ -20,7 +20,7 @@ SELSCAN_DIR     := vendor/selscan-$(SELSCAN_VERSION)
 SELSCAN         := $(SELSCAN_DIR)/src/selscan
 RESULTS  := bench/results
 
-.PHONY: all build check check-fuzz test test-rust test-spin test-oracle test-bench test-eval test-slim eval eval-slim eval-errors eval-cutoffs eval-rmaps fmt fmt-check lint lint-strict \
+.PHONY: all build check check-layout check-fuzz test test-rust test-spin test-oracle test-bench test-eval test-slim eval eval-slim eval-errors eval-cutoffs eval-rmaps fmt fmt-check lint lint-strict \
         test-counters test-trace golden golden-exact golden-units golden-write golden-commit \
         bench bench-work bench-work-write bench-standard bench-large bench-real baseline simgenome \
         panels selscan tools refresh docs docs-check venv hooks clean distclean help
@@ -41,7 +41,7 @@ build:
 # EVAL_STAMP is defined here: make expands a rule's prerequisites as it reads
 # the rule, so a later definition left check without it.
 EVAL_STAMP := target/test-eval.stamp
-check: fmt-check lint-strict test-rust test-oracle test-bench $(EVAL_STAMP) docs-check
+check: fmt-check lint-strict test-rust check-layout test-oracle test-bench $(EVAL_STAMP) docs-check
 
 ## test           fast correctness suite: Rust tests, the oracle, the A/B decision rule, the evaluation scripts
 test: test-rust test-oracle test-bench test-eval
@@ -51,6 +51,11 @@ test: test-rust test-oracle test-bench test-eval
 test-rust:
 	$(CARGO) test --release
 	$(CARGO) test --lib
+
+## check-layout   the loops of the scan by groups start at multiples of 64 bytes in
+##                target/release/houki, as .cargo/config.toml asks (x86-64 only)
+check-layout: build
+	$(PY) -I scripts/check_layout.py target/release/houki
 
 ## test-spin      the unit tests with team members spinning at barriers, as in a run;
 ##                before a release, on a quiet machine (spinning teams oversubscribe a busy one)
