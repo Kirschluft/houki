@@ -1667,6 +1667,7 @@ mod tests {
                     from: 0,
                     leave: Some(leave),
                     narrow,
+                    ..Grouping::AUTO
                 };
                 for threads in [1, 2, 3, 8, 22, 44] {
                     let panels = std::slice::from_ref(&p);

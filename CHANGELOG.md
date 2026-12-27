@@ -31,6 +31,15 @@ follow [Semantic Versioning](https://semver.org/).
   500 samples or more, blocks whose genotypes are all `0|0`, `0|1`, `1|0`
   or `1|1` are read without writing out their text. The outputs are
   unchanged.
+- With `--pops`, the chunks of every population are scanned from one
+  queue, so many small populations use all threads. Every panel now stays
+  in memory until the last population is scanned, and the log has one
+  scan time for all populations.
+- A scan by groups of haplotypes holds up to 16 MB of alleles whatever the
+  panel's width, so it keeps its groups on long curves. A sweep of 20,000
+  haplotypes with a reach of 5 Mb scans in less than half the time. On
+  very long curves that is up to about 700 MB at 44 tasks.
+- Normalisation counts the extreme loci while it writes the rows.
 
 ### Output
 

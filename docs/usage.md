@@ -686,7 +686,8 @@ so a run that stops on an error still leaves a log that says why.
 
 A run with `--pops` prints one Input table with a row for each population
 and one Results table for each statistic. The Input block of each
-population, its most extreme windows and its scan times are in the log.
+population, its most extreme windows and its chunks are in the log. The
+populations are scanned together, so the scan has one time for all.
 A warning or hint that several populations raise with the same text
 appears once. It names those populations, unless all of them raised it.
 

@@ -70,6 +70,9 @@ pub struct Grouping {
     /// Slots up to which labels take 16 bits, at most `NARROW` (tests set
     /// fewer).
     pub narrow: usize,
+    /// Words of `Grouped::alleles` a scan may hold on any panel; wider ones
+    /// may hold `ALLELE_WORDS` a haplotype.
+    pub words: usize,
 }
 
 /// Slots a 16-bit label can name.
@@ -97,6 +100,10 @@ impl Grouping {
         from: 2_000,
         leave: None,
         narrow: NARROW,
+        // 16 MB a task. A reach of 5 Mb on 20,000 haplotypes, no curve done
+        // before it, comes to 8 MB, and the plain scan takes 2.4 times as
+        // long there (4.4 against 1.85 s at one thread).
+        words: 1 << 21,
     };
     /// Never by groups.
     pub const OFF: Grouping = Grouping {
@@ -198,9 +205,10 @@ thread_local! {
 const MERGE_SHARE: usize = 13;
 
 /// Words of alleles (`Kept::classes`) a haplotype, beyond which a scan leaves its
-/// groups as when they are too many: 64 bytes, three times what the plain
-/// engine works on. Only curves over tens of thousands of sites, or over
-/// thousands with nearly a sixth of the haplotypes in groups, come to that.
+/// groups as when they are too many, unless `Grouping::words` allows more: 64
+/// bytes, three times what the plain engine works on. Only curves over tens of
+/// thousands of sites, or over thousands with nearly a sixth of the haplotypes
+/// in groups, come to that.
 const ALLELE_WORDS: usize = 8;
 
 /// What a step reads of a group, by slot, in one record: the carriers of the
@@ -445,8 +453,9 @@ impl<R: GroupRule, A: Areas<R>> Grouped<R, A> {
     #[inline(always)]
     pub fn crowded(&self) -> bool {
         let leave = self.grouping.leave.unwrap_or(R::LEAVE);
+        let words = self.grouping.words;
         self.groups() * leave > self.m
-            || leave > 0 && self.kept.classes.len() * self.slots > ALLELE_WORDS * self.m
+            || leave > 0 && self.kept.classes.len() * self.slots > words.max(ALLELE_WORDS * self.m)
     }
 
     /// What this scan did, `left` if it goes on without groups.
@@ -1065,6 +1074,7 @@ mod tests {
         for (leave, at) in [(0, None), (1, Some(512))] {
             let grouping = Grouping {
                 leave: Some(leave),
+                words: 0,
                 ..Grouping::ON
             };
             let mut g = Grouped::<Alleles>::new(&p, grouping);

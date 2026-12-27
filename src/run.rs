@@ -463,7 +463,8 @@ pub fn scan(spec: &ScanSpec, log: &mut RunLog) -> Result<(), String> {
             if !scorable(spec, read, &loaded.panels, log) {
                 continue;
             }
-            passes.extend(scan_read(spec, read, &loaded.panels, log)?);
+            let n = loaded.panels.len();
+            passes.extend(scan_reads(spec, &[(read, 0..n)], &loaded.panels, log)?);
         }
     }
     if passes.is_empty() {
@@ -558,15 +559,37 @@ fn scan_populations(
         log.detail_section(format!("Input for {}", name(read)));
         log.detail_block(&l.input);
     }
+    // Every population's panels in one queue, POPULATIONS_AT_ONCE of them.
     let mut passes = Vec::new();
-    for (read, l) in spec.reads.iter().zip(loaded) {
-        log.set_scope(read.name.as_deref());
-        if scorable(spec, read, &l.panels, log) {
-            passes.extend(scan_read(spec, read, &l.panels, log)?);
+    let mut loaded = spec.reads.iter().zip(loaded).peekable();
+    while loaded.peek().is_some() {
+        let (mut panels, mut reads) = (Vec::new(), Vec::new());
+        for (read, l) in loaded.by_ref().take(POPULATIONS_AT_ONCE) {
+            log.set_scope(read.name.as_deref());
+            if scorable(spec, read, &l.panels, log) {
+                let from = panels.len();
+                panels.extend(l.panels);
+                reads.push((read, from..panels.len()));
+            }
+            log.set_scope(None);
         }
-        log.set_scope(None);
+        if !reads.is_empty() {
+            passes.extend(scan_reads(spec, &reads, &panels, log)?);
+        }
     }
     Ok(passes)
+}
+
+/// Populations whose chunks share one queue: each holds its output files
+/// open for as long.
+const POPULATIONS_AT_ONCE: usize = 128;
+
+/// One read's part of a pass: its statistics, one output file each, and its
+/// panels among those scanned.
+struct Job<'a> {
+    population: Option<&'a str>,
+    stats: Vec<&'a StatSpec>,
+    panels: std::ops::Range<usize>,
 }
 
 /// The Input section of --pops: a row per population, from its block's rows.
@@ -596,16 +619,35 @@ fn input_grid(reads: &[ReadSpec], loaded: &[Loaded]) -> Grid {
     g
 }
 
-/// The passes over one read's panels: iHS and nSL in one, and XP-EHH,
-/// XP-nSL and Rsb in one, unless --separate-passes.
-fn scan_read(
+/// The passes over the panels of `reads`, which have the same statistics
+/// with the same parameters, each its range of `panels`: iHS and nSL in one,
+/// and XP-EHH, XP-nSL and Rsb in one, unless --separate-passes. A pass takes
+/// every read's chunks from one queue, so that many small panels keep the
+/// threads busy without chunks that rescan each other's sites.
+fn scan_reads<'a>(
     spec: &ScanSpec,
-    read: &ReadSpec,
+    reads: &[(&'a ReadSpec, std::ops::Range<usize>)],
     panels: &[Panel],
     log: &mut RunLog,
 ) -> Result<Vec<Pass>, String> {
     let mut passes = Vec::new();
-    let population = read.name.as_deref();
+    let read = reads[0].0;
+    // Every read's part in a pass of the statistics `of` (of the first read).
+    let jobs = |of: &[&StatSpec]| -> Vec<Job<'a>> {
+        let at = |st: &&StatSpec| read.stats.iter().position(|x| std::ptr::eq(x, *st));
+        let at: Vec<usize> = of.iter().map(|st| at(st).expect("its own")).collect();
+        let job = |(read, panels): &(&'a ReadSpec, std::ops::Range<usize>)| {
+            debug_assert!(at.iter().zip(of).all(|(&i, st)| {
+                format!("{:?}", read.stats[i].stat) == format!("{:?}", st.stat)
+            }));
+            Job {
+                population: read.name.as_deref(),
+                stats: at.iter().map(|&i| &read.stats[i]).collect(),
+                panels: panels.clone(),
+            }
+        };
+        reads.iter().map(job).collect()
+    };
     // iHH12 counts its own families (`IncrementalTop`) and window
     // statistics read the PBWT only: passes of their own, after the others
     // (their order in the run).
@@ -622,8 +664,7 @@ fn scan_read(
             };
             passes.extend(run_pass(
                 spec,
-                population,
-                &[*a, *b, *c],
+                &jobs(&[*a, *b, *c]),
                 &XpJointRsb { xpehh, xpnsl, rsb },
                 panels,
                 log,
@@ -636,8 +677,7 @@ fn scan_read(
             };
             passes.extend(run_pass(
                 spec,
-                population,
-                &[*a, *b],
+                &jobs(&[*a, *b]),
                 &XpRsb { xp, rsb },
                 panels,
                 log,
@@ -651,8 +691,7 @@ fn scan_read(
             };
             passes.extend(run_pass(
                 spec,
-                population,
-                &[*a, *b],
+                &jobs(&[*a, *b]),
                 &IhsNsl { ihs, nsl },
                 panels,
                 log,
@@ -665,8 +704,7 @@ fn scan_read(
             };
             passes.extend(run_pass(
                 spec,
-                population,
-                &[*a, *b],
+                &jobs(&[*a, *b]),
                 &XpJoint { xpehh, xpnsl },
                 panels,
                 log,
@@ -675,13 +713,13 @@ fn scan_read(
         stats => {
             for stat in stats {
                 passes.extend(match stat.stat {
-                    Stat::Ihs(prm) => run_pass(spec, population, &[*stat], &prm, panels, log)?,
-                    Stat::Nsl(prm) => run_pass(spec, population, &[*stat], &prm, panels, log)?,
+                    Stat::Ihs(prm) => run_pass(spec, &jobs(&[*stat]), &prm, panels, log)?,
+                    Stat::Nsl(prm) => run_pass(spec, &jobs(&[*stat]), &prm, panels, log)?,
                     Stat::XpEhh(prm) | Stat::XpNsl(prm) => {
-                        run_pass(spec, population, &[*stat], &prm, panels, log)?
+                        run_pass(spec, &jobs(&[*stat]), &prm, panels, log)?
                     }
-                    Stat::Unphased(prm) => run_pass(spec, population, &[*stat], &prm, panels, log)?,
-                    Stat::Rsb(prm) => run_pass(spec, population, &[*stat], &prm, panels, log)?,
+                    Stat::Unphased(prm) => run_pass(spec, &jobs(&[*stat]), &prm, panels, log)?,
+                    Stat::Rsb(prm) => run_pass(spec, &jobs(&[*stat]), &prm, panels, log)?,
                     Stat::Ihh12(_) | Stat::H12(_) => unreachable!("scanned apart"),
                 });
             }
@@ -689,10 +727,16 @@ fn scan_read(
     }
     for st in own {
         match st.stat {
-            Stat::Ihh12(prm) => {
-                passes.extend(run_pass(spec, population, &[st], &prm, panels, log)?)
+            Stat::Ihh12(prm) => passes.extend(run_pass(spec, &jobs(&[st]), &prm, panels, log)?),
+            Stat::H12(prm) => {
+                for job in jobs(&[st]) {
+                    let of = &panels[job.panels];
+                    let st = job.stats[0];
+                    log.set_scope(job.population);
+                    passes.push(garud_pass(spec, job.population, st, &prm, of, log)?);
+                    log.set_scope(None);
+                }
             }
-            Stat::H12(prm) => passes.push(garud_pass(spec, population, st, &prm, panels, log)?),
             _ => unreachable!("only iHH12 and H12 are scanned apart"),
         }
     }
@@ -850,11 +894,18 @@ fn finish_run(spec: &ScanSpec, passes: &[Pass], t0: Instant, t_load: f64, log: &
     }
     log.block(&b);
     if per_population {
+        // Populations scanned from one queue have no times of their own.
+        let own = scans.clone().all(|p| p.scan > 0.0);
         let mut b = Block::new();
         for p in scans {
-            b.row("scan", seconds(p.scan + p.write), scan_row(p));
+            let time = if own {
+                seconds(p.scan + p.write)
+            } else {
+                "-".into()
+            };
+            b.row("scan", time, scan_row(p));
         }
-        log.detail_section("Scan time by population");
+        log.detail_section("Scan by population");
         log.detail_block(&b);
     }
 
@@ -1214,8 +1265,7 @@ fn writer_cap(threads: usize) -> usize {
 /// chunks counted on the first.
 fn run_pass<S>(
     spec: &ScanSpec,
-    population: Option<&str>,
-    stats: &[&StatSpec],
+    jobs: &[Job],
     s: &S,
     panels: &[Panel],
     log: &mut RunLog,
@@ -1224,9 +1274,12 @@ where
     S: Statistic,
     S::Out: Outputs,
 {
+    let (population, stats) = (jobs[0].population, &jobs[0].stats[..]);
     debug_assert_eq!(stats.len(), <S::Out as Outputs>::N);
     let names: Vec<&str> = stats.iter().map(|st| st.stat.name()).collect();
-    let label = if stats.len() > 1 {
+    let label = if jobs.len() > 1 {
+        format!("{} populations {}: ", jobs.len(), names.join("+"))
+    } else if stats.len() > 1 {
         format!("{}: ", named(population, &names.join("+")))
     } else {
         label(spec, population, names[0])
@@ -1236,17 +1289,24 @@ where
     let t_scan_start = Instant::now();
     let schedule = Schedule::of(panels, s, spec.threads, spec.team, Machine::detect());
     let t_plan = t_scan_start.elapsed().as_secs_f64();
-    let chunks: usize = schedule.plans.iter().map(|plan| plan.ranges.len()).sum();
-    log.detail(plan_line(&label, &schedule, panels));
+    log.detail(plan_line(&label, &schedule, panels, jobs.len()));
 
-    let mut files = open_outputs(stats)?;
-    let keep: Vec<Keep> = stats.iter().map(|st| Keep::new(st, panels)).collect();
+    // Every job's files, and what it keeps, one per statistic.
+    let all_stats: Vec<&StatSpec> = jobs.iter().flat_map(|j| j.stats.iter().copied()).collect();
+    let mut files = open_outputs(&all_stats)?;
+    let keep: Vec<Vec<Keep>> = jobs
+        .iter()
+        .map(|j| {
+            let of = &panels[j.panels.clone()];
+            j.stats.iter().map(|st| Keep::new(st, of)).collect()
+        })
+        .collect();
     let n: usize = panels.iter().map(|p| p.score.len()).sum();
     let progress = Progress::start("scanning sites", n);
     let times = spec.trace_chunks.as_ref().map(|_| Mutex::new(Vec::new()));
     let cap = writer_cap(schedule.available);
     let ordered = Ordered::new(cap);
-    let rows = Rows::new(panels, stats, &keep, &ordered);
+    let rows = Rows::new(panels, jobs, &keep, &ordered);
     // A panic in a scan worker, for the test of how the run ends then.
     let fail = std::env::var_os("HOUKI_TEST_PANIC").is_some();
     let (peak, grouped) = std::thread::scope(|sc| {
@@ -1277,7 +1337,7 @@ where
         log.detail(format!("{label}{line}"));
     }
     let t_write_start = Instant::now();
-    let peak = close_outputs(files, stats, peak)?;
+    let peak = close_outputs(files, &all_stats, peak)?;
     let t_write = t_write_start.elapsed().as_secs_f64();
     log.detail(format!(
         "{label}rows written as chunks finished, in order, with at most {} waiting at once (cap {})",
@@ -1292,18 +1352,73 @@ where
         write_trace(&stats[0].output.file, log)?;
     }
 
-    let mut passes = finish_stats(spec, population, stats, panels, keep, log)?;
-    if let Some(first) = passes.first_mut() {
+    let mut passes = finish_jobs(spec, jobs, panels, keep, log)?;
+    let of = |job: &Job| {
+        let plans = &schedule.plans[job.panels.clone()];
+        plans.iter().map(|plan| plan.ranges.len()).sum::<usize>()
+    };
+    for (first, job) in passes.chunks_mut(stats.len()).map(|p| &mut p[0]).zip(jobs) {
         first.label = stats
             .iter()
             .map(|st| st.stat.display())
             .collect::<Vec<_>>()
             .join(" + ");
-        first.chunks = chunks;
+        first.chunks = of(job);
+    }
+    // The queue's time, on its first job.
+    if let Some(first) = passes.first_mut() {
         first.plan = t_plan;
         first.scan = t_scan;
         first.write = t_write;
     }
+    Ok(passes)
+}
+
+/// `finish_stats` for every job of a pass, as many at once as there are
+/// threads, which are divided among them.
+fn finish_jobs(
+    spec: &ScanSpec,
+    jobs: &[Job],
+    panels: &[Panel],
+    keep: Vec<Vec<Keep>>,
+    log: &mut RunLog,
+) -> Result<Vec<Pass>, String> {
+    let t0 = Instant::now();
+    let normalised = jobs[0].stats.iter().any(|st| st.output.norm.is_some());
+    let at_once = if normalised {
+        jobs.len().min(spec.threads)
+    } else {
+        1
+    };
+    let one = |job: &Job, keep, threads, log: &mut RunLog| {
+        log.set_scope(job.population);
+        let of = &panels[job.panels.clone()];
+        let passes = finish_stats(spec, job.population, &job.stats, of, keep, threads, log);
+        log.set_scope(None);
+        passes
+    };
+    let mut passes = Vec::new();
+    if at_once <= 1 {
+        for (job, keep) in jobs.iter().zip(keep) {
+            passes.extend(one(job, keep, spec.threads, log)?);
+        }
+        return Ok(passes);
+    }
+    let own = |keep: Vec<Keep>| Mutex::new(Some((keep, log.buffered())));
+    let parts: Vec<_> = keep.into_iter().map(own).collect();
+    let done = per_panel(jobs.len(), at_once, |i| {
+        let (keep, mut part) = parts[i].lock().unwrap().take().expect("each job once");
+        let passes = one(&jobs[i], keep, spec.threads / at_once, &mut part);
+        (passes, part)
+    });
+    for (some, part) in done {
+        log.absorb(part);
+        passes.extend(some?);
+    }
+    for pass in &mut passes {
+        pass.norm_wall = 0.0;
+    }
+    passes[0].norm_wall = t0.elapsed().as_secs_f64();
     Ok(passes)
 }
 
@@ -1317,22 +1432,17 @@ fn finish_stats(
     stats: &[&StatSpec],
     panels: &[Panel],
     keep: Vec<Keep>,
+    threads: usize,
     log: &mut RunLog,
 ) -> Result<Vec<Pass>, String> {
     let t0 = Instant::now();
     let normalised = stats.iter().filter(|st| st.output.norm.is_some()).count();
-    let at_once = normalised.min(spec.threads);
+    let at_once = normalised.min(threads);
     let mut passes = Vec::new();
     if at_once <= 1 {
         for (st, keep) in stats.iter().zip(keep) {
             passes.push(finish_stat(
-                spec,
-                population,
-                st,
-                panels,
-                keep,
-                spec.threads,
-                log,
+                spec, population, st, panels, keep, threads, log,
             )?);
         }
     } else {
@@ -1342,7 +1452,7 @@ fn finish_stats(
             .collect();
         let done = per_panel(jobs.len(), at_once, |i| {
             let (keep, mut part) = jobs[i].lock().unwrap().take().expect("each job once");
-            let threads = spec.threads / at_once + usize::from(i < spec.threads % at_once);
+            let threads = threads / at_once + usize::from(i < threads % at_once);
             let pass = finish_stat(spec, population, stats[i], panels, keep, threads, &mut part);
             (pass, part)
         });
@@ -1360,7 +1470,7 @@ fn finish_stats(
 
 /// The report's line on how a pass runs: its chunks, their overlap and the
 /// teams (`Schedule::describe`).
-fn plan_line(label: &str, schedule: &Schedule, panels: &[Panel]) -> String {
+fn plan_line(label: &str, schedule: &Schedule, panels: &[Panel], jobs: usize) -> String {
     let plans = &schedule.plans;
     let chunks: usize = plans.iter().map(|plan| plan.ranges.len()).sum();
     let teams = schedule.describe();
@@ -1372,8 +1482,9 @@ fn plan_line(label: &str, schedule: &Schedule, panels: &[Panel]) -> String {
         )
     } else {
         format!(
-            "{label}{chunks} chunk(s) over {} chromosomes{teams}",
-            panels.len()
+            "{label}{chunks} chunk(s) over {} chromosomes{}{teams}",
+            panels.len(),
+            if jobs > 1 { " of the populations" } else { "" }
         )
     }
 }
@@ -1519,8 +1630,10 @@ type Fragments = (usize, Vec<(usize, Vec<Vec<u8>>)>);
 /// what `Keep` keeps of them.
 struct Rows<'a> {
     panels: &'a [Panel],
-    stats: &'a [&'a StatSpec],
-    keep: &'a [Keep],
+    jobs: &'a [Job<'a>],
+    keep: &'a [Vec<Keep>],
+    /// Each panel's job.
+    job: Vec<usize>,
     ordered: &'a Ordered,
     /// The writer's unit is the piece `write_ordered` uses: PIECE scored
     /// sites from each panel's first, numbered in output order over all
@@ -1535,8 +1648,8 @@ struct Rows<'a> {
 impl<'a> Rows<'a> {
     fn new(
         panels: &'a [Panel],
-        stats: &'a [&'a StatSpec],
-        keep: &'a [Keep],
+        jobs: &'a [Job<'a>],
+        keep: &'a [Vec<Keep>],
         ordered: &'a Ordered,
     ) -> Rows<'a> {
         let piece_base = panels
@@ -1547,10 +1660,15 @@ impl<'a> Rows<'a> {
                 Some(base)
             })
             .collect();
+        let mut job = vec![0; panels.len()];
+        for (i, j) in jobs.iter().enumerate() {
+            job[j.panels.clone()].fill(i);
+        }
         Rows {
             panels,
-            stats,
+            jobs,
             keep,
+            job,
             ordered,
             piece_base,
             straddling: Default::default(),
@@ -1560,6 +1678,8 @@ impl<'a> Rows<'a> {
     /// Chunk `[rs, re)` of panel `k`, with its results `r` (from `rs`).
     fn chunk<T: Outputs>(&self, k: usize, rs: usize, re: usize, r: &[T]) {
         let p = &self.panels[k];
+        let job = self.job[k];
+        let stats = &self.jobs[job].stats;
         let (first, last) = (p.score.start, p.score.end);
         let mut lo = rs;
         while lo < re {
@@ -1576,10 +1696,10 @@ impl<'a> Rows<'a> {
             if let Some(texts) = whole {
                 let parts = texts
                     .into_iter()
-                    .zip(self.stats)
+                    .zip(stats)
                     .map(|(t, st)| st.output.encoding.encode(t))
                     .collect();
-                self.ordered.push(seq, parts);
+                self.ordered.push(seq, job * stats.len(), parts);
             }
             lo = hi;
         }
@@ -1595,8 +1715,9 @@ impl<'a> Rows<'a> {
         (lo, hi): (usize, usize),
     ) -> Vec<Vec<u8>> {
         let p = &self.panels[k];
-        let mut texts = Vec::with_capacity(self.stats.len());
-        for (i, (st, keep)) in self.stats.iter().zip(self.keep).enumerate() {
+        let job = &self.jobs[self.job[k]];
+        let mut texts = Vec::with_capacity(job.stats.len());
+        for (i, (st, keep)) in job.stats.iter().zip(&self.keep[self.job[k]]).enumerate() {
             let part = Part {
                 base: rs,
                 results: r,
@@ -1604,7 +1725,7 @@ impl<'a> Rows<'a> {
             };
             let o = st.stat.output();
             let (text, rows) = format_rows(o, p, &part, lo, hi, st.output.layout);
-            keep.record(k, p, o, &part, (lo, hi), rows);
+            keep.record(k - job.panels.start, p, o, &part, (lo, hi), rows);
             texts.push(text);
         }
         texts
@@ -1630,7 +1751,7 @@ impl<'a> Rows<'a> {
         let (_, mut frags) = map.remove(&seq).unwrap();
         drop(map);
         frags.sort_by_key(|f| f.0);
-        let mut joined: Vec<Vec<u8>> = vec![Vec::new(); self.stats.len()];
+        let mut joined: Vec<Vec<u8>> = vec![Vec::new(); frags[0].1.len()];
         for (_, texts) in frags {
             for (all, t) in joined.iter_mut().zip(texts) {
                 all.extend(t);
@@ -2229,6 +2350,9 @@ impl Scanned<'_> {
         } else {
             write_ordered
         };
+        // Per piece, for the report: the extreme loci, and the written
+        // scores' moments.
+        let pieces: Mutex<Vec<(usize, usize, usize, Moments)>> = Mutex::default();
         let written = write(
             &mut w,
             &self.lens(),
@@ -2242,6 +2366,7 @@ impl Scanned<'_> {
                 let Some(group) = bins.of(&p.chrom) else {
                     return (Vec::new(), 0);
                 };
+                let (mut extreme, mut m) = (0, Moments::default());
                 let (text, rows) = format_norm_rows(
                     self.stat.output(),
                     p,
@@ -2251,34 +2376,25 @@ impl Scanned<'_> {
                     group,
                     (lower, upper),
                     density,
+                    |z| {
+                        extreme += (z >= upper || z <= lower) as usize;
+                        m.add(z);
+                    },
                 );
+                pieces.lock().unwrap().push((k, lo, extreme, m));
                 (encoding.encode(text), rows)
             },
         )?;
         w.finish()?;
         stages.mark("write .norm");
 
-        // Chromosome by chromosome in parallel: the extreme loci, and the
-        // written scores' moments for the report.
-        let per = per_panel(self.panels.len(), self.threads, |k| {
-            let group = bins.of(&self.panels[k].chrom);
-            let (mut extreme, mut m) = (0, Moments::default());
-            for (z, _) in self
-                .panel_loci(k)
-                .filter_map(|(f, x)| group.and_then(|b| b.normalise(f, x)))
-                .filter(|&(_, written)| written)
-            {
-                extreme += (z >= upper || z <= lower) as usize;
-                m.add(z);
-            }
-            (extreme, m)
-        });
-        let extreme: usize = per.iter().map(|&(e, _)| e).sum();
+        let mut pieces = pieces.into_inner().unwrap();
+        pieces.sort_by_key(|&(k, lo, ..)| (k, lo));
+        let extreme: usize = pieces.iter().map(|&(_, _, e, _)| e).sum();
         let mut scales = ChromScales::default();
-        for (p, &(_, m)) in self.panels.iter().zip(&per) {
-            scales.push(&p.chrom, m);
+        for (k, _, _, m) in pieces {
+            scales.push(&self.panels[k].chrom, m);
         }
-        stages.mark("count extreme");
         let report = NormReport {
             source: self.stat.display(),
             bins: &bins,

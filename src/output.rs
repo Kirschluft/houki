@@ -396,7 +396,9 @@ impl Drop for CloseOnDrop<'_> {
 
 #[derive(Default)]
 struct Waiting {
-    pending: std::collections::BTreeMap<usize, Vec<Vec<u8>>>,
+    /// By sequence number: the first file, and a part for it and each of
+    /// those after it.
+    pending: std::collections::BTreeMap<usize, (usize, Vec<Vec<u8>>)>,
     bytes: usize,
     peak: usize,
     closed: bool,
@@ -413,13 +415,13 @@ impl Ordered {
         }
     }
 
-    /// Chunk `seq`'s bytes, one part per file.
-    pub fn push(&self, seq: usize, parts: Vec<Vec<u8>>) {
+    /// Chunk `seq`'s bytes, one part per file from file `first` on.
+    pub fn push(&self, seq: usize, first: usize, parts: Vec<Vec<u8>>) {
         let n: usize = parts.iter().map(Vec::len).sum();
         let mut st = self.state.lock().unwrap();
         st.bytes += n;
         st.peak = st.peak.max(st.bytes);
-        st.pending.insert(seq, parts);
+        st.pending.insert(seq, (first, parts));
         self.arrived.notify_one();
     }
 
@@ -459,11 +461,11 @@ impl Ordered {
                     st = self.arrived.wait(st).unwrap();
                 }
             };
-            let Some(parts) = parts else {
+            let Some((first, parts)) = parts else {
                 return Ok(self.state.lock().unwrap().peak);
             };
             let n: usize = parts.iter().map(Vec::len).sum();
-            for (f, b) in files.iter_mut().zip(&parts) {
+            for (f, b) in files[first..].iter_mut().zip(&parts) {
                 if let Err(e) = f.write_all(b) {
                     self.state.lock().unwrap().failed = true;
                     self.drained.notify_all();
@@ -506,9 +508,9 @@ pub trait Output: Sync {
     fn score(&self, k: Ihh) -> f64 {
         (k.ihh1 / k.ihh0).log10()
     }
-    /// The plain columns of site `s`, from its kept values; the row stays
-    /// open.
-    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh);
+    /// The plain columns of site `s`, from its kept values and their
+    /// `score`; the row stays open.
+    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh, score: f64);
     /// The detail layout's extra columns: iHH of each side of each allele.
     fn detail(&self, c: &mut Cells, l: &Locus) {
         c.float(l.ihh1_left)
@@ -550,8 +552,8 @@ impl Output for IhsOutput {
     fn detail_header(&self) -> &'static str {
         "\tihh1_left\tihh1_right\tihh0_left\tihh0_right"
     }
-    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh) {
-        freq_columns(c, p, s, k, self.score(k));
+    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh, score: f64) {
+        freq_columns(c, p, s, k, score);
     }
 }
 
@@ -600,7 +602,7 @@ impl Output for XpOutput {
     fn detail_header(&self) -> &'static str {
         self.detail
     }
-    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh) {
+    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh, score: f64) {
         let split = p.split.expect("XP-EHH reads two populations");
         let ones_a = p.ones_below(s, split);
         let gpos = p.genetic.as_ref().map_or(p.coord[s], |g| g[s]);
@@ -612,7 +614,7 @@ impl Output for XpOutput {
             .float(k.ihh1)
             .float((p.n1[s] - ones_a) as f64 / (p.m - split) as f64)
             .float(k.ihh0)
-            .float(self.score(k));
+            .float(score);
     }
     fn row_bytes(&self) -> usize {
         130
@@ -640,7 +642,7 @@ impl Output for RsbOutput {
     fn score(&self, k: Ihh) -> f64 {
         (k.ihh1 / k.ihh0).ln()
     }
-    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh) {
+    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh, score: f64) {
         let split = p.split.expect("Rsb reads two populations");
         let ones_a = p.ones_below(s, split);
         c.text(&p.chrom)
@@ -650,7 +652,7 @@ impl Output for RsbOutput {
             .float((p.n1[s] - ones_a) as f64 / (p.m - split) as f64)
             .float(k.ihh1)
             .float(k.ihh0)
-            .float(self.score(k));
+            .float(score);
     }
 }
 
@@ -676,7 +678,7 @@ impl Output for Ihh12Output {
     fn score(&self, k: Ihh) -> f64 {
         k.ihh1
     }
-    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh) {
+    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh, _score: f64) {
         c.text(&p.chrom)
             .int(p.first_id + s)
             .int(p.pos[s])
@@ -721,8 +723,8 @@ impl Output for UnphasedOutput {
     fn score(&self, k: Ihh) -> f64 {
         Locus::unphased_score((k.ihh1, k.ihh0))
     }
-    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh) {
-        freq_columns(c, p, s, k, self.score(k));
+    fn columns(&self, c: &mut Cells, p: &Panel, s: usize, k: Ihh, score: f64) {
+        freq_columns(c, p, s, k, score);
     }
 }
 
@@ -757,7 +759,8 @@ pub fn format_rows<R: Loci + ?Sized>(
         if !o.written(&l) || !p.is_core(s) {
             continue;
         }
-        o.columns(&mut c, p, s, o.kept(&l));
+        let k = o.kept(&l);
+        o.columns(&mut c, p, s, k, o.score(k));
         if layout == IhsLayout::Detail {
             o.detail(&mut c, &l);
         }
@@ -785,7 +788,8 @@ pub fn norm_header(o: &dyn Output, method: NormMethod) -> String {
 /// says so, otherwise in the one genome-wide bin; as in selscan, a locus in
 /// a bin of fewer than `MIN_PER_BIN` is left out. With `density`
 /// (`--density-norm`, iHH12), the score standardised is
-/// `density[s - p.score.start]`.
+/// `density[s - p.score.start]`. Each normalised score written goes to
+/// `seen` too.
 #[allow(clippy::too_many_arguments)]
 pub fn format_norm_rows(
     o: &dyn Output,
@@ -796,6 +800,7 @@ pub fn format_norm_rows(
     bins: &Bins,
     cutoffs: (f64, f64),
     density: Option<&[f64]>,
+    mut seen: impl FnMut(f64),
 ) -> (Vec<u8>, usize) {
     let format = o.norm();
     let mut c = Cells::new((hi - lo) * o.row_bytes(), FloatFormat::Fixed6);
@@ -810,11 +815,13 @@ pub fn format_norm_rows(
         } else {
             0.0
         };
-        let x = density.map_or_else(|| o.score(k), |y| y[s - p.score.start]);
+        let score = o.score(k);
+        let x = density.map_or(score, |y| y[s - p.score.start]);
         let Some((z, true)) = bins.normalise(freq, x) else {
             continue;
         };
-        o.columns(&mut c, p, s, k);
+        seen(z);
+        o.columns(&mut c, p, s, k, score);
         c.float(z).int(format.crit(z, cutoffs));
         let (lp, adj) = bins.p_columns(z);
         for v in [lp, adj].into_iter().flatten() {
@@ -938,7 +945,7 @@ mod tests {
                                 }
                                 let us = (t * 7919 % 13) as u64 * 50;
                                 std::thread::sleep(std::time::Duration::from_micros(us));
-                                ordered.push(t, vec![part(t, 0), part(t, 1)]);
+                                ordered.push(t, 0, vec![part(t, 0), part(t, 1)]);
                             }
                         });
                     }
@@ -971,7 +978,7 @@ mod tests {
         let mut files = [Full];
         std::thread::scope(|sc| {
             let writer = sc.spawn(|| ordered.run(&mut files));
-            ordered.push(0, vec![b"x".to_vec()]);
+            ordered.push(0, 0, vec![b"x".to_vec()]);
             let e = writer.join().unwrap().unwrap_err();
             assert!(e.to_string().contains("disk full"));
         });

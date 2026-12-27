@@ -178,7 +178,7 @@ the oldest core whose curve is still being integrated. Neighbours whose
 core has a family that ends between them. From 2,000 haplotypes on, iHS,
 nSL, iHH12, XP-EHH, XP-nSL and Rsb keep one entry for each such group, with
 its size, and for each haplotype only the number of its group
-([`Grouped`](../src/incremental/grouped.rs#L346)).
+([`Grouped`](../src/incremental/grouped.rs#L354)).
 
 At a site, the scan counts the carriers of the rarer allele in each group
 and cuts the groups that hold both alleles in two. It then updates the
@@ -195,8 +195,8 @@ not the number of haplotypes. How many groups there are depends on the
 data. Once they are too many, the labels cost more than they save, and the
 scan goes on without them, from the same order, to the end of its task.
 For iHS and nSL that is more than a sixth of the haplotypes. Their groups
-also hold the alleles at every active core. The other statistics need no
-such alleles and go on with groups up to a third.
+also hold the alleles at every active core, in up to 16 MB a task. The
+other statistics need no such alleles and go on with groups up to a third.
 
 ### Integrating only where EHH changes
 
@@ -447,7 +447,9 @@ With `--pops`, the same parse fills one set of panels for each population
 polarity and genotypes are read once, and each population's bits are
 copied out of the row's. Every population has its own ordered filters,
 which see the rows a parse of that population alone would show them. The
-populations are then scanned one after another, each on all threads.
+chunks of every population then go into one queue, so that many small
+populations use all threads. Every panel stays in memory until the last
+population is scanned.
 
 ### Cost
 
