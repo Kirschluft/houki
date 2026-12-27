@@ -414,7 +414,9 @@ they use.*
 - **3.17.** Merging the K most common haplotypes (K = 1 to 10), in
   windows and integrated. Data: msprime constant-size regions with 1 Mb
   added on each side, seven sweep types; the recurrent-mutation sweeps of
-  Section 3.4.
+  Section 3.4. Table 134: K = 1 against K = 2 on the pedigree map, with
+  intervals and the largest-*z* region score. Data: new msprime regions on
+  the pedigree map segments of Section 3.14.
 - **3.18, Table 33.** Which default bounds act, by dataset; a sample of
   the genome against the whole. Data: chicken genome by chromosome, YRI
   chr22, four simulated neutral regions.
@@ -529,6 +531,24 @@ they use.*
   at 100 and 1,000 haplotypes, the SLiM models of Section 3.22, the chicken
   village history of Section 3.35, the chicken genome and chromosome 15 of
   the 1000 Genomes panel.
+- **3.47.** Whether a bound on the shared length that iHS reads gives it
+  more power: a class ratio of pair lengths truncated at 50 to 200 kb, and
+  `--max-extend` at 25 to 200 kb with and without `--cutoff 0`, against iHS
+  at the default and at `--cutoff 0.3` and 0.5, on regions of ±25 kb and
+  ±250 kb and on three recombination maps. Data: msprime constant-size
+  regions of 100 haplotypes with 1 Mb added on each side, four sweep types.
+- **3.48.** Whether scores that contrast no allele classes (iHH12, the mean
+  shared tract of all pairs with and without the cutoff, the per-side share
+  of pairs sharing more than a length, and EHH at a fixed number of
+  families) beat iHH12 on regions of varying recombination rate under three
+  standardisations, at 100, 300 and 1,000 haplotypes, and what each costs in
+  a PBWT walk. Data: msprime constant-size regions on the segments of the
+  pedigree map and on a uniform map, five sweep types.
+- **3.49.** Nucleotide diversity in windows against the per-side share of
+  pairs sharing more than 25 kb on old complete sweeps, by the sweep's age,
+  and the two scores on a bottleneck and on a mutation rate halved over
+  200 kb. Data: msprime constant-size regions of 100 and 1,000 haplotypes on
+  the segments of the pedigree map and on a uniform map, ten sweep types.
 
 ## 3. Results
 
@@ -1352,6 +1372,99 @@ sweep types at a middle and at a high rate.*
 - The same holds for H1K. Its mean power at a middle rate falls from
   0.30 / 0.18 at K = 2 to 0.15 / 0.07 at K = 10.
 - No K other than 2 and 3 (H123) is implemented in houki.
+
+**K = 1 against K = 2 on a recombination map, with intervals.** Table 32
+gives the two values of K as point estimates and with the share of loci
+at *z* ≥ 2 only. This check repeated the comparison of K = 1 and K = 2
+with the largest *z* of the region as a second score and with a paired
+bootstrap of their difference. It reran the runs of Table 32 (the
+pedigree map of Section 3.14, 100 haplotypes) on replicate numbers shifted
+by 100,000, which gives new ancestry seeds, mutation seeds and map
+segments: 500 neutral replicates for each of the genome-wide reference and
+the lowest, middle and highest tenth of the local rate, and 200 per sweep
+type and rate (713 s at 8 jobs). K = 2 equals houki's iHH12 (each side and
+the sum) to the six printed decimals on the same loci, on three constant-size
+replicates.
+The 2,000 bootstrap resamples cover the neutral and the sweep replicates,
+the same resamples for both K, and the threshold is recomputed in each; the
+neutral mean and SD stay fixed. As in Table 31, iHH1K stops where EHH12
+reaches 0.05 for every K, so K = 1 is not an integral cut on its own EHH or
+left uncut. The thresholds at 1% FPR are 0.840 (K = 1) and 0.753 (K = 2)
+for the share of loci at *z* ≥ 2, and 3.834 and 3.831 for the largest *z*;
+the share of the genome-wide reference above them is 0.01 for both K.
+
+*Table 134. K = 1 against K = 2 on the pedigree map: the share of neutral
+regions of each rate class above the genome-wide 1% threshold, power by
+sweep type at a middle and at a high rate, and the paired difference with its
+95% interval. A hard or a soft sweep is as in Table 31.*
+
+| region score | set | K = 1 | K = 2 | K = 1 minus K = 2 | 95% interval |
+|---|---|---|---|---|---|
+| `frac2` | neutral, lowest rate tenth | 0.118 | 0.148 | −0.030 | [−0.080, +0.016] |
+| `frac2` | neutral, middle tenth | 0.000 | 0.002 | −0.002 | [−0.008, +0.000] |
+| `frac2` | neutral, highest tenth | 0.000 | 0.000 | +0.000 | [+0.000, +0.000] |
+| `frac2` | ongoing to 0.7 (s 0.01), middle rate | 0.135 | 0.210 | −0.075 | [−0.140, +0.005] |
+| `frac2` | complete (s 0.05), middle rate | 0.860 | 0.920 | −0.060 | [−0.115, +0.000] |
+| `frac2` | old, 2,000 generations (s 0.01), middle rate | 0.000 | 0.000 | +0.000 | [+0.000, +0.000] |
+| `frac2` | soft from 1%, to 0.9, middle rate | 0.660 | 0.810 | −0.150 | [−0.265, −0.015] |
+| `frac2` | soft from 1%, complete, middle rate | 0.415 | 0.560 | −0.145 | [−0.255, −0.010] |
+| `frac2` | soft from 5%, to 0.9, middle rate | 0.010 | 0.030 | −0.020 | [−0.050, +0.010] |
+| `frac2` | soft from 5%, complete, middle rate | 0.010 | 0.025 | −0.015 | [−0.045, +0.000] |
+| `frac2` | ongoing to 0.7 (s 0.01), high rate | 0.000 | 0.000 | +0.000 | [−0.000, +0.000] |
+| `frac2` | complete (s 0.05), high rate | 0.165 | 0.215 | −0.050 | [−0.105, +0.015] |
+| `frac2` | old, 2,000 generations (s 0.01), high rate | 0.000 | 0.000 | +0.000 | [+0.000, +0.000] |
+| `frac2` | soft from 1%, to 0.9, high rate | 0.020 | 0.035 | −0.015 | [−0.055, +0.000] |
+| `frac2` | soft from 1%, complete, high rate | 0.000 | 0.015 | −0.015 | [−0.035, +0.000] |
+| `frac2` | soft from 5%, to 0.9, high rate | 0.000 | 0.000 | +0.000 | [+0.000, +0.000] |
+| `frac2` | soft from 5%, complete, high rate | 0.000 | 0.000 | +0.000 | [+0.000, +0.000] |
+| `frac2` | mean of the seven, middle rate | 0.299 | 0.365 | −0.066 | [−0.106, −0.004] |
+| `frac2` | mean of the seven, high rate | 0.026 | 0.038 | −0.011 | [−0.024, −0.001] |
+| `frac2` | mean of the fourteen | 0.162 | 0.201 | −0.039 | [−0.064, −0.003] |
+| `max` | neutral, lowest rate tenth | 0.130 | 0.134 | −0.004 | [−0.030, +0.026] |
+| `max` | neutral, middle tenth | 0.010 | 0.012 | −0.002 | [−0.008, +0.006] |
+| `max` | neutral, highest tenth | 0.002 | 0.002 | +0.000 | [−0.004, +0.000] |
+| `max` | ongoing to 0.7 (s 0.01), middle rate | 0.825 | 0.790 | +0.035 | [−0.015, +0.080] |
+| `max` | complete (s 0.05), middle rate | 0.970 | 0.970 | +0.000 | [+0.000, +0.000] |
+| `max` | old, 2,000 generations (s 0.01), middle rate | 0.095 | 0.065 | +0.030 | [+0.000, +0.115] |
+| `max` | soft from 1%, to 0.9, middle rate | 0.890 | 0.895 | −0.005 | [−0.085, +0.000] |
+| `max` | soft from 1%, complete, middle rate | 0.785 | 0.845 | −0.060 | [−0.110, −0.015] |
+| `max` | soft from 5%, to 0.9, middle rate | 0.070 | 0.080 | −0.010 | [−0.035, +0.015] |
+| `max` | soft from 5%, complete, middle rate | 0.095 | 0.105 | −0.010 | [−0.060, +0.000] |
+| `max` | ongoing to 0.7 (s 0.01), high rate | 0.130 | 0.075 | +0.055 | [+0.015, +0.095] |
+| `max` | complete (s 0.05), high rate | 0.940 | 0.925 | +0.015 | [−0.015, +0.060] |
+| `max` | old, 2,000 generations (s 0.01), high rate | 0.020 | 0.015 | +0.005 | [−0.005, +0.020] |
+| `max` | soft from 1%, to 0.9, high rate | 0.190 | 0.270 | −0.080 | [−0.125, −0.015] |
+| `max` | soft from 1%, complete, high rate | 0.165 | 0.200 | −0.035 | [−0.070, −0.005] |
+| `max` | soft from 5%, to 0.9, high rate | 0.010 | 0.010 | +0.000 | [−0.010, +0.000] |
+| `max` | soft from 5%, complete, high rate | 0.015 | 0.015 | +0.000 | [−0.015, +0.015] |
+| `max` | mean of the seven, middle rate | 0.533 | 0.536 | −0.003 | [−0.023, +0.015] |
+| `max` | mean of the seven, high rate | 0.210 | 0.216 | −0.006 | [−0.020, +0.011] |
+| `max` | mean of the fourteen | 0.371 | 0.376 | −0.004 | [−0.019, +0.008] |
+
+- Under `frac2`, K = 1 is below K = 2 on a middle-rate map (0.299 against
+  0.365, −0.066 [−0.106, −0.004] in the mean of the seven sweep types), on a
+  high-rate map (0.026 against 0.038, −0.011 [−0.024, −0.001]) and in the
+  mean of the fourteen (−0.039 [−0.064, −0.003]). The loss at a middle rate
+  is on soft sweeps from 1% (−0.150 [−0.265, −0.015] and −0.145 [−0.255,
+  −0.010]), and by sweep type no other interval excludes zero.
+- Under `max`, K = 1 and K = 2 are equal within the interval: 0.533 against
+  0.536 at a middle rate (−0.003 [−0.023, +0.015]), 0.210 against 0.216 at a
+  high rate (−0.006 [−0.020, +0.011]) and 0.371 against 0.376 in the mean of
+  the fourteen (−0.004 [−0.019, +0.008]). Single sweep types differ: K = 1 is
+  +0.055 [+0.015, +0.095] on an ongoing sweep at a high rate, −0.060
+  [−0.110, −0.015] on a complete soft sweep from 1% at a middle rate and
+  −0.080 [−0.125, −0.015] and −0.035 [−0.070, −0.005] on the two soft
+  sweeps from 1% at a high rate.
+- The false-positive rate in the lowest tenth of the local rate is 0.118
+  (K = 1) and 0.148 (K = 2) under `frac2`, a difference of −0.030 [−0.080,
+  +0.016], and 0.130 and 0.134 under `max` (−0.004 [−0.030, +0.026]). K = 1
+  is no more robust to the rate than K = 2.
+- `max` gives more power than `frac2` on the map for both K (0.533 and 0.536
+  against 0.299 and 0.365 at a middle rate). The `frac2` thresholds are high
+  (0.840 and 0.753 of all loci at *z* ≥ 2), the likely reason; this does not
+  change the comparison of K.
+- Not run: 1,000 haplotypes, which Table 32 covers with `frac2`, and a
+  uniform-rate run on the new seeds.
 
 ### 3.18 Dataset descriptors and the bounds of the defaults
 
@@ -5503,6 +5616,1475 @@ highest mean and the 20 with the largest score.*
   evaluated in the first round only, never with a break at `--max-gap`: on
   the chicken genome it smooths across 12 gaps over 200 kb.
 
+### 3.47 Bounding the length iHS reads
+
+iHS integrates the EHH of each allele class until it falls to the cutoff.
+Section 3.7 found that a higher cutoff gains power on some sweeps, and
+Section 3.16 that stopping at an EHH quantile does not within 25 kb of the
+site. This experiment asked whether a bound on the length that is read does
+better: a class ratio of shared lengths truncated at a bound, and houki's
+own `--max-extend` at 25 to 200 kb, against iHS at the default and at
+`--cutoff 0.3` and 0.5. It asked this on regions of ±25 kb and of ±250 kb
+around the site, with both region scores of Section 2.5, and on three
+recombination maps. It used houki 1.3.0. Nothing was pre-registered: in the
+second round the bound and the region score that gain were picked after the
+tables were read.
+
+**Scores.** houki's iHS (`--ihs`) at its defaults (cutoff 0.05,
+`--max-extend` 1 Mb), with `--cutoff 0.3` and `--cutoff 0.5` (first round),
+and with `--max-extend` 25,000, 50,000, 100,000 and 200,000, each also with
+`--cutoff 0` (second round). The class ratio is the log of the mean shared
+length of the pairs of derived haplotypes over that of the pairs of
+ancestral haplotypes at a core, with each pair's length bounded at 50, 100
+or 200 kb (first round; 50 and 100 kb in the second). The length of a pair
+is the two sides summed and then bounded, and one side is half the sum of
+the distance to the last site at which the two haplotypes agree and the
+distance to the first site at which they differ, as in the integral of EHH.
+A third form (`side50k`) bounds each side at 50 kb and then sums. The
+lengths come from a Python walk that does not apply houki's gap rules, and
+each side was walked 300 kb, which is exact for these bounds. In the second
+round a vectorised form was used, which equals the walk on 30 cores to
+3.5e-07. At the same nominal bound houki's `--max-extend` is not the class
+ratio: houki bounds each side, the ratio the sum of the two.
+
+**Design.** Constant-size human-rate regions (Table 1 of Section 2.3) of
+100 haplotypes with 1 Mb added on each side, loci at MAF ≥ 0.05, an ongoing
+sweep to 0.7 (s 0.01), a complete sweep (s 0.05), an old complete sweep
+(s 0.01, 2,000 generations after fixation) and a soft sweep from 5% (s 0.05,
+complete), and neutral replicates. Every score was standardised in
+frequency bins of the neutral replicates of its set, and a replicate's
+score is the share of loci within the region with |*z*| ≥ 2 (`frac2`) or the
+largest |*z*| (`max`), as in Section 2.5. The first round used the loci
+within 25 kb of the site and replicate numbers shifted by 200,000; the
+second, the loci within 250 kb (the ±25 kb rows are the subset within 25 kb)
+and numbers shifted by 400,000. Each round has 600 neutral replicates and
+300 per sweep type, and 120 replicates on each of three maps (uniform, a
+tenfold hotspot at the site and a tenfold cold stretch, Section 2.3). Runs
+took 515 s and 223 s (maps) at 8 jobs in the first round and 193 s and
+51 s in the second. Every score keeps the loci that every houki run and the
+prototype share, and none was lost. Power is at 1% FPR; the share of neutral
+replicates above the threshold is 0.010 for every score in Tables 135 to
+141 except the class ratio at 100 kb with `frac2` at ±25 kb in the second
+round (0.008). Intervals are 95% from 4,000 paired bootstrap resamples that
+recompute the threshold. A gain is a difference in mean power of at least
+0.03 whose interval is above zero. Maps rest on 120 replicates, so a rate
+there is good to a few hundredths; the shifts are the mean of the
+standardised score of neutral loci on a map minus that on the uniform map,
+in SD of the uniform null, and the rates are at the 1% threshold of the
+600 neutral replicates.
+
+*Table 135. First round, ±25 kb, `frac2`: power at 1% FPR by sweep type, the
+mean over the four and the mean's difference from iHS at `--cutoff 0.3`
+with its interval.*
+
+| setting | ongoing to 0.7 | complete | old | soft from 5% | mean | mean minus iHS at 0.3 |
+|---|---|---|---|---|---|---|
+| iHS, default | 0.953 | 0.740 | 0.107 | 0.050 | 0.463 | +0.013 [−0.014, +0.033] |
+| iHS, `--cutoff 0.3` | 0.977 | 0.610 | 0.140 | 0.073 | 0.450 | – |
+| iHS, `--cutoff 0.5` | 0.883 | 0.493 | 0.093 | 0.030 | 0.375 | −0.075 [−0.112, −0.028] |
+| class ratio, bound 50 kb | 0.993 | 0.740 | 0.590 | 0.040 | 0.591 | +0.141 [+0.114, +0.171] |
+| class ratio, bound 100 kb | 1.000 | 0.757 | 0.363 | 0.057 | 0.544 | +0.094 [+0.056, +0.117] |
+| class ratio, bound 200 kb | 0.993 | 0.757 | 0.120 | 0.040 | 0.478 | +0.028 [+0.004, +0.048] |
+
+*Table 136. First round, ±25 kb, `max`, as Table 135.*
+
+| setting | ongoing to 0.7 | complete | old | soft from 5% | mean | mean minus iHS at 0.3 |
+|---|---|---|---|---|---|---|
+| iHS, default | 0.867 | 0.163 | 0.000 | 0.023 | 0.263 | +0.023 [−0.011, +0.098] |
+| iHS, `--cutoff 0.3` | 0.763 | 0.110 | 0.020 | 0.070 | 0.241 | – |
+| iHS, `--cutoff 0.5` | 0.383 | 0.060 | 0.017 | 0.057 | 0.129 | −0.112 [−0.185, −0.048] |
+| class ratio, bound 50 kb | 0.907 | 0.617 | 0.203 | 0.017 | 0.436 | +0.195 [+0.097, +0.256] |
+| class ratio, bound 100 kb | 0.920 | 0.600 | 0.050 | 0.017 | 0.397 | +0.156 [+0.064, +0.218] |
+| class ratio, bound 200 kb | 0.950 | 0.543 | 0.010 | 0.020 | 0.381 | +0.140 [+0.087, +0.191] |
+
+*Table 137. First round, three maps: the shift of the neutral loci and the
+false-positive rate of the region at the uniform 1% threshold of the 600
+neutral replicates, on the uniform map, the hotspot and the cold stretch.*
+
+| setting | shift, hotspot (SD) | shift, cold (SD) | FPR uniform, frac2 | hotspot | cold | FPR uniform, max | hotspot | cold |
+|---|---|---|---|---|---|---|---|---|
+| iHS, default | −0.00 | −0.14 | 0.025 | 0.025 | 0.000 | 0.008 | 0.033 | 0.000 |
+| iHS, `--cutoff 0.3` | −0.32 | +0.50 | 0.050 | 0.033 | 0.108 | 0.008 | 0.033 | 0.092 |
+| iHS, `--cutoff 0.5` | −0.30 | +0.42 | 0.033 | 0.017 | 0.092 | 0.025 | 0.017 | 0.050 |
+| class ratio, bound 50 kb | −0.07 | −0.05 | 0.025 | 0.017 | 0.025 | 0.017 | 0.058 | 0.000 |
+| class ratio, bound 100 kb | −0.09 | +0.00 | 0.033 | 0.017 | 0.000 | 0.008 | 0.050 | 0.000 |
+| class ratio, bound 200 kb | −0.09 | +0.08 | 0.025 | 0.017 | 0.000 | 0.000 | 0.033 | 0.000 |
+
+*Table 138. Second round, ±25 kb, `frac2`: power at 1% FPR by sweep type, the
+mean over the four and the mean's difference from default iHS with its
+interval.*
+
+| setting | ongoing to 0.7 | complete | old | soft from 5% | mean | mean minus default iHS |
+|---|---|---|---|---|---|---|
+| iHS, default | 0.953 | 0.787 | 0.057 | 0.053 | 0.462 | – |
+| iHS, `--cutoff 0.3` | 0.920 | 0.623 | 0.073 | 0.037 | 0.413 | −0.049 [−0.095, −0.016] |
+| iHS, `--max-extend 25000` | 0.943 | 0.780 | 0.430 | 0.010 | 0.541 | +0.078 [+0.018, +0.111] |
+| iHS, `--max-extend 50000` | 0.963 | 0.783 | 0.187 | 0.010 | 0.486 | +0.023 [−0.008, +0.076] |
+| iHS, `--max-extend 100000` | 0.987 | 0.800 | 0.153 | 0.040 | 0.495 | +0.033 [+0.001, +0.057] |
+| iHS, `--max-extend 200000` | 0.980 | 0.813 | 0.113 | 0.057 | 0.491 | +0.028 [+0.002, +0.043] |
+| iHS, `--max-extend 25000`, `--cutoff 0` | 0.943 | 0.780 | 0.430 | 0.010 | 0.541 | +0.078 [+0.018, +0.111] |
+| iHS, `--max-extend 50000`, `--cutoff 0` | 0.963 | 0.783 | 0.183 | 0.010 | 0.485 | +0.023 [−0.014, +0.074] |
+| iHS, `--max-extend 100000`, `--cutoff 0` | 0.977 | 0.790 | 0.067 | 0.030 | 0.466 | +0.003 [−0.032, +0.044] |
+| iHS, `--max-extend 200000`, `--cutoff 0` | 0.970 | 0.803 | 0.057 | 0.053 | 0.471 | +0.008 [−0.017, +0.029] |
+| class ratio, bound 50 kb | 0.947 | 0.787 | 0.493 | 0.007 | 0.558 | +0.096 [+0.025, +0.139] |
+| class ratio, bound 100 kb | 0.973 | 0.790 | 0.183 | 0.007 | 0.488 | +0.026 [−0.008, +0.073] |
+| class ratio, each side bounded at 50 kb | 0.957 | 0.787 | 0.187 | 0.007 | 0.484 | +0.022 [−0.010, +0.078] |
+
+*Table 139. Second round, ±25 kb, `max`, as Table 138.*
+
+| setting | ongoing to 0.7 | complete | old | soft from 5% | mean | mean minus default iHS |
+|---|---|---|---|---|---|---|
+| iHS, default | 0.937 | 0.290 | 0.023 | 0.050 | 0.325 | – |
+| iHS, `--cutoff 0.3` | 0.623 | 0.063 | 0.010 | 0.023 | 0.180 | −0.145 [−0.194, −0.091] |
+| iHS, `--max-extend 25000` | 0.833 | 0.483 | 0.103 | 0.013 | 0.358 | +0.033 [−0.010, +0.117] |
+| iHS, `--max-extend 50000` | 0.937 | 0.580 | 0.077 | 0.023 | 0.404 | +0.079 [+0.033, +0.131] |
+| iHS, `--max-extend 100000` | 0.937 | 0.610 | 0.040 | 0.030 | 0.404 | +0.079 [+0.042, +0.115] |
+| iHS, `--max-extend 200000` | 0.937 | 0.500 | 0.020 | 0.030 | 0.372 | +0.047 [+0.012, +0.111] |
+| iHS, `--max-extend 25000`, `--cutoff 0` | 0.833 | 0.490 | 0.103 | 0.013 | 0.360 | +0.035 [−0.009, +0.117] |
+| iHS, `--max-extend 50000`, `--cutoff 0` | 0.937 | 0.590 | 0.077 | 0.020 | 0.406 | +0.081 [+0.032, +0.130] |
+| iHS, `--max-extend 100000`, `--cutoff 0` | 0.953 | 0.563 | 0.030 | 0.040 | 0.397 | +0.072 [+0.032, +0.108] |
+| iHS, `--max-extend 200000`, `--cutoff 0` | 0.950 | 0.357 | 0.010 | 0.053 | 0.342 | +0.017 [−0.028, +0.063] |
+| class ratio, bound 50 kb | 0.877 | 0.590 | 0.137 | 0.013 | 0.404 | +0.079 [+0.008, +0.139] |
+| class ratio, bound 100 kb | 0.947 | 0.640 | 0.070 | 0.020 | 0.419 | +0.094 [+0.048, +0.140] |
+| class ratio, each side bounded at 50 kb | 0.933 | 0.607 | 0.077 | 0.020 | 0.409 | +0.084 [+0.034, +0.134] |
+
+*Table 140. Second round, ±250 kb, `frac2`, as Table 138.*
+
+| setting | ongoing to 0.7 | complete | old | soft from 5% | mean | mean minus default iHS |
+|---|---|---|---|---|---|---|
+| iHS, default | 0.913 | 1.000 | 0.037 | 0.087 | 0.509 | – |
+| iHS, `--cutoff 0.3` | 0.907 | 1.000 | 0.067 | 0.110 | 0.521 | +0.012 [−0.037, +0.050] |
+| iHS, `--max-extend 25000` | 0.900 | 1.000 | 0.200 | 0.013 | 0.528 | +0.019 [−0.042, +0.072] |
+| iHS, `--max-extend 50000` | 0.937 | 1.000 | 0.120 | 0.040 | 0.524 | +0.015 [−0.037, +0.057] |
+| iHS, `--max-extend 100000` | 0.963 | 1.000 | 0.097 | 0.080 | 0.535 | +0.026 [−0.012, +0.058] |
+| iHS, `--max-extend 200000` | 0.967 | 1.000 | 0.077 | 0.120 | 0.541 | +0.032 [+0.003, +0.058] |
+| iHS, `--max-extend 25000`, `--cutoff 0` | 0.900 | 1.000 | 0.197 | 0.013 | 0.527 | +0.018 [−0.042, +0.072] |
+| iHS, `--max-extend 50000`, `--cutoff 0` | 0.917 | 1.000 | 0.113 | 0.037 | 0.517 | +0.007 [−0.033, +0.057] |
+| iHS, `--max-extend 100000`, `--cutoff 0` | 0.957 | 1.000 | 0.077 | 0.087 | 0.530 | +0.021 [−0.019, +0.052] |
+| iHS, `--max-extend 200000`, `--cutoff 0` | 0.963 | 1.000 | 0.040 | 0.127 | 0.532 | +0.023 [−0.003, +0.047] |
+| class ratio, bound 50 kb | 0.897 | 1.000 | 0.213 | 0.020 | 0.532 | +0.023 [−0.041, +0.094] |
+| class ratio, bound 100 kb | 0.947 | 1.000 | 0.123 | 0.043 | 0.528 | +0.019 [−0.037, +0.062] |
+| class ratio, each side bounded at 50 kb | 0.923 | 1.000 | 0.117 | 0.037 | 0.519 | +0.010 [−0.034, +0.059] |
+
+*Table 141. Second round, ±250 kb, `max`, as Table 138.*
+
+| setting | ongoing to 0.7 | complete | old | soft from 5% | mean | mean minus default iHS |
+|---|---|---|---|---|---|---|
+| iHS, default | 0.873 | 0.990 | 0.010 | 0.050 | 0.481 | – |
+| iHS, `--cutoff 0.3` | 0.473 | 0.967 | 0.023 | 0.023 | 0.372 | −0.109 [−0.151, −0.038] |
+| iHS, `--max-extend 25000` | 0.613 | 0.980 | 0.067 | 0.013 | 0.418 | −0.062 [−0.230, −0.001] |
+| iHS, `--max-extend 50000` | 0.693 | 0.977 | 0.023 | 0.013 | 0.427 | −0.054 [−0.093, +0.008] |
+| iHS, `--max-extend 100000` | 0.890 | 0.990 | 0.033 | 0.033 | 0.487 | +0.006 [−0.053, +0.031] |
+| iHS, `--max-extend 200000` | 0.897 | 1.000 | 0.023 | 0.040 | 0.490 | +0.009 [−0.020, +0.026] |
+| iHS, `--max-extend 25000`, `--cutoff 0` | 0.613 | 0.980 | 0.063 | 0.013 | 0.417 | −0.063 [−0.230, −0.003] |
+| iHS, `--max-extend 50000`, `--cutoff 0` | 0.673 | 0.977 | 0.023 | 0.010 | 0.421 | −0.060 [−0.107, −0.004] |
+| iHS, `--max-extend 100000`, `--cutoff 0` | 0.843 | 0.987 | 0.017 | 0.027 | 0.468 | −0.013 [−0.080, +0.027] |
+| iHS, `--max-extend 200000`, `--cutoff 0` | 0.890 | 0.997 | 0.013 | 0.043 | 0.486 | +0.005 [−0.026, +0.027] |
+| class ratio, bound 50 kb | 0.503 | 0.950 | 0.033 | 0.010 | 0.374 | −0.107 [−0.288, −0.037] |
+| class ratio, bound 100 kb | 0.677 | 0.973 | 0.027 | 0.010 | 0.422 | −0.059 [−0.124, +0.000] |
+| class ratio, each side bounded at 50 kb | 0.673 | 0.980 | 0.023 | 0.010 | 0.422 | −0.059 [−0.109, −0.005] |
+
+*Table 142. Second round: the difference in mean power between a `--max-extend`
+setting and the class ratio at the nearest bound, with its interval.*
+
+| difference in mean power | ±25 kb, frac2 | ±25 kb, max | ±250 kb, frac2 | ±250 kb, max |
+|---|---|---|---|---|
+| `--max-extend 25000` minus bound 50 kb | −0.018 [−0.051, +0.005] | −0.046 [−0.064, +0.013] | −0.004 [−0.029, +0.013] | +0.044 [−0.045, +0.082] |
+| `--max-extend 50000` minus bound 50 kb | −0.073 [−0.100, −0.013] | −0.000 [−0.036, +0.062] | −0.008 [−0.052, +0.025] | +0.053 [+0.002, +0.198] |
+| `--max-extend 50000` minus bound 100 kb | −0.003 [−0.022, +0.018] | −0.015 [−0.037, +0.017] | −0.004 [−0.024, +0.011] | +0.005 [−0.034, +0.056] |
+| `--max-extend 100000` minus bound 100 kb | +0.007 [−0.027, +0.022] | −0.015 [−0.055, +0.027] | +0.007 [−0.021, +0.040] | +0.065 [+0.011, +0.105] |
+
+*Table 143. Second round, ±25 kb, three maps, as Table 137.*
+
+| setting | shift, hotspot (SD) | shift, cold (SD) | FPR uniform, frac2 | hotspot | cold | FPR uniform, max | hotspot | cold |
+|---|---|---|---|---|---|---|---|---|
+| iHS, default | −0.01 | −0.16 | 0.025 | 0.000 | 0.025 | 0.017 | 0.092 | 0.000 |
+| iHS, `--cutoff 0.3` | −0.33 | +0.45 | 0.008 | 0.008 | 0.042 | 0.008 | 0.000 | 0.050 |
+| iHS, `--max-extend 25000` | −0.03 | −0.03 | 0.025 | 0.008 | 0.025 | 0.017 | 0.083 | 0.008 |
+| iHS, `--max-extend 50000` | +0.00 | −0.07 | 0.017 | 0.000 | 0.017 | 0.042 | 0.117 | 0.008 |
+| iHS, `--max-extend 100000` | −0.01 | −0.23 | 0.025 | 0.000 | 0.025 | 0.017 | 0.083 | 0.000 |
+| iHS, `--max-extend 200000` | −0.02 | −0.23 | 0.025 | 0.000 | 0.025 | 0.017 | 0.067 | 0.000 |
+| iHS, `--max-extend 25000`, `--cutoff 0` | −0.12 | −0.02 | 0.025 | 0.008 | 0.025 | 0.017 | 0.042 | 0.008 |
+| iHS, `--max-extend 50000`, `--cutoff 0` | −0.15 | +0.01 | 0.017 | 0.000 | 0.017 | 0.033 | 0.033 | 0.008 |
+| iHS, `--max-extend 100000`, `--cutoff 0` | −0.13 | +0.06 | 0.017 | 0.000 | 0.017 | 0.025 | 0.075 | 0.017 |
+| iHS, `--max-extend 200000`, `--cutoff 0` | −0.10 | +0.09 | 0.017 | 0.000 | 0.017 | 0.025 | 0.083 | 0.000 |
+| class ratio, bound 50 kb | −0.08 | −0.06 | 0.008 | 0.000 | 0.025 | 0.008 | 0.033 | 0.017 |
+| class ratio, bound 100 kb | −0.10 | −0.02 | 0.017 | 0.000 | 0.008 | 0.017 | 0.050 | 0.008 |
+| class ratio, each side bounded at 50 kb | −0.15 | +0.01 | 0.017 | 0.000 | 0.008 | 0.033 | 0.033 | 0.008 |
+
+*Table 144. Second round, ±250 kb, three maps, as Table 137.*
+
+| setting | shift, hotspot (SD) | shift, cold (SD) | FPR uniform, frac2 | hotspot | cold | FPR uniform, max | hotspot | cold |
+|---|---|---|---|---|---|---|---|---|
+| iHS, default | −0.09 | +0.00 | 0.017 | 0.017 | 0.025 | 0.042 | 0.042 | 0.000 |
+| iHS, `--cutoff 0.3` | −0.07 | +0.31 | 0.008 | 0.000 | 0.233 | 0.000 | 0.000 | 0.025 |
+| iHS, `--max-extend 25000` | −0.01 | −0.02 | 0.008 | 0.000 | 0.025 | 0.033 | 0.008 | 0.000 |
+| iHS, `--max-extend 50000` | −0.01 | −0.05 | 0.017 | 0.008 | 0.017 | 0.033 | 0.017 | 0.000 |
+| iHS, `--max-extend 100000` | −0.03 | −0.14 | 0.017 | 0.008 | 0.025 | 0.033 | 0.033 | 0.000 |
+| iHS, `--max-extend 200000` | −0.07 | −0.12 | 0.017 | 0.008 | 0.033 | 0.050 | 0.050 | 0.000 |
+| iHS, `--max-extend 25000`, `--cutoff 0` | −0.02 | −0.02 | 0.008 | 0.000 | 0.025 | 0.033 | 0.008 | 0.000 |
+| iHS, `--max-extend 50000`, `--cutoff 0` | −0.03 | +0.00 | 0.017 | 0.008 | 0.017 | 0.033 | 0.017 | 0.000 |
+| iHS, `--max-extend 100000`, `--cutoff 0` | −0.03 | +0.03 | 0.017 | 0.008 | 0.025 | 0.025 | 0.025 | 0.000 |
+| iHS, `--max-extend 200000`, `--cutoff 0` | −0.04 | +0.06 | 0.017 | 0.017 | 0.025 | 0.033 | 0.033 | 0.000 |
+| class ratio, bound 50 kb | −0.02 | −0.04 | 0.000 | 0.000 | 0.025 | 0.025 | 0.008 | 0.000 |
+| class ratio, bound 100 kb | −0.02 | −0.01 | 0.017 | 0.008 | 0.025 | 0.033 | 0.017 | 0.000 |
+| class ratio, each side bounded at 50 kb | −0.03 | +0.00 | 0.017 | 0.008 | 0.017 | 0.033 | 0.025 | 0.000 |
+
+*Table 145. Second round, agreement per locus between a setting and a class
+ratio: the first 10 neutral and the first 10 complete-sweep replicates, all
+cores within 250 kb. x against y; the slope is of x on y and the residuals
+are of that fit.*
+
+| pair | loci | Pearson r | Spearman r | slope of x on y | median abs residual | max abs residual |
+|---|---|---|---|---|---|---|
+| `--max-extend 50000 --cutoff 0` against class ratio, bound 50 kb | 10,592 | 0.9825 | 0.9824 | 0.4986 | 0.0442 | 0.233 |
+| `--max-extend 25000 --cutoff 0` against class ratio, bound 50 kb | 10,592 | 0.9942 | 0.9940 | 0.4326 | 0.0197 | 0.209 |
+| `--max-extend 100000 --cutoff 0` against class ratio, bound 100 kb | 10,592 | 0.9899 | 0.9904 | 0.4768 | 0.0391 | 0.240 |
+| `--max-extend 50000 --cutoff 0` against class ratio, each side bounded at 50 kb | 10,592 | 0.9999 | 0.9999 | 0.4360 | 0.0013 | 0.111 |
+| `--max-extend 50000` against `--max-extend 50000 --cutoff 0` | 10,592 | 0.9991 | 0.9993 | 1.0336 | 0.0084 | 0.107 |
+
+**Findings.**
+
+- **First round, against iHS at `--cutoff 0.3` (±25 kb).** The class ratio
+  at 50 and 100 kb gains more than 0.03 in mean power under both region
+  scores: +0.141 and +0.094 under `frac2`, +0.195 and +0.156 under `max`
+  (Tables 135 and 136). At 200 kb it gains under `max` (+0.140) and by
+  +0.028 under `frac2`, below the 0.03 of the rule. By type the gain is on
+  complete sweeps (+0.130 to +0.147 under `frac2`, +0.433 to +0.507 under
+  `max`, every interval above zero) and on the old sweep, clearly at 50 kb
+  (+0.450 [+0.363, +0.547] under `frac2`, +0.183 [+0.067, +0.267] under
+  `max`) and at 100 kb only under `frac2` (+0.223 [+0.113, +0.290]; +0.030
+  [−0.017, +0.097] under `max`). It is not on the soft sweep from 5%
+  (−0.033 to −0.017 under `frac2` with intervals including zero, −0.053 to
+  −0.050 under `max` with intervals below zero). On the ongoing sweep it is
+  +0.017 to +0.023 under `frac2` and, under `max`, only at 200 kb
+  (+0.187 [+0.097, +0.317]; +0.143 and +0.157 at 50 and 100 kb with
+  intervals including zero).
+- **`--cutoff 0.3` is not better than the default on these sets**
+  (mean 0.450 against 0.463 under `frac2`, 0.241 against 0.263 under
+  `max`), unlike Section 3.7, and `--cutoff 0.5` is worse (0.375 and
+  0.129). The class ratio at 50, 100 and 200 kb beats the default under
+  `frac2` (0.591, 0.544, 0.478 against 0.463).
+- **Maps, first round.** On the cold stretch iHS at `--cutoff 0.3` has
+  false-positive rates of 0.108 under `frac2` and 0.092 under `max`, and
+  its neutral loci shift by +0.50 SD; the class ratio is at most 0.025
+  under both scores on that map, with shifts of −0.05 to +0.08. On the
+  hotspot the class ratio is at 0.017 under `frac2` and at 0.033 to 0.058
+  under `max`, against 0.033 for iHS at `--cutoff 0.3`; iHS at the default
+  has 0.033 under `max` there (Table 137). `--cutoff 0.5` has 0.092 and 0.050 on
+  the cold stretch.
+- **`--max-extend` reproduces most of the gain within ±25 kb.** With the
+  default cutoff, `--max-extend 25000` under `frac2` (+0.078 [+0.018,
+  +0.111] over default iHS; the class ratio at 50 kb +0.096) and
+  `--max-extend 50000` or `100000` under `max` (+0.079 each; the class ratio
+  +0.079 to +0.094) give the class ratio's gain (Tables 138 and 139).
+  `--cutoff 0` adds nothing: the two cutoffs agree to 0.01 or less at 25 and
+  50 kb (r = 0.999 at 50 kb) and at 100 and 200 kb `--cutoff 0` is equal or
+  worse.
+- **The gain by type within ±25 kb.** Under `frac2` it comes from the old
+  sweep (0.057 at the default, 0.430 at `--max-extend 25000`; +0.373
+  [+0.193, +0.470]) and under `max` from the complete sweep (0.290 at the
+  default, 0.580 to 0.610 at 50 to 100 kb). The soft sweep from 5% stays at
+  or below 0.06 under every setting, and under `frac2` the shorter bounds
+  lose 0.043 there at 25 and 50 kb with intervals below zero.
+- **The best setting depends on the region score:** 25 kb under `frac2`
+  (0.541 against 0.462) and 50 to 100 kb under `max` (0.404 against 0.325).
+  Under `frac2`, 50 kb gains only +0.023, with the interval including zero.
+  This was read off the tables after they were produced.
+- **Within ±250 kb no setting gains comparably.** The default's score is
+  0.509 under `frac2`, and the settings lie between 0.517 and 0.541, best
+  `--max-extend 200000` at +0.032 [+0.003, +0.058] (Table 140). Under
+  `max`, 25 and 50 kb are below the default (−0.062 [−0.230, −0.001] and
+  −0.054 [−0.093, +0.008]), mostly on the ongoing sweep (−0.260 [−0.657,
+  −0.097] and −0.180 [−0.287, +0.000]), and 100 and 200 kb equal it
+  (+0.006 and +0.009, Table 141). The class ratio has no gain there either:
+  +0.023 [−0.041, +0.094] at 50 kb under `frac2` and −0.107 [−0.288,
+  −0.037] under `max`.
+- **Round one's gain over `--cutoff 0.3` replicates on new seeds:** the
+  class ratio at 50 kb is +0.145 under `frac2` and +0.224 under `max` in
+  the second round, against +0.141 and +0.195 in the first (±25 kb; the
+  second round's figures are the differences of the means of the class ratio
+  and of iHS at `--cutoff 0.3` in Tables 138 and 139).
+- **houki's bound is not the class ratio's, and the closer match is half the
+  bound.** With the bound applied per side in the prototype (`side50k`) it
+  matches `--max-extend 50000 --cutoff 0` at r = 0.9999 per locus (median
+  residual 0.0013, in log10 units; houki stops at the first site at or
+  past the limit; the slope 0.436 is log10 against the natural logarithm and
+  does not affect standardised scores). Against the class ratio at 50 kb
+  with both sides summed, r is 0.983 at `--max-extend 50000` and 0.994 at
+  `--max-extend 25000` (Table 145). The settings differ from the class ratio
+  by up to −0.073 [−0.100, −0.013] (`--max-extend 50000` minus the ratio
+  at 50 kb, ±25 kb, `frac2`) and by +0.065 [+0.011, +0.105] under `max` at
+  ±250 kb (`--max-extend 100000` minus the ratio at 100 kb) (Table 142).
+- **Maps, second round.** At ±25 kb the false-positive rates of the
+  `--max-extend` settings on the hotspot are 0.033 to 0.117 under `max`
+  (default 0.092) and at most 0.008 under `frac2`; on the cold stretch they
+  are at most 0.025. The shifts are −0.15 to +0.09 SD, except −0.23 on the
+  cold stretch at `--max-extend 100000` and `200000` with the default
+  cutoff (the default run: −0.16). At ±250 kb the rates are at most 0.050
+  under `max` and 0.033 under `frac2` on every map for the `--max-extend`
+  settings, against 0.233 on the cold stretch for iHS at `--cutoff 0.3`
+  (Tables 143 and 144).
+- **Cost (indication only).** On one neutral replicate of 2,000 haplotypes
+  and 4 Mb, one thread, at load average 24 to 53, the scan time reported by
+  houki was 0.089, 0.086 and 0.088 s at the default and 0.063, 0.065 and
+  0.067 s at `--max-extend 50000`.
+- **Limits.** The first round's region is the loci within 25 kb of the
+  site, not the 250 kb of Section 2.5, and 45 of its 300 complete-sweep
+  replicates have no locus in the region and score 0 for every method. The
+  class ratio comes from a prototype without houki's gap rules. The second
+  round ran only 100 haplotypes and bounds of 25 kb and above. The
+  maps have 120 replicates each.
+
+### 3.48 Scores that contrast no allele classes, against a null that knows the local rate
+
+iHH12, and the scores built like it, contrast no two allele classes: they
+read how long haplotypes are shared among all of them. On a uniform
+recombination rate these are the strongest scores of the evaluations so far,
+and they are the only ones with power on old sweeps and on soft sweeps from
+5%. Where the recombination rate is low they mark neutral regions as sweeps
+(Table 27), so on a real genome they flag cold regions. This experiment asked whether any of them beats iHH12 as houki
+ships it on a genome with a varying rate, at the 1% yardstick of Section 2.5,
+and with a standardisation that a real scan can have: houki's own, one that
+needs a recombination map, and one that needs none. The plan below (the
+scores, the constants, the standardisations, the region and window scores,
+the sets, the replicate numbers and the decision rule) was written before
+any of its replicates were simulated. It used houki 1.3.0, msprime and the
+PBWT of each replicate's panel.
+
+**Scores.** At a locus the sorted order and the divergence array of one side
+give, for the *M* − 1 neighbouring pairs of that order, the distance *X* from
+the locus to the first site at which they differ, capped at 1 Mb (houki's
+`--max-extend`). Merging from the largest *X* down gives, after *j* + 1
+merges, the number *P* of pairs still identical, the number of families
+*k* = *M* − *j* − 1 and so EHH(*x*) = *P*(*x*)/*C* with *C* = *M*(*M* − 1)/2.
+The scores of a locus are these.
+
+| key | definition (per side; how the sides are combined is given) |
+|---|---|
+| `hscan` | Σ *loss*·*X* / *C*, the mean shared tract over all pairs, with no cutoff, summed over the two sides (the integral of Section 3.17 at K = 1, uncut) |
+| `hscan05` | the same with every tract cut at the largest *x* with EHH(*x*) ≥ 0.05, summed over the sides: houki's iHH12 cutoff rule |
+| `ibd25`, `ibd100` | EHH(*t*), the share of pairs sharing more than *t* on one side, averaged over the sides, *t* = 25 kb and 100 kb |
+| `clock` | the mean over the rungs *k* ∈ {8, 12, 20} of log[EHH(*k*)(*k* + 1)/2], summed over the sides: EHH read at a fixed number of families instead of a fixed distance |
+| `clockf` | the same over the rungs {3, 5, 8, 12, 20, 32, 50, …} up to *M*/2 |
+| `clockm` | the same over the rungs of `clockf` up to *M*/8 (added after the first 1,000-haplotype result, see the deviations) |
+| iHH12, iHS, nSL | houki 1.3.0 at its defaults, on the same replicates |
+
+The tract of a pair is the distance to the first differing site, with no
+trapezoid and no gap rule, for every score computed here; houki's own
+statistics keep theirs, and the prototype's loci are houki's loci (the
+first replicate of the map null gives the 2,725 loci of houki's iHH12 and
+the same 2,725). The IBD rate is taken per side, which a scan can count with
+one counter per core, rather than on a two-sided tract that needs the pairwise
+matrix. The thresholds *t* are those of a two-sided tract of 50 and 200 kb,
+halved. The ladder {8, 12, 20} is the one whose rungs sit inside
+`--cutoff 0.05`; the longer ladders need a longer reach.
+
+**Standardisations,** each fitted on the genome's neutral replicates (the
+uniform map for the uniform set, deCODE segments drawn from the whole map for
+the map sets, as a scan's reference is) and applied unchanged to every
+scenario.
+
+| key | what it is | needs |
+|---|---|---|
+| genome-wide (`gw`) | one mean and SD over all loci, as `houki norm` does for iHH12 | nothing |
+| rate-decile (`dec`) | the neutral loci binned into ten deciles of the local recombination rate (the mean rate within 150 kb of the site, as Section 3.14 classes a segment); a locus is standardised against its own decile | the genome's map: this is what neutral simulations on the genome's own map give |
+| density covariate (`cov`) | a regression of the raw score on log₁₀ of the local marker density (loci within 500 kb on each side, per bp, as `--density-norm`), standardised on the residual | nothing |
+
+`scripts/simnull.py` was not run on this grid, which needs a null for every
+one of thousands of simulated regions where the script builds cutoffs for a
+scanned panel. The rate-decile null is the operational form of the same idea,
+and it is generous to the candidates because it uses the simulation's true
+rate. iHS and nSL are standardised in frequency bins on |*z*| and have no
+figure under the density covariate (their cells are empty, not zero).
+
+**Region and window scores.** The region is ±250 kb around the site
+(Section 2.5), with the share of loci at *z* ≥ 2 (`frac2`), the mean of the
+ten largest *z* (`top10`), the largest (`max`) and the mean (`mean`); every
+candidate is one-sided, as iHH12 is. ±25 kb was also scored. Windows are a
+fixed 100 kb grid with a random offset per replicate, ranked by houki's rule
+(windows under 10 loci unranked, the rest ranked within 10 groups of locus
+count) at the top 1% and 0.1% of neutral windows, summarised by the share of
+extreme loci (`frac_extreme`, houki's), the largest (`wmax`), the mean of the
+ten largest (`wtop10`) or the mean (`wmean`).
+
+**Sets.** Replicate numbers start at 70,000 (fresh seeds). Constant size, human
+rates, the 2 Mb region with 1 Mb flanks of Section 2.3. Five sweep types: an
+ongoing hard sweep to 0.7 (s 0.01), a complete hard sweep (s 0.05), an old
+complete sweep (s 0.01, 2,000 generations after fixation), and soft complete
+sweeps from 1% and from 5% (s 0.05). The false-positive rate is measured on
+neutral replicates of the lowest rate decile against the genome's 1%
+threshold, nominal 0.01. Rate classes are the lowest decile (`dlo`), a middle
+one (`dmid`) and the highest (`dhi`) of the local rate.
+
+*Table 146. The replicate sets as run. Loci per replicate are the median of
+the loci kept at MAF ≥ 0.05.*
+
+| set | panel | neutral | sweeps | loci per replicate (median) |
+|---|---|---|---|---|
+| `maps` | 100 | 1,000 `d`, 500 `dlo`, 500 `dhi` | 15 × 300 | ~2,700 |
+| `unif` | 100 | 1,000 | 5 × 300 | ~2,700 |
+| `big` | 1,000 | 800 `d`, 600 `dlo` | 5 × 400 (`dmid`) | ~2,550 |
+| `bigu` | 1,000 | 400 | 5 × 150 | ~2,550 |
+| `mid3` | 300 | 600 `d`, 400 `dlo` | 5 × 250 (`dmid`) | ~2,650 |
+| `bigr` | 1,000 | `big`'s, plus 400 `dhi` | 10 × 200 (`dlo`, `dhi`) | ~2,550 |
+| `mid3u` | 300 | 600 (uniform) | 5 × 250 | ~2,650 |
+
+20,050 regions of 4 Mb in all (2 Mb scored, 1 Mb flanks), about 1,700 s of
+wall time at twelve processes for the simulation and the scans (0.66 s a
+replicate at 100 haplotypes, 0.9 s at 300 and 1.6 s at 1,000) and 700 s
+more for the scoring and the bootstraps. `bigr` shares `big`'s neutral and
+middle-rate chunks, so the two sets are paired.
+
+**Decision rule.** A candidate gains over houki's iHH12, taken with its best
+region score, when the paired bootstrap 95% interval of the difference in
+mean power over the five sweep types excludes zero and the estimate is at
+least 0.05; power is at a 1% false-positive rate against the genome's neutral
+replicates. A candidate is disqualified when its false-positive rate in the
+lowest rate decile exceeds 0.03 at a nominal 0.01 under the standardisation
+being tested. The bootstrap resamples the genome's neutral replicates (the
+threshold moves) and every sweep scenario's replicates, with the same
+resample for every candidate, 1,000 resamples. The claim that these scores are
+the strongest would be refuted if none beat iHH12 by 0.05 under `gw` or `cov`
+on the map set, and the claim that the gain is not calibration if none beat it
+under `dec` either.
+
+**Checks.** Three random panels of 16 haplotypes and 120 sites with a planted
+clade, three cores each: `hscan` equals the mean of the exact pairwise tract
+matrix to 1e-9, every `ibd<t>` the exact share to 1e-12, and the pair counts
+at every distance equal direct haplotype comparison; the hierarchy equals
+direct comparison. `allelefree.py check` runs these.
+
+**Deviations from the plan, all declared.**
+
+- `scripts/simnull.py` was not run on the grid (above); `dec` stands in for it.
+- The chicken history of Section 3.35 was not run: its replicates come from a
+  harness with other cells, region lengths and scores, and adapting the
+  scoring did not fit the budget. No result here covers a large-*Ne* history
+  or a closed line.
+- The headline rate class (`dmid`) was named after the first table was
+  produced. It follows Section 3.14's treatment of the classes and all three
+  classes are reported in full, with the mean over all fifteen map scenarios
+  in Table 148.
+- A third clock ladder (`clockm`, *k* ≤ *M*/8) was added after the first
+  1,000-haplotype result, for a cost reason (Table 159): the full ladder
+  reaches *k* = *M*/2, which at 1,000 haplotypes means walking to 1 Mb. Both
+  ladders of the plan are kept in every table.
+- The 1,000-haplotype map set was enlarged from 150 to 400 replicates a sweep
+  type after that result, with no change to the scores, standardisations,
+  region scores or rule. The replicates added (sweeps 70,150 upwards, genome
+  null 70,400 upwards, lowest decile 70,300 upwards) had not been simulated
+  when the first table was read, so they are a held-out confirmation set,
+  scored on their own (Table 155).
+- Two sets were added after that result, to answer questions it raised: the
+  map set at 300 haplotypes (`mid3`) with its uniform control (`mid3u`), and
+  the rate classes at 1,000 haplotypes (`bigr`).
+- In the first scoring pass iHS and nSL were standardised one-sided over all
+  loci instead of in frequency bins on |*z*|. Nothing was reported from that
+  pass, and after the fix the baselines reproduce Section 3.14.
+
+**Results.** The headline class on the map sets is `dmid`, sweeps at a middle
+local rate: the case a genome scan mostly faces. Figures for sweeps inside the
+lowest decile (`dlo`) are not power alone, since there every uncalibrated
+score is above the genome's threshold without a sweep, so Section 3.14 puts
+such cells in brackets and so do these tables.
+
+*Table 147. `maps`, 100 haplotypes, ±250 kb, power at a 1% false-positive rate
+against the genome's neutral replicates (any deCODE segment), with houki's own
+normalisation. Mean over the five sweep types at each rate class, and the share
+of neutral regions of the lowest and highest rate decile above the genome's 1%
+threshold (nominal 0.01). 300 replicates a sweep, 1,000 neutral, 500 per decile;
+a cell is ±0.05, a row mean ±0.03, a rate ±0.01. `dlo` power is in brackets
+where the rate there exceeds 0.03.*
+
+| score | region | dlo | dmid | dhi | FPR dlo | FPR dhi |
+|---|---|---|---|---|---|---|
+| H-scan (uncut) | frac2 | (0.665) | 0.234 | 0.010 | 0.102 | 0.000 |
+| H-scan (uncut) | top10 | (0.863) | 0.514 | 0.203 | 0.118 | 0.000 |
+| H-scan, cutoff 0.05 | frac2 | (0.850) | 0.420 | 0.082 | 0.140 | 0.000 |
+| H-scan, cutoff 0.05 | top10 | (0.893) | **0.621** | 0.281 | 0.100 | 0.000 |
+| IBD rate 25 kb | frac2 | (0.775) | 0.525 | 0.201 | 0.034 | 0.000 |
+| IBD rate 25 kb | top10 | 0.681 | 0.591 | 0.383 | **0.024** | 0.010 |
+| IBD rate 100 kb | frac2 | (0.768) | 0.501 | 0.155 | 0.128 | 0.000 |
+| IBD rate 100 kb | top10 | 0.656 | 0.530 | 0.252 | 0.016 | 0.000 |
+| clock {8,12,20} | frac2 | 0.433 | 0.482 | 0.419 | 0.002 | 0.010 |
+| clock, full ladder | frac2 | 0.457 | 0.506 | 0.470 | 0.002 | 0.014 |
+| **iHH12** | frac2 | (0.696) | 0.297 | 0.027 | 0.098 | 0.000 |
+| **iHH12** | top10 | (0.791) | 0.535 | 0.231 | 0.106 | 0.000 |
+| **iHS** | frac2 | 0.420 | 0.446 | 0.411 | 0.010 | 0.008 |
+| **nSL** | frac2 | 0.393 | 0.433 | 0.332 | 0.014 | 0.000 |
+
+*Table 148. `maps`, 100 haplotypes, ±250 kb: mean power over the five sweep
+types at a middle rate, and the paired bootstrap difference against houki's
+iHH12 with its best region score (`top10`), 1,000 resamples. The last columns
+repeat it for the mean over all fifteen map scenarios. Best region score per
+candidate. "FPR" is the lowest rate decile under the same standardisation.*
+
+| standardisation | score | region | dmid | diff vs iHH12 | 95% interval | all 15 | diff | FPR |
+|---|---|---|---|---|---|---|---|---|
+| genome-wide | **iHH12** | top10 | 0.529 | – | – | 0.514 | – | 0.106 |
+| | H-scan, cutoff 0.05 | max | 0.636 | **+0.107** | +0.067 to +0.139 | 0.608 | +0.094 | 0.088 |
+| | IBD rate 25 kb | max | 0.601 | +0.072 | +0.007 to +0.126 | 0.559 | +0.046 | **0.026** |
+| | IBD rate 25 kb | top10 | 0.586 | +0.057 | −0.001 to +0.109 | 0.547 | +0.033 | **0.024** |
+| | H-scan (uncut) | max | 0.524 | −0.006 | −0.051 to +0.047 | 0.533 | +0.019 | 0.136 |
+| | clock, full ladder | frac2 | 0.508 | −0.021 | −0.075 to +0.031 | 0.480 | −0.034 | **0.002** |
+| rate-decile | **iHH12** | top10 | 0.613 | – | – | 0.551 | – | 0.050 |
+| | H-scan, cutoff 0.05 | max | 0.677 | +0.064 | +0.021 to +0.105 | 0.626 | +0.075 | 0.038 |
+| | H-scan (uncut) | max | 0.634 | +0.021 | −0.013 to +0.069 | 0.573 | +0.023 | 0.034 |
+| | IBD rate 25 kb | max | 0.609 | −0.004 | −0.059 to +0.053 | 0.560 | +0.009 | **0.026** |
+| | IBD rate 100 kb | frac2 | 0.578 | −0.035 | −0.081 to +0.021 | 0.518 | −0.033 | 0.058 |
+| | clock, full ladder | frac2 | 0.533 | −0.080 | −0.127 to −0.018 | 0.491 | −0.060 | **0.006** |
+| density covariate | **iHH12** | top10 | 0.533 | – | – | 0.519 | – | 0.100 |
+| | H-scan, cutoff 0.05 | max | 0.636 | +0.103 | +0.063 to +0.139 | 0.607 | +0.088 | 0.088 |
+| | IBD rate 25 kb | max | 0.599 | +0.066 | +0.000 to +0.123 | 0.558 | +0.039 | 0.028 |
+| | clock, full ladder | frac2 | 0.482 | −0.051 | −0.105 to +0.003 | 0.451 | −0.068 | 0.002 |
+
+*Table 149. `maps`, 100 haplotypes, sweeps at a middle rate, each score with its
+best region score, by sweep type; first with houki's normalisation, then with
+the rate-decile null. 300 replicates a cell, ±0.05.*
+
+| score | region | ongoing | complete | old | soft 1% | soft 5% |
+|---|---|---|---|---|---|---|
+| *genome-wide* | | | | | | |
+| **iHH12** | top10 | 0.777 | 0.983 | 0.027 | 0.807 | 0.083 |
+| H-scan, cutoff 0.05 | top10 | 0.890 | 1.000 | 0.327 | 0.797 | 0.090 |
+| IBD rate 25 kb | top10 | 0.923 | 1.000 | **0.700** | 0.310 | 0.020 |
+| IBD rate 100 kb | frac2 | 0.540 | 0.990 | 0.000 | 0.893 | 0.083 |
+| clock, full ladder | frac2 | 0.917 | 1.000 | 0.080 | 0.517 | 0.017 |
+| **iHS** | frac2 | 0.863 | 0.953 | 0.027 | 0.343 | 0.043 |
+| *rate-decile null* | | | | | | |
+| **iHH12** | top10 | 0.893 | 0.983 | 0.133 | **0.897** | **0.170** |
+| H-scan, cutoff 0.05 | top10 | 0.920 | 1.000 | 0.417 | 0.857 | 0.127 |
+| IBD rate 25 kb | top10 | 0.930 | 1.000 | **0.703** | 0.323 | 0.027 |
+| IBD rate 100 kb | frac2 | 0.753 | 0.997 | 0.003 | 0.947 | 0.190 |
+| clock, full ladder | frac2 | 0.947 | 1.000 | 0.133 | 0.563 | 0.030 |
+
+*Table 150. `unif`, 100 haplotypes, uniform rate, ±250 kb, mean over the five
+sweep types and per type, with houki's normalisation. 1,000 neutral and 300 per
+sweep. iHH12's best region score here is the plain mean (0.748), so the
+bootstrap baseline is that.*
+
+| score | region | mean | ongoing | complete | old | soft 1% | soft 5% | diff vs iHH12 | 95% interval |
+|---|---|---|---|---|---|---|---|---|---|
+| **iHH12** | mean | 0.748 | – | – | – | – | – | – | – |
+| **iHH12** | frac2 | 0.723 | 0.960 | 1.000 | 0.167 | 1.000 | 0.490 | −0.026 | −0.055 to −0.005 |
+| **iHH12** | top10 | 0.737 | 0.977 | 1.000 | 0.447 | 0.993 | 0.267 | −0.009 | −0.050 to +0.027 |
+| H-scan (uncut) | top10 | 0.751 | 0.960 | 1.000 | 0.633 | 0.957 | 0.203 | +0.006 | −0.046 to +0.047 |
+| H-scan, cutoff 0.05 | top10 | 0.749 | 0.970 | 1.000 | 0.710 | 0.943 | 0.120 | +0.006 | −0.053 to +0.063 |
+| IBD rate 100 kb | frac2 | 0.733 | 0.937 | 1.000 | 0.027 | 1.000 | **0.700** | −0.018 | −0.051 to +0.007 |
+| IBD rate 25 kb | frac2 | 0.723 | 0.973 | 1.000 | 0.490 | 0.967 | 0.187 | −0.025 | −0.065 to +0.013 |
+| clock, full ladder | frac2 | 0.510 | 0.907 | 1.000 | 0.070 | 0.520 | 0.053 | −0.238 | −0.288 to −0.181 |
+| **iHS** | frac2 | 0.453 | 0.863 | 1.000 | 0.020 | 0.340 | 0.040 | −0.293 | −0.339 to −0.252 |
+| **nSL** | frac2 | 0.481 | 0.960 | 1.000 | 0.043 | 0.357 | 0.043 | −0.266 | −0.313 to −0.225 |
+
+*Table 151. Detection of the 100 kb window holding the selected site at the top
+1% / top 0.1% of neutral windows, ranked by houki's rule. 100 haplotypes; the
+map set's sweeps at a middle rate, mean over the five sweep types. The realised
+share of neutral windows above the cutoff is 0.0101 to 0.0103 at 1% and 0.0009
+to 0.0012 at 0.1%, except for the share of extreme loci (`frac_extreme`) and
+where the share has few distinct values.*
+
+| score | window score | uniform rate | map segments, genome-wide | map segments, rate-decile |
+|---|---|---|---|---|
+| **iHH12** | frac_extreme | 0.668 / 0.125 | 0.041 / 0.000 | 0.079 / 0.000 |
+| **iHH12** | wmax | 0.701 / 0.600 | 0.406 / 0.310 | 0.444 / 0.298 |
+| **iHH12** | wmean | 0.690 / 0.618 | 0.374 / 0.277 | 0.410 / 0.276 |
+| H-scan (uncut) | wmean | 0.703 / 0.602 | 0.315 / 0.243 | 0.382 / 0.245 |
+| H-scan, cutoff 0.05 | wmax | 0.705 / 0.560 | 0.493 / 0.378 | 0.506 / 0.392 |
+| IBD rate 25 kb | wmean | 0.625 / 0.500 | 0.461 / 0.298 | 0.467 / 0.300 |
+| IBD rate 25 kb | frac_extreme | 0.597 / 0.509 | 0.393 / 0.091 | 0.405 / 0.093 |
+| IBD rate 100 kb | wmean | 0.653 / 0.593 | 0.401 / 0.301 | 0.413 / 0.326 |
+| clock, full ladder | wmean | 0.450 / 0.381 | 0.391 / 0.304 | 0.391 / 0.321 |
+| **iHS** | wmean | 0.386 / 0.327 | 0.329 / 0.250 | 0.337 / 0.271 |
+
+*Table 152. `big`, 1,000 haplotypes, deCODE segments, sweeps at a middle rate,
+±250 kb. The first 1,000-haplotype result (150 replicates a sweep, 400 neutral,
+300 in the decile; a cell is ±0.08, a mean ±0.05): mean power over the five
+sweep types, the paired bootstrap difference against iHH12 with its best region
+score (`max`) and the false-positive rate in the lowest decile. The stored
+scores are standardised on the enlarged reference of Table 155, so they
+reproduce this table within 0.01 in power under houki's normalisation and
+within 0.04 under the rate-decile null; this table is the first result as
+read.*
+
+| standardisation | score | region | mean | diff vs iHH12 | 95% interval | FPR dlo |
+|---|---|---|---|---|---|---|
+| genome-wide | **iHH12** | max | 0.473 | – | – | 0.077 |
+| | clock, full ladder | mean | **0.655** | **+0.183** | +0.061 to +0.301 | 0.030 |
+| | clock, *k* ≤ *M*/8 | mean | 0.615 | **+0.143** | +0.025 to +0.257 | **0.000** |
+| | IBD rate 25 kb | top10 | 0.620 | **+0.147** | +0.023 to +0.265 | 0.013 |
+| | clock {8,12,20} | mean | 0.508 | +0.035 | −0.088 to +0.160 | 0.000 |
+| | H-scan, cutoff 0.05 | max | 0.513 | +0.040 | −0.033 to +0.140 | 0.037 |
+| | H-scan (uncut) | max | 0.437 | −0.036 | −0.140 to +0.063 | 0.053 |
+| rate-decile | **iHH12** | max | 0.572 | – | – | 0.033 |
+| | clock, full ladder | mean | **0.668** | **+0.096** | +0.029 to +0.176 | 0.010 |
+| | clock, *k* ≤ *M*/8 | mean | 0.645 | **+0.073** | +0.005 to +0.165 | **0.007** |
+| | H-scan, cutoff 0.05 | max | 0.633 | +0.062 | +0.013 to +0.105 | 0.017 |
+| | IBD rate 25 kb | top10 | 0.632 | +0.061 | −0.013 to +0.155 | 0.010 |
+| | clock {8,12,20} | frac2 | 0.558 | −0.014 | −0.092 to +0.087 | 0.003 |
+
+*Table 153. `big`, by sweep type, best region score per statistic, rate-decile
+null (genome-wide in brackets where it differs by more than 0.1). The first
+result, as Table 152.*
+
+| score | region | ongoing | complete | old | soft 1% | soft 5% |
+|---|---|---|---|---|---|---|
+| **iHH12** | top10 | 0.853 (0.673) | 0.920 | 0.093 | 0.860 (0.720) | 0.120 |
+| clock, *k* ≤ *M*/8 | frac2 | 0.987 | 1.000 | 0.080 | 0.920 | 0.107 |
+| clock, full ladder | frac2 | 0.980 | 1.000 | 0.020 | 0.973 | **0.227** |
+| clock {8,12,20} | frac2 | 0.987 | 1.000 | 0.327 | 0.440 | 0.013 |
+| IBD rate 25 kb | top10 | 0.960 | 1.000 | **0.807** | 0.340 | 0.020 |
+| H-scan, cutoff 0.05 | top10 | 0.740 | 1.000 | 0.087 | 0.600 | 0.020 |
+
+*Table 154. `bigu`, 1,000 haplotypes, uniform rate (the control at this panel
+size), mean over the five sweep types, against iHH12's best region score
+(`max`, 0.761). 150 replicates a sweep.*
+
+| score | region | mean | diff | 95% interval |
+|---|---|---|---|---|
+| H-scan (uncut) | top10 | **0.818** | **+0.056** | +0.021 to +0.103 |
+| H-scan (uncut) | mean | 0.815 | +0.053 | −0.031 to +0.124 |
+| IBD rate 100 kb | mean | 0.773 | +0.011 | −0.041 to +0.063 |
+| H-scan, cutoff 0.05 | top10 | 0.786 | +0.025 | −0.027 to +0.077 |
+| clock, full ladder | mean | 0.681 | −0.080 | −0.139 to −0.023 |
+| clock, *k* ≤ *M*/8 | mean | 0.645 | −0.117 | −0.153 to −0.060 |
+| IBD rate 25 kb | mean | 0.687 | −0.075 | −0.120 to −0.012 |
+| clock {8,12,20} | mean | 0.570 | −0.191 | −0.261 to −0.121 |
+
+*Table 155. `big` enlarged, 1,000 haplotypes, sweeps at a middle rate, ±250 kb.
+"pooled" is all 400 replicates a sweep type, "held out" only the 250 that no
+earlier table saw (with their own neutral sets of 400 and 300). Each candidate
+with its best region score; the difference is against iHH12 with its best
+(`max`).*
+
+| standardisation | score | region | pooled | diff [95%] | FPR dlo | held out | diff [95%] | FPR dlo |
+|---|---|---|---|---|---|---|---|---|
+| genome-wide | **iHH12** | max | 0.479 | – | 0.072 | 0.472 | – | 0.080 |
+| | clock, *k* ≤ *M*/8 | mean | **0.629** | +0.151 [+0.079, +0.222] | **0.000** | **0.634** | +0.150 [+0.074, +0.202] | **0.000** |
+| | clock, full ladder | frac2 | 0.652 | +0.173 [+0.101, +0.245] | 0.015 | 0.663 | +0.178 [+0.097, +0.231] | 0.023 |
+| | clock, full ladder | mean | 0.675 | +0.196 [+0.124, +0.264] | 0.037 | 0.687 | +0.199 [+0.121, +0.248] | 0.043 |
+| | IBD rate 25 kb | top10 | 0.586 | +0.107 [+0.023, +0.185] | 0.015 | 0.562 | +0.065 [−0.094, +0.153] | 0.010 |
+| | IBD rate 100 kb | max | 0.577 | +0.098 [+0.027, +0.159] | 0.058 | 0.586 | +0.098 [+0.026, +0.150] | 0.077 |
+| | H-scan, cutoff 0.05 | max | 0.525 | +0.046 [−0.012, +0.095] | 0.067 | 0.562 | +0.064 [−0.022, +0.102] | 0.093 |
+| | clock {8,12,20} | mean | 0.521 | +0.043 [−0.040, +0.117] | 0.002 | 0.517 | +0.043 [−0.045, +0.110] | 0.003 |
+| rate-decile | **iHH12** | max | 0.573 | – | **0.023** | 0.567 | – | **0.017** |
+| | clock, *k* ≤ *M*/8 | mean | **0.656** | **+0.083** [+0.030, +0.128] | **0.005** | **0.668** | **+0.095** [+0.026, +0.181] | **0.007** |
+| | clock, full ladder | mean | 0.687 | +0.114 [+0.062, +0.154] | 0.027 | 0.695 | +0.123 [+0.057, +0.205] | 0.037 |
+| | clock, full ladder | frac2 | 0.662 | +0.089 [+0.035, +0.131] | 0.010 | 0.684 | +0.108 [+0.038, +0.193] | 0.023 |
+| | H-scan, cutoff 0.05 | max | 0.651 | +0.078 [+0.041, +0.112] | 0.017 | 0.661 | +0.081 [+0.040, +0.122] | 0.017 |
+| | H-scan (uncut) | max | 0.632 | +0.058 [+0.011, +0.098] | 0.028 | 0.636 | +0.064 [+0.015, +0.118] | 0.030 |
+| | IBD rate 25 kb | max | 0.602 | +0.029 [−0.073, +0.089] | 0.017 | 0.592 | −0.036 [−0.223, +0.109] | 0.017 |
+| | clock {8,12,20} | mean | 0.560 | −0.014 [−0.068, +0.036] | 0.007 | 0.564 | −0.006 [−0.073, +0.077] | 0.010 |
+
+*Table 156. Mean power over the five sweep types at a middle rate by panel size,
+with houki's normalisation and with the rate-decile null; the difference against
+iHH12 with its best region score and the false-positive rate in the lowest
+decile. 100 haplotypes: 300 replicates a type; 300: 250; 1,000: 400.*
+
+| panel | standardisation | score | region | power | diff vs iHH12 | 95% interval | FPR dlo |
+|---|---|---|---|---|---|---|---|
+| 100 | genome-wide | **iHH12** | top10 | 0.529 | – | – | 0.106 |
+| | | clock, *k* ≤ *M*/8 | – | not run | | | |
+| | | clock, full ladder | frac2 | 0.508 | −0.021 | −0.075 to +0.031 | 0.002 |
+| | rate-decile | **iHH12** | top10 | 0.613 | – | – | 0.050 |
+| | | clock, full ladder | frac2 | 0.533 | −0.080 | −0.127 to −0.018 | 0.006 |
+| 300 | genome-wide | **iHH12** | max | 0.486 | – | – | 0.075 |
+| | | clock, *k* ≤ *M*/8 | mean | 0.549 | +0.063 | −0.008 to +0.150 | 0.003 |
+| | | clock, full ladder | mean | 0.619 | **+0.132** | +0.072 to +0.220 | **0.000** |
+| | | IBD rate 25 kb | top10 | 0.604 | **+0.118** | +0.023 to +0.215 | 0.030 |
+| | rate-decile | **iHH12** | max | 0.500 | – | – | 0.010 |
+| | | clock, *k* ≤ *M*/8 | mean | 0.577 | **+0.077** | +0.014 to +0.150 | 0.013 |
+| | | clock, full ladder | mean | 0.662 | **+0.162** | +0.108 to +0.230 | 0.015 |
+| | | IBD rate 25 kb | top10 | 0.604 | **+0.104** | +0.006 to +0.194 | 0.030 |
+| 1,000 | genome-wide | **iHH12** | max | 0.479 | – | – | 0.072 |
+| | | clock, *k* ≤ *M*/8 | mean | 0.629 | **+0.151** | +0.079 to +0.222 | **0.000** |
+| | rate-decile | **iHH12** | max | 0.573 | – | – | 0.023 |
+| | | clock, *k* ≤ *M*/8 | mean | 0.656 | **+0.083** | +0.030 to +0.128 | 0.005 |
+
+*Table 157. `bigr`, 1,000 haplotypes, by the local rate at the sweep, mean over
+the five sweep types, each score with its best region score, rate-decile null;
+the difference is against iHH12 (`max`) in the same class. 200 replicates a type
+at the low and high classes, 400 at the middle.*
+
+| score | region | lowest decile | middle | highest decile | diff at the highest |
+|---|---|---|---|---|---|
+| **iHH12** | max | 0.592 | 0.573 | 0.295 | – |
+| clock, *k* ≤ *M*/8 | mean | 0.606 | 0.656 | **0.564** | **+0.269** [+0.218, +0.316] |
+| clock, full ladder | mean | 0.691 | 0.687 | 0.596 | +0.301 [+0.239, +0.344] |
+| clock {8,12,20} | mean | 0.525 | 0.560 | 0.381 | +0.086 [+0.029, +0.142] |
+| IBD rate 25 kb | max | 0.655 | 0.602 | 0.384 | +0.089 [−0.009, +0.153] |
+| H-scan, cutoff 0.05 | max | 0.713 | 0.652 | 0.330 | +0.035 [+0.001, +0.068] |
+
+*Table 158. `mid3u`, 300 haplotypes, uniform rate (the control for Table 156),
+600 neutral and 5 × 250 sweeps, houki's normalisation; iHH12's best region score
+(`max`, 0.752) is the baseline.*
+
+| score | region | mean | diff | 95% interval |
+|---|---|---|---|---|
+| H-scan (uncut) | top10 | 0.793 | +0.041 | −0.012 to +0.085 |
+| IBD rate 25 kb | mean | 0.756 | +0.003 | −0.066 to +0.058 |
+| H-scan, cutoff 0.05 | mean | 0.769 | +0.017 | −0.041 to +0.074 |
+| clock, full ladder | mean | 0.631 | −0.121 | −0.168 to −0.066 |
+| clock, *k* ≤ *M*/8 | mean | 0.583 | −0.169 | −0.225 to −0.112 |
+| **iHS** | mean | 0.526 | −0.226 | −0.281 to −0.176 |
+
+*Table 159. The reach and the work of each score in a PBWT walk, median per core
+and side, 15 neutral replicates on deCODE segments (replicate numbers from
+80,000, so none of the power sets' replicates is reused), loci at MAF ≥ 0.05.
+"reach" is the distance the walk must cover for the score to be exact, "splits"
+the family splits inside it (the work per core) and "sites" the number of sites
+at which the core is visited. `cut05` is the reach of houki's own iHH12 rule and
+the reference row; the clock rungs are given by *k*, and *M*/8 is 12 at 100
+haplotypes, 37 at 300 and 125 at 1,000.*
+
+| quantity | 100 hap | | | 300 hap | | | 1,000 hap | | |
+|---|---|---|---|---|---|---|---|---|---|
+| | reach kb | splits | sites | reach kb | splits | sites | reach kb | splits | sites |
+| `cut05` (iHH12's reach) | 55.5 | 28.0 | 24.0 | 71.4 | 39.5 | 48.5 | 73.1 | 55.5 | 27.5 |
+| uncut (H-scan) | 1000.0 | 99.0 | 1554.0 | 1000.0 | 299.0 | 1423.0 | 1000.0 | 999.0 | 1388.0 |
+| IBD rate 25 kb | 25.0 | 14.0 | 12.5 | 25.0 | 14.0 | 13.0 | 25.0 | 17.0 | 12.0 |
+| IBD rate 100 kb | 100.0 | 38.2 | 48.0 | 100.0 | 48.0 | 51.0 | 100.0 | 65.8 | 48.0 |
+| clock *k* = 12 | 14.8 | 11.0 | 7.5 | 15.7 | 11.0 | 6.5 | 12.9 | 11.0 | 6.5 |
+| clock *k* = 20 | 37.7 | 19.0 | 13.5 | 34.9 | 19.0 | 11.0 | 26.2 | 19.0 | 10.5 |
+| clock *k* = 37 | 96.1 | 36.0 | 66.0 | 58.9 | 36.0 | 44.5 | 49.8 | 37.0 | 17.5 |
+| clock *k* = 50 | 141.0 | 49.0 | 110.0 | 103.2 | 49.0 | 63.0 | 67.3 | 50.0 | 22.5 |
+| clock *k* = 125 | – | – | – | 299.7 | 124.0 | 230.0 | 151.9 | 125.0 | 43.0 |
+| clock *k* = 150 (*M*/2 at 300) | – | – | – | 423.5 | 149.0 | 331.0 | 214.5 | 150.0 | 51.5 |
+| clock *k* = 500 (*M*/2 at 1,000) | – | – | – | – | – | – | 1000.0 | 999.0 | 1252.0 |
+
+**Findings, with houki's own normalisation (Tables 147 to 149).**
+
+- The harness reproduces the published numbers: iHH12's false-positive rate in
+  the lowest decile is 0.098 against Section 3.14's 0.098, iHS's 0.010 against
+  0.006, nSL's 0.014 against 0.022, and iHS's power at a middle rate 0.446
+  against 0.50 (Table 28, seven sweep types there against five here).
+- The share of extreme loci cannot be used for these scores: iHH12 and the
+  H-scan reach 0.297 and 0.234 with `frac2` against 0.535 and 0.514 with
+  `top10`, because `frac2` saturates (Section 3.46). Every comparison uses each
+  score's best region score.
+- Two candidates are more powerful than iHH12 at a middle rate, and both
+  inherit its defect. The H-scan cut at houki's cutoff reaches 0.621 against
+  iHH12's 0.535, but 0.100 of neutral regions of the lowest decile pass the
+  genome's 1% threshold; the uncut H-scan is no more powerful than iHH12
+  (0.514) and the worst calibrated (0.118).
+- The per-side IBD rate at 25 kb is calibrated and at least as powerful: 0.591
+  with `top10`, false-positive rate 0.024. It is the only score in Table 147
+  above iHH12 at a middle rate and within the 0.03 bound. With the clock scores
+  (0.419 and 0.470) it is the only one with power at a high local rate (0.383
+  against iHH12's 0.231).
+- The clock score is the best calibrated of the study (0.002 in the lowest
+  decile, 0.010 to 0.014 in the highest) and its power is flat across rate
+  classes (0.433, 0.482, 0.419 for `clock`; 0.457, 0.506, 0.470 for `clockf`).
+  At 100 haplotypes it is no more powerful than iHS (0.482 against 0.446) and
+  far below iHH12 at a middle rate.
+- Under houki's normalisation with the 100-haplotype panel, the H-scan at the
+  cutoff gains +0.107 [+0.067, +0.139] and the IBD rate at 25 kb +0.072
+  [+0.007, +0.126] over iHH12 at a middle rate (Table 148). The first is
+  disqualified (false-positive rate 0.088) and the second's interval includes
+  zero over all fifteen map scenarios (+0.046 [−0.008, +0.093]).
+
+**Findings, with a null that knows the local rate (Table 148).**
+
+- A null that knows the local rate lifts iHH12 from 0.529 to 0.613 at a middle
+  rate and its false-positive rate in the lowest decile from 0.106 to 0.050.
+  It lifts the candidates by 0.008 (the IBD rate at 25 kb, `max`), 0.025 (the
+  clock score), 0.041 (the H-scan at the cutoff) and 0.110 (the uncut H-scan,
+  0.524 to 0.634, whose rate falls from 0.136 to 0.034). The two scores the
+  uncalibrated reference served worst, iHH12 and the uncut H-scan, gain most:
+  the gap under houki's normalisation is in part a calibration gap.
+- With that null no candidate passes the rule. The only estimate above +0.05
+  with an interval that excludes zero is the H-scan cut at the cutoff (+0.064
+  at a middle rate, +0.075 over all fifteen scenarios), and its
+  false-positive rate in the lowest decile is 0.038, above the 0.03 bound: it
+  is disqualified under the standardisation being tested, as is iHH12 itself
+  at 0.050.
+- The density covariate does nothing for the recombination rate. iHH12's
+  false-positive rate in the lowest decile is 0.100 against 0.106 without it,
+  its power is unchanged (0.533 against 0.529), and every candidate's figures
+  are within ±0.01 of the genome-wide ones. A covariate of marker density
+  cannot stand in for a map: the mutation rate is uniform in these regions and
+  a cold region is not a sparse one.
+- Even the rate-decile null leaves iHH12 and the H-scan above 0.03 in the
+  lowest decile (0.050 and 0.034 to 0.038).
+
+**Findings by sweep type (Table 149) and on a uniform rate (Table 150).**
+
+- The IBD rate at 25 kb has by far the most power on an old complete sweep
+  under rate variation (the H-scan at the cutoff reaches 0.327 and 0.417 with the
+  two nulls): 0.700 against iHH12's 0.027 with houki's
+  normalisation, 0.703 against 0.133 with the rate-decile null (iHS 0.027 and
+  0.030, nSL 0.063 and 0.063 with `frac2`). It pays on soft sweeps from 1%
+  (0.310 and 0.323 against iHH12's 0.807 and 0.897) and on soft sweeps from 5%
+  (0.020 and 0.027 against 0.083 and 0.170).
+- No score of this evaluation detects soft sweeps from 5% under rate variation
+  at 100 haplotypes: the best cell of any candidate on that type is 0.190 (the
+  IBD rate at 100 kb, rate-decile null) against iHH12's 0.170, and 0.083
+  against 0.083 with houki's normalisation. On a uniform rate the IBD rate at
+  100 kb keeps an advantage there (0.700 against iHH12's 0.490, Table 150).
+- The clock score's power sits on ongoing and complete sweeps (0.917 to 1.000)
+  and it has nothing on old sweeps or soft sweeps from 5% (0.080, 0.133 and
+  0.017, 0.030 under the two nulls).
+- On a uniform rate nothing beats iHH12 in the mean at 100 haplotypes. The
+  pair-length scores are within 0.03 of it (+0.006 for both H-scans,
+  −0.018 and −0.025 for the IBD rates with `frac2`) and the clock score is
+  0.238 below it (Table 150).
+- The sweep-type profiles differ sharply where the means agree: the H-scan is
+  worth +0.19 to +0.26 over iHH12 on an old complete sweep (0.633 and 0.710
+  against 0.447) and the IBD rate at 100 kb +0.21 on a soft sweep from 5%
+  (0.700 against 0.490), while losing 0.42 on old sweeps (0.027 against 0.447).
+  The clock score's weakness is the same on a uniform rate as on a map: soft
+  sweeps (0.520 and 0.053) and old sweeps (0.070).
+
+**Findings on windows (Table 151).**
+
+- The window grid repeats the region result: under rate variation with a
+  rate-aware null the IBD rate by a window mean reaches 0.467, iHH12 by its
+  largest score 0.444 and the IBD rate at 100 kb 0.413 (the H-scan at the
+  cutoff, by its largest score, 0.506). On a uniform rate at the top 1% the
+  H-scans (0.703 to 0.717 by their best summary) and iHH12 (0.701) are level,
+  and the IBD rates are at 0.653 and 0.625.
+- houki's default window score fails again for every allele-free score, not
+  only for iHH12. At the top 0.1% the share of extreme loci gives iHH12 0.125
+  on a uniform rate and 0.000 under rate variation, the uncut H-scan 0.177 on
+  a uniform rate (0.000 under rate variation) and the IBD rate at 100 kb
+  0.000 in both, against 0.561 to 0.618 on a uniform rate and 0.243 to 0.337
+  under rate variation (genome-wide) for the other summaries of these three
+  scores; iHH12's realised neutral share falls to 0.0007 and 0.0000 because
+  whole windows tie at 1.00. The exception is the IBD rate at 25 kb, whose share does not
+  saturate (0.509 at 0.1% on a uniform rate, 0.091 under rate variation): its
+  values are a bounded rate, not an integral, so fewer of its loci are extreme
+  at once.
+- On the map a window mean is the best summary for the IBD rate and the clock
+  score, and the largest value for iHH12 and the H-scan.
+
+**Findings at 1,000 haplotypes (Tables 152 to 155).**
+
+- At 1,000 haplotypes under rate variation the clock score beats iHH12 even
+  with a null that knows the rate: by +0.073 (`clockm`) and +0.096 (`clockf`)
+  in the first result, with intervals excluding zero, and false-positive
+  rates in the lowest decile of 0.007 and 0.010 against iHH12's 0.033
+  (Table 152). The lower end of the first interval is +0.005, so the effect
+  is established but its size is not.
+- The ladder has to scale with the panel. The pre-registered ladder {8, 12, 20}
+  gains nothing at a middle rate (+0.035 and −0.014 here, intervals including
+  zero): at 1,000 haplotypes those three rungs read only the first 30 kb of the
+  hierarchy. It gains at the highest rate decile (+0.086 [+0.029, +0.142],
+  Table 157).
+- The gain is not a gain on a uniform rate: at the same panel size with a
+  uniform rate the clock score is 0.080 to 0.191 below iHH12 (Table 154).
+- Only the full ladder of the clock score is above iHH12 on soft sweeps from 5%
+  under rate variation at 1,000 haplotypes (0.227 against 0.120; the scaled
+  ladder 0.107; Table 153).
+- The IBD rate at 25 kb repeats its 100-haplotype profile: +0.147 under
+  houki's normalisation (false-positive rate 0.013) but only +0.061 with an
+  interval including zero under the rate-aware null, and 0.807 against
+  iHH12's 0.093 on old complete sweeps.
+- On a uniform rate at 1,000 haplotypes the uncut H-scan gains +0.056
+  [+0.021, +0.103] over iHH12, the one gain by the rule on a uniform rate. The
+  same score has the worst cold-region false-positive rate of the study (0.118
+  to 0.136 at 100 haplotypes, 0.053 at 1,000).
+- The clock score with the scaled ladder holds on the held-out replicates
+  under both nulls, with the same size: +0.151 and +0.150 under houki's
+  normalisation, +0.083 and +0.095 with the rate-aware one, and a
+  false-positive rate in the lowest decile of 0.000 to 0.007 against iHH12's
+  0.072 and 0.023 (Table 155). By the rule it is a gain on the pooled set and
+  on the confirmation set separately under both nulls. The full ladder read by
+  `frac2` is too (+0.173 and +0.178 under houki's normalisation with
+  false-positive rates 0.015 and 0.023, +0.089 and +0.108 under the rate-aware
+  null with 0.010 and 0.023); the H-scans pass with the rate-aware null only.
+- The full ladder gains more (+0.114 to +0.199) but its false-positive rate in
+  the lowest decile touches or crosses the bound with its best region score
+  (0.027 to 0.043), and it costs 45 times iHH12's site visits at 1,000
+  haplotypes (Table 159).
+  Read by the share of extreme loci it stays inside the bound (0.010 and
+  0.023) and still gains +0.089 to +0.108.
+- At 1,000 haplotypes the H-scan cut at the cutoff also passes the rule with a
+  rate-aware null (+0.078 and +0.081, false-positive rate 0.017), where at 100
+  haplotypes it was disqualified at 0.038; the uncut H-scan passes too
+  (+0.058 and +0.064, false-positive rates 0.028 and 0.030). The larger panel
+  narrows the gap between a region of low rate and the rest for every score,
+  iHH12 included (its own rate falls from 0.050 to 0.023), so the calibration
+  bound separates fewer candidates there.
+- **Where the 0.03 bound decides, it decides on thin evidence.** With 600
+  neutral replicates in the decile the standard error of a rate near 0.03 is
+  about 0.007, and the same score moves between 0.027 and 0.043 (the full
+  ladder, `mean`) between the pooled and the held-out sets. A verdict that rests
+  on which side of 0.03 a score falls reads as "about the bound": it decided on
+  ±0.007.
+
+**Findings by panel size and local rate (Tables 156 to 158).**
+
+- The crossover is between 100 and 300 haplotypes. At 100 the clock score is
+  0.02 to 0.08 behind iHH12; at 300 it is 0.08 to 0.16 ahead with a rate-aware
+  null and 0.06 to 0.13 ahead with houki's own; at 1,000 it is 0.08 to 0.20
+  ahead. On a uniform rate at 300 haplotypes the clock score loses 0.121 to
+  0.169 (Table 158) and nothing gains at all, so what crosses over is the rate
+  dependence, not the statistic's power.
+- The clock score's advantage is almost entirely at a high local rate. At 1,000
+  haplotypes, with the rate-decile null, it is level with iHH12 where the rate
+  is lowest (0.606 against 0.592), 0.083 ahead at a middle rate and 0.269
+  ahead where the rate is highest (0.564 against 0.295; Table 157), because a high rate
+  shortens a sweep's footprint in base pairs while leaving the number of
+  families it collapses unchanged.
+- The IBD rate's gain at 300 haplotypes sits exactly on the disqualification
+  bound (0.030 in the lowest decile) with a lower interval end of +0.006, and
+  at 1,000 haplotypes with a rate-aware null it does not gain at all.
+
+**Cost inside the scan (Table 159).** houki's engine updates the PBWT of a site
+over *M* haplotypes and then, for each active core, consumes the families that
+split at that site, with the two part sizes and the distance in hand. A
+score adds work by how far outward the walk must go and by how many splits and
+sites lie inside that reach.
+
+- The per-side IBD rate at 25 kb is the cheapest statistic in the study: its
+  reach is 25 kb against 55.5 to 73.1 kb for iHH12's, and it visits half as
+  many sites (12.5 against 24.0 at 100 haplotypes, 12.0 against 27.5 at
+  1,000), because the walk stops at *t*. Per core it needs one counter and one
+  comparison of the split's distance against *t*; two thresholds are two
+  counters.
+- The clock score at *k* ≤ *M*/8 costs about what iHH12 costs. At 300
+  haplotypes it is less (44.5 site visits against 48.5, 36 splits against
+  39.5, a reach of 59 kb against 71 kb); at 1,000 it is 1.6 times the site
+  visits and 2.3 times the splits (43 against 27.5, 125 against 55.5). It needs
+  no second pass, no sort, no map and no ancestral allele.
+- The full ladder is not cheap at a large panel: at 1,000 haplotypes *k* = 500
+  is reached at the 1 Mb bound after 999 splits and 1,252 site visits, 45
+  times iHH12's 27.5, which makes it the uncut integral in disguise. Its extra +0.023
+  over the scaled ladder (Table 152) costs that.
+- The uncut H-scan is the most expensive score: its reach is the
+  `--max-extend` bound and it visits 1,388 to 1,554 sites per core and side
+  against iHH12's 24.0 to 48.5, because the curve is followed until every
+  family is a singleton. The affordable version is the H-scan cut at the cutoff, which
+  is houki's own reach and is the one disqualified at 100 haplotypes.
+- Any of them would add the same shape to houki: one more accumulator per
+  active core (the all-haplotype class), its own stopping rule and a
+  normalisation path. iHH12's normalisation is a single bin, which these
+  scores need too, so `houki norm` needs nothing new. What they need and houki
+  has not got is a reference that knows the local rate.
+
+**Cases where a candidate loses.**
+
+- The uncut H-scan has no gain at 100 haplotypes: with its best region score
+  it is −0.006 to +0.023 of iHH12, with intervals including zero (Table 148).
+  Under `frac2` it reaches 0.146 to 0.251 against iHH12's 0.251 to 0.339 (it
+  saturates; the stored tables). It has the worst cold-region false-positive
+  rate in the study (0.118 to 0.136 at 100 haplotypes, 0.053 at 1,000 under
+  houki's normalisation) and the highest cost (Table 159). At 1,000 haplotypes
+  it is −0.036 under houki's normalisation (Table 152) and gains with the
+  rate-decile null (+0.058 [+0.011, +0.098], false-positive rate 0.028; held
+  out +0.064 [+0.015, +0.118], 0.030, Table 155) and on a uniform rate
+  (+0.056).
+- The H-scan cut at the cutoff is disqualified at 100 haplotypes
+  (false-positive rate 0.088 to 0.100 under every standardisation, against
+  the 0.03 bound) although it is the most powerful candidate there (+0.064 to
+  +0.107). At 1,000 haplotypes it passes: the statement is about the panel, not
+  the score.
+- The IBD rate at 100 kb never gains with a rate-aware null (−0.035 to −0.059
+  at 100 haplotypes, up to +0.040 at 1,000, intervals including zero) and is
+  mis-calibrated under houki's normalisation (0.128 at 100 haplotypes with
+  `frac2`; 0.058 and 0.077 at 1,000, pooled and held out, with `max`, against
+  the IBD rate at 25 kb's 0.015 and 0.010).
+- At 300 haplotypes on a uniform rate nothing gains at all: the best
+  candidate is the uncut H-scan at +0.041 with an interval including zero and
+  the clock score is 0.121 to 0.169 behind iHH12 (Table 158).
+- The IBD rate at 25 kb loses soft sweeps: 0.31 to 0.34 on soft sweeps from 1%
+  against iHH12's 0.81 to 0.90, and 0.02 to 0.03 from 5% against 0.08 to 0.17.
+  With a rate-aware null its mean gain is −0.036 to +0.029 with intervals
+  including zero at both panel sizes (Tables 148 and 155).
+- The ladder {8, 12, 20} gains nothing at a middle rate at any panel size
+  under any standardisation (−0.014 to +0.043 at 1,000 haplotypes, every
+  interval including zero, Tables 152 and 155; 0.482 against iHH12's 0.535 at
+  100 haplotypes), although it is the best calibrated score (0.000 to 0.010).
+- The clock score on a uniform rate loses 0.08 to 0.33 at every panel size
+  (100, 300 and 1,000 haplotypes), whatever the ladder, and has no power on old
+  complete sweeps (0.02 to 0.08 for the ladders that gain).
+- No score, iHH12 included, detects soft sweeps from 5% under rate variation
+  at 100 haplotypes (every cell 0.02 to 0.19).
+- At ±25 kb the share of extreme loci is unusable for the H-scan and iHH12
+  (0.000 at a middle rate for every sweep type: more than 1% of neutral regions
+  have every locus extreme).
+- The density covariate helps nothing: every figure under it is within ±0.01
+  of the genome-wide one, for the candidates and for iHH12.
+- The published window score fails for the new scores too (Table 151).
+- iHS and nSL reach 0.445 to 0.478 under the rate-decile null at 1,000
+  haplotypes (the stored tables), against 0.619 and 0.658 for the scaled and the
+  full ladder of the clock score with `frac2`.
+
+**Answers to the plan's questions.**
+
+- With houki's own normalisation at 100 haplotypes, on power yes and by the
+  rule no: the H-scan at the cutoff (+0.094 to +0.107) and the IBD rate at
+  25 kb (+0.046 to +0.072), but the first is disqualified (0.088) and the
+  second's interval includes zero over all fifteen scenarios.
+- With the rate-decile null at 100 haplotypes, no: the only estimate above
+  +0.05 is the H-scan at the cutoff (+0.064, +0.075 over all fifteen), and it
+  is disqualified at 0.038. A rate-aware null lifts iHH12 by 0.084 and the
+  candidates by 0.008 to 0.110.
+- With the density covariate, no, and it does nothing: no candidate's figure
+  moves by more than 0.01.
+- On a uniform rate, no at 100 haplotypes; at 1,000 the uncut H-scan gains
+  +0.056 [+0.021, +0.103], which cannot be carried to a real genome.
+- At 300 haplotypes with rate variation, yes for the clock score (+0.077 with
+  the ladder *k* ≤ *M*/8 and +0.162 with the full ladder under the rate-aware
+  null; +0.063 and +0.132 under houki's) and for the IBD rate at 25 kb exactly
+  on the bound (+0.104, false-positive rate 0.030).
+- At 1,000 haplotypes with rate variation, yes for the clock score with a
+  ladder scaled to the panel, confirmed on held-out replicates, with almost
+  all of the gain at a high local rate (+0.269 there, level at a low one); the
+  H-scans also pass with the rate-aware null.
+  It costs 1.6 times iHH12's site visits at 1,000 haplotypes and less than
+  iHH12's at 300.
+- Without a map, the gain is available only through the statistic, not the
+  null: the clock score needs no map, no ancestral allele and no second
+  population, and its advantage holds under both nulls at 300 and 1,000
+  haplotypes. The H-scans pass at 1,000 haplotypes with a null that knows the
+  map only. The density covariate and the rate-decile null failed to bring the
+  other scores to a gain at 100 haplotypes.
+
+So nothing in this family beats iHH12 with a proper null at 100 haplotypes.
+From 300 haplotypes upwards one score does, the clock score (EHH read at a
+fixed number of families), because it is rate-invariant by construction and not
+because it is more powerful: on a uniform rate the same score is 0.08 to 0.19
+behind, where the local rate is low it is level, and where the local rate is
+high it is 0.27 ahead. The H-scan at the cutoff gains at 100 haplotypes
+(+0.064 to +0.107) but is disqualified by its false-positive rate in cold
+regions (0.038 to 0.088), passes at 1,000 haplotypes with the rate-aware null,
+and the uncut H-scan is the most expensive score. The
+IBD rate at 25 kb has power on old complete sweeps under rate variation (0.70
+to 0.81 against iHH12's 0.03 to 0.13), is calibrated in cold regions (0.013 to
+0.026 against iHH12's 0.072 to 0.106) and is the cheapest score.
+
+**What was not run.** `scripts/simnull.py` on the grid: a test of its route
+would scan one real panel with a map, build the null on that map and compare
+the candidates' window ranks. The chicken history of Section 3.35. Sweeps at
+1,000 haplotypes outside the middle rate class, so that the clock score's power
+at a low and a high local rate is measured at 100 haplotypes only (0.433,
+0.482, 0.419 by rate class), except Table 157. The unphased forms, genotype or
+switch errors and a second population. A local-background standardisation (a
+score against its own values in a window of a few Mb), which was not
+pre-registered; a window wide enough to be a background also contains the
+sweep. The rungs were not tuned: *k* ≤ *M*/8 came from the cost table, and *M*/4
+and *M*/16 were not tried, nor rungs at fixed EHH values instead of fixed
+family counts. Table 159 and Table 152 are copied from the run that produced
+them; the stored scores regenerate the others (Section 5).
+
+### 3.49 Old complete sweeps: diversity in windows against the share of long-sharing pairs
+
+On old complete sweeps the per-side IBD rate at 25 kb (Section 3.48) and the
+nucleotide diversity of windows both reach far above houki's statistics. This
+experiment asked whether they carry the same signal, whether one is better, and
+what each costs in false positives and on the other sweep types. It used houki
+1.3.0 for iHS, nSL and iHH12. The plan below was fixed before the first
+replicate ran, including the cell on which the verdict rests.
+
+**Scores.**
+
+- `ibd25`: at each locus (MAF ≥ 0.05, houki's loci) the share of all pairs of
+  haplotypes identical for more than 25 kb on a side, the mean of the two sides
+  (large = sweep).
+- `pi100` and `pi50`: nucleotide diversity per bp (the sum of 2*c*(*m* − *c*)/
+  (*m*(*m* − 1)) over every segregating site, with no MAF filter, divided by the
+  window length) in windows of 100 and 50 kb centred every 10 kb (small =
+  sweep).
+- `d100` and `d50` (secondary): Tajima's D in the same windows (small = sweep; a
+  window with no segregating site has none).
+- `comb`: at each locus, the mean of the standard score of `ibd25` and of
+  `pi100` in the window centred on the locus, re-standardised on the neutral
+  loci.
+- Baselines: houki's iHS, nSL (|*z*|, 100 frequency bins) and iHH12.
+
+**Standardisation,** fitted on the set's genome-wide neutral replicates and
+applied to everything: `gw` (one mean and SD, as `houki norm`) and `dec`
+(within the decile of the replicate's mean local rate, as in Section 3.48). On
+the uniform sets the two are the same.
+
+**Region score,** ±250 kb around the site: `frac2` (the share of loci or windows
+with a standard score of 2 or more towards a sweep), `top10` (the mean of the ten
+largest), `max` and `mean`. The primary score of each, taken from the earlier
+sections and fixed here: `ibd25` `top10`, `pi` and `D` `max`, `comb` `top10`,
+iHH12 `top10`, iHS and nSL `frac2`; the other is reported beside it.
+
+**Window grid.** Fixed 100 kb windows, a random offset per replicate, top 1% and
+top 0.1% of neutral windows. Loci scores (`ibd25`, `comb` and the baselines) use
+houki's rule (under 10 loci unranked, the rest ranked within 10 groups of locus
+count), with the window mean as primary summary (iHH12: the window maximum).
+`pi` and `D` rank the grid window's own value (`direct`) among all windows, with
+no minimum count; their other summaries are over the centres inside the window.
+
+**Power** is at a 1% false-positive rate, the threshold being the 99th percentile
+of the genome's neutral region scores. The paired bootstrap resamples the neutral
+set and each sweep set, the same resample for every score, 2,000 resamples, 95%
+intervals.
+
+**Decision rule.** One candidate (`ibd25` or `pi100`) is better than the other if
+the paired difference on old complete sweeps (s 0.01, sampled 2,000 generations
+after fixation, at a middle local rate on the deCODE set, 100 haplotypes) is at
+least 0.05 with an interval excluding zero under both standardisations. A
+candidate is disqualified, under a standardisation, if its false-positive rate
+in the lowest or the highest local-rate decile exceeds 0.03 at a nominal 0.01.
+`pi50`, the uniform set and 1,000 haplotypes are reported and do not change the
+verdict.
+
+**Sets.** Replicate numbers from 90,000 (the constant-size human-rate regions of
+Section 3.48).
+
+| set | panel | neutral | sweeps |
+|---|---|---|---|
+| `maps` (deCODE) | 100 | 1,000 any segment, 500 lowest, 500 highest decile | 300 per type at a middle rate; old also 300 at lowest and highest |
+| `unif` | 100 | 1,000 | 300 per type |
+| `maps1k` | 1,000 | 400 any, 300 lowest, 300 highest | 150 per type at a middle rate |
+| `unif1k` | 1,000 | 400 | 150 per type |
+| `stress`, `stress1k` | 100, 1,000 | 1,000 (400) each of the two below | none |
+
+Sweep types: an ongoing hard sweep at 0.7 (s 0.01); a hard sweep just complete
+(s 0.05); soft sweeps from 1% and from 5% (s 0.05, complete); old complete
+sweeps, s 0.01 sampled 500, 1,000, 2,000 and 4,000 generations after fixation
+and s 0.05 sampled 500 and 2,000 after (Section 2.3 has s 0.01 and 0.05 at 500
+and 2,000; 1,000 and 4,000 are half and twice the main age).
+
+**Stress tests,** uniform rate, neutral, fresh replicates from 95,000, judged
+against the constant-size uniform neutral threshold. `bneck`: the harness's
+bottleneck (Table 1 of Section 2.3: 1,000 diploids from 8,500 to 8,000
+generations ago, 10,000 otherwise), (a) with the constant-size mean and SD and
+(b) standardised on its own neutral mean and SD and cut at the constant-size
+threshold, which is what a genome-wide normalisation of a bottlenecked genome
+would do. `mutdip`: constant size, with the mutation rate halved over the
+central 200 kb.
+
+**What was run.** Every set as planned, about 25 minutes of simulation and scans.
+`oldsweeps.py check`: `ibd25` equals the pairwise brute force on random panels,
+and pi and Tajima's D equal tskit's. The IBD rate is computed by a run-length
+form of the divergence array, not through the merges of Section 3.48. There are no
+deviations from the plan in scores, sets or rule. Added after it: the
+window summaries other than the primary ones (Table 172). The raw chunks of the
+sets were deleted after scoring; they regenerate from the seeds, and the tables
+rerun from the stored scores (Section 5).
+
+*Table 160. Old complete sweeps, `maps`: 100 haplotypes, deCODE segments, middle
+local rate. Power at 1% FPR, genome-wide / rate-decile standardisation, primary
+region score of each. 300 replicates a row (about ±0.05).*
+
+| sweep | IBD 25 kb | pi 100 | pi 50 | D 100 | IBD+pi | iHH12 | iHS | nSL |
+|---|---|---|---|---|---|---|---|---|
+| old s 0.01, 500 | 0.93 / 0.93 | 0.81 / 0.78 | 0.88 / 0.86 | 0.71 / 0.70 | 0.92 / 0.92 | 0.31 / 0.44 | 0.13 / 0.16 | 0.32 / 0.31 |
+| old s 0.01, 1000 | 0.89 / 0.89 | 0.80 / 0.73 | 0.86 / 0.85 | 0.68 / 0.67 | 0.91 / 0.91 | 0.15 / 0.25 | 0.08 / 0.10 | 0.16 / 0.14 |
+| old s 0.01, 2000 | 0.67 / 0.66 | 0.75 / 0.69 | 0.84 / 0.78 | 0.61 / 0.60 | 0.75 / 0.75 | 0.03 / 0.06 | 0.01 / 0.01 | 0.04 / 0.04 |
+| old s 0.01, 4000 | 0.11 / 0.11 | 0.67 / 0.54 | 0.59 / 0.48 | 0.30 / 0.26 | 0.21 / 0.22 | 0.00 / 0.02 | 0.01 / 0.01 | 0.01 / 0.01 |
+| old s 0.05, 500 | 1.00 / 1.00 | 0.97 / 0.97 | 0.98 / 0.98 | 0.95 / 0.95 | 1.00 / 1.00 | 1.00 / 1.00 | 0.97 / 0.97 | 0.98 / 0.98 |
+| old s 0.05, 2000 | 1.00 / 1.00 | 0.97 / 0.95 | 0.98 / 0.98 | 0.92 / 0.92 | 1.00 / 1.00 | 0.67 / 0.76 | 0.37 / 0.41 | 0.61 / 0.58 |
+
+*Table 161. The other sweep types, same set.*
+
+| sweep | IBD 25 kb | pi 100 | pi 50 | D 100 | IBD+pi | iHH12 | iHS | nSL |
+|---|---|---|---|---|---|---|---|---|
+| complete | 1.00 / 1.00 | 0.98 / 0.98 | 0.98 / 0.98 | 0.95 / 0.95 | 1.00 / 1.00 | 0.98 / 0.98 | 0.96 / 0.96 | 0.99 / 0.99 |
+| ongoing 0.7 | 0.92 / 0.92 | 0.17 / 0.11 | 0.17 / 0.13 | 0.20 / 0.19 | 0.89 / 0.90 | 0.68 / 0.76 | 0.89 / 0.91 | 0.94 / 0.94 |
+| soft 1% | 0.28 / 0.28 | 0.10 / 0.05 | 0.10 / 0.07 | 0.03 / 0.02 | 0.27 / 0.27 | 0.78 / 0.83 | 0.32 / 0.34 | 0.30 / 0.28 |
+| soft 5% | 0.04 / 0.04 | 0.03 / 0.00 | 0.02 / 0.01 | 0.00 / 0.00 | 0.04 / 0.04 | 0.07 / 0.11 | 0.08 / 0.07 | 0.04 / 0.04 |
+
+*Table 162. 1,000 haplotypes, deCODE segments, middle rate (150 replicates a
+row, about ±0.07).*
+
+| sweep | IBD 25 kb | pi 100 | pi 50 | D 100 | IBD+pi | iHH12 | iHS | nSL |
+|---|---|---|---|---|---|---|---|---|
+| old s 0.01, 500 | 0.92 / 0.93 | 0.79 / 0.77 | 0.89 / 0.86 | 0.75 / 0.77 | 0.93 / 0.94 | 0.26 / 0.53 | 0.29 / 0.33 | 0.31 / 0.33 |
+| old s 0.01, 1000 | 0.91 / 0.91 | 0.79 / 0.77 | 0.91 / 0.85 | 0.79 / 0.79 | 0.94 / 0.95 | 0.12 / 0.31 | 0.17 / 0.23 | 0.23 / 0.28 |
+| old s 0.01, 2000 | 0.67 / 0.69 | 0.78 / 0.75 | 0.91 / 0.79 | 0.77 / 0.79 | 0.77 / 0.77 | 0.01 / 0.09 | 0.03 / 0.05 | 0.05 / 0.07 |
+| old s 0.01, 4000 | 0.18 / 0.19 | 0.69 / 0.60 | 0.72 / 0.47 | 0.63 / 0.66 | 0.31 / 0.30 | 0.00 / 0.01 | 0.01 / 0.03 | 0.01 / 0.02 |
+| old s 0.05, 500 | 1.00 / 1.00 | 0.99 / 0.97 | 0.99 / 0.98 | 0.97 / 0.97 | 1.00 / 1.00 | 0.99 / 0.99 | 0.97 / 0.97 | 0.98 / 0.98 |
+| old s 0.05, 2000 | 1.00 / 1.00 | 0.99 / 0.97 | 0.99 / 0.97 | 0.97 / 0.97 | 1.00 / 1.00 | 0.55 / 0.85 | 0.69 / 0.79 | 0.67 / 0.73 |
+| complete | 1.00 / 1.00 | 0.98 / 0.98 | 0.98 / 0.98 | 0.97 / 0.97 | 1.00 / 1.00 | 0.95 / 0.95 | 0.93 / 0.93 | 0.96 / 0.96 |
+| ongoing 0.7 | 0.91 / 0.91 | 0.21 / 0.15 | 0.23 / 0.10 | 0.30 / 0.37 | 0.91 / 0.91 | 0.59 / 0.83 | 0.96 / 0.97 | 0.96 / 0.98 |
+| soft 1% | 0.31 / 0.33 | 0.08 / 0.06 | 0.12 / 0.06 | 0.03 / 0.03 | 0.29 / 0.29 | 0.75 / 0.87 | 0.46 / 0.50 | 0.30 / 0.32 |
+| soft 5% | 0.02 / 0.02 | 0.02 / 0.01 | 0.03 / 0.01 | 0.01 / 0.01 | 0.03 / 0.03 | 0.03 / 0.09 | 0.03 / 0.05 | 0.01 / 0.01 |
+
+*Table 163. Uniform rate, where the two standardisations coincide: 100
+haplotypes.*
+
+| sweep | IBD 25 kb | pi 100 | pi 50 | D 100 | IBD+pi | iHH12 | iHS | nSL |
+|---|---|---|---|---|---|---|---|---|
+| old s 0.01, 500 | 0.94 | 0.86 | 0.90 | 0.68 | 0.96 | 0.90 | 0.14 | 0.36 |
+| old s 0.01, 1000 | 0.89 | 0.82 | 0.83 | 0.68 | 0.93 | 0.78 | 0.06 | 0.20 |
+| old s 0.01, 2000 | 0.59 | 0.75 | 0.79 | 0.62 | 0.72 | 0.37 | 0.04 | 0.08 |
+| old s 0.01, 4000 | 0.14 | 0.64 | 0.63 | 0.53 | 0.31 | 0.06 | 0.01 | 0.01 |
+| old s 0.05, 500 | 1.00 | 0.99 | 0.99 | 0.97 | 1.00 | 1.00 | 1.00 | 1.00 |
+| old s 0.05, 2000 | 1.00 | 0.99 | 0.99 | 0.97 | 1.00 | 1.00 | 0.58 | 0.79 |
+| complete | 1.00 | 0.99 | 1.00 | 0.98 | 1.00 | 1.00 | 0.99 | 1.00 |
+| ongoing 0.7 | 0.93 | 0.21 | 0.14 | 0.22 | 0.93 | 0.98 | 0.86 | 0.96 |
+| soft 1% | 0.44 | 0.09 | 0.11 | 0.01 | 0.43 | 0.98 | 0.35 | 0.40 |
+| soft 5% | 0.04 | 0.04 | 0.03 | 0.01 | 0.04 | 0.27 | 0.05 | 0.06 |
+
+*Table 164. Uniform rate, 1,000 haplotypes.*
+
+| sweep | IBD 25 kb | pi 100 | pi 50 | D 100 | IBD+pi | iHH12 | iHS | nSL |
+|---|---|---|---|---|---|---|---|---|
+| old s 0.01, 500 | 0.97 | 0.90 | 0.91 | 0.81 | 0.97 | 0.96 | 0.59 | 0.57 |
+| old s 0.01, 1000 | 0.93 | 0.81 | 0.89 | 0.72 | 0.95 | 0.84 | 0.42 | 0.41 |
+| old s 0.01, 2000 | 0.81 | 0.82 | 0.85 | 0.75 | 0.86 | 0.61 | 0.12 | 0.13 |
+| old s 0.01, 4000 | 0.19 | 0.69 | 0.69 | 0.61 | 0.28 | 0.07 | 0.05 | 0.05 |
+| old s 0.05, 500 | 1.00 | 0.99 | 0.97 | 0.96 | 1.00 | 1.00 | 1.00 | 1.00 |
+| old s 0.05, 2000 | 1.00 | 0.99 | 0.99 | 0.99 | 1.00 | 1.00 | 0.99 | 0.95 |
+| complete | 1.00 | 1.00 | 0.99 | 0.99 | 1.00 | 1.00 | 1.00 | 1.00 |
+| ongoing 0.7 | 0.96 | 0.21 | 0.13 | 0.34 | 0.95 | 0.98 | 0.97 | 0.97 |
+| soft 1% | 0.53 | 0.19 | 0.11 | 0.01 | 0.43 | 1.00 | 0.56 | 0.47 |
+| soft 5% | 0.03 | 0.01 | 0.02 | 0.00 | 0.03 | 0.25 | 0.11 | 0.05 |
+
+*Table 165. Paired difference in power, `ibd25` (`top10`) minus `pi100` (`max`),
+95% interval. The decision row is old s 0.01, 2,000, on `maps`.*
+
+| sweep | maps gw | maps dec | unif | maps1k gw | maps1k dec | unif1k |
+|---|---|---|---|---|---|---|
+| old s 0.01, 500 | +0.12 [+0.07, +0.18] | +0.15 [+0.09, +0.21] | +0.08 [+0.03, +0.15] | +0.13 [+0.03, +0.23] | +0.16 [+0.06, +0.25] | +0.07 [+0.01, +0.16] |
+| old s 0.01, 1000 | +0.09 [+0.03, +0.17] | +0.16 [+0.06, +0.22] | +0.08 [−0.00, +0.14] | +0.11 [+0.01, +0.23] | +0.14 [+0.05, +0.25] | +0.11 [+0.03, +0.21] |
+| old s 0.01, 2000 | −0.08 [−0.20, +0.04] | −0.03 [−0.16, +0.09] | −0.16 [−0.26, +0.00] | −0.11 [−0.30, +0.10] | −0.06 [−0.23, +0.13] | −0.01 [−0.19, +0.09] |
+| old s 0.01, 4000 | −0.56 [−0.65, −0.42] | −0.43 [−0.59, −0.28] | −0.51 [−0.58, −0.35] | −0.51 [−0.67, −0.25] | −0.41 [−0.61, −0.17] | −0.50 [−0.64, −0.32] |
+| old s 0.05, 500 | +0.03 [+0.01, +0.05] | +0.03 [+0.01, +0.05] | +0.01 [+0.00, +0.02] | +0.01 [+0.00, +0.04] | +0.03 [+0.00, +0.05] | +0.01 [+0.00, +0.03] |
+| old s 0.05, 2000 | +0.03 [+0.01, +0.05] | +0.04 [+0.02, +0.07] | +0.01 [+0.00, +0.02] | +0.01 [−0.01, +0.04] | +0.03 [+0.00, +0.05] | +0.01 [+0.00, +0.02] |
+| complete | +0.02 [+0.00, +0.03] | +0.02 [+0.01, +0.04] | +0.01 [+0.00, +0.02] | +0.02 [+0.00, +0.05] | +0.02 [+0.00, +0.05] | +0.00 [+0.00, +0.01] |
+| ongoing 0.7 | +0.75 [+0.66, +0.83] | +0.81 [+0.71, +0.87] | +0.72 [+0.65, +0.81] | +0.71 [+0.55, +0.85] | +0.77 [+0.61, +0.89] | +0.75 [+0.62, +0.86] |
+| soft 1% | +0.18 [+0.09, +0.28] | +0.23 [+0.14, +0.31] | +0.35 [+0.23, +0.51] | +0.23 [+0.05, +0.44] | +0.27 [+0.11, +0.49] | +0.35 [+0.12, +0.55] |
+| soft 5% | +0.01 [−0.02, +0.06] | +0.04 [−0.00, +0.08] | +0.00 [−0.02, +0.06] | +0.00 [−0.05, +0.04] | +0.01 [−0.04, +0.06] | +0.02 [−0.01, +0.05] |
+
+*Table 166. The other region score (`frac2` for IBD, pi and iHH12; `top10` for
+iHS), `maps`, genome-wide / rate-decile. The IBD rate depends on the choice, pi
+does not much.*
+
+| sweep | IBD 25 kb | pi 100 | pi 50 | iHH12 |
+|---|---|---|---|---|
+| old s 0.01, 500 | 0.57 / 0.63 | 0.78 / 0.79 | 0.87 / 0.86 | 0.01 / 0.04 |
+| old s 0.01, 1000 | 0.49 / 0.52 | 0.75 / 0.75 | 0.84 / 0.85 | 0.00 / 0.01 |
+| old s 0.01, 2000 | 0.20 / 0.23 | 0.70 / 0.69 | 0.79 / 0.78 | 0.00 / 0.00 |
+| old s 0.01, 4000 | 0.01 / 0.02 | 0.62 / 0.61 | 0.54 / 0.52 | 0.00 / 0.00 |
+| old s 0.05, 500 | 1.00 / 1.00 | 0.97 / 0.97 | 0.98 / 0.98 | 0.76 / 0.89 |
+| old s 0.05, 2000 | 0.95 / 0.96 | 0.95 / 0.95 | 0.97 / 0.97 | 0.13 / 0.29 |
+| complete | 1.00 / 1.00 | 0.99 / 0.99 | 0.98 / 0.98 | 0.90 / 0.94 |
+| ongoing 0.7 | 0.85 / 0.86 | 0.15 / 0.14 | 0.13 / 0.13 | 0.08 / 0.32 |
+| soft 1% | 0.59 / 0.61 | 0.07 / 0.08 | 0.07 / 0.07 | 0.48 / 0.71 |
+| soft 5% | 0.03 / 0.03 | 0.00 / 0.00 | 0.01 / 0.00 | 0.01 / 0.06 |
+
+*Table 167. Old s 0.01, 2,000 by the local rate at the sweep (`maps`, genome-wide
+/ rate-decile).*
+
+| rate | IBD 25 kb | pi 100 | pi 50 | D 100 | IBD+pi | iHH12 | iHS | nSL |
+|---|---|---|---|---|---|---|---|---|
+| lowest decile | 0.97 / 0.97 | 0.99 / 0.90 | 0.99 / 0.87 | 0.98 / 0.85 | 0.98 / 0.98 | 0.43 / 0.11 | 0.00 / 0.02 | 0.03 / 0.04 |
+| middle | 0.67 / 0.66 | 0.75 / 0.69 | 0.84 / 0.78 | 0.61 / 0.60 | 0.75 / 0.75 | 0.03 / 0.06 | 0.01 / 0.01 | 0.04 / 0.04 |
+| highest decile | 0.28 / 0.28 | 0.32 / 0.41 | 0.48 / 0.56 | 0.21 / 0.34 | 0.30 / 0.37 | 0.00 / 0.03 | 0.05 / 0.02 | 0.04 / 0.02 |
+
+*Table 168. False-positive rate at a nominal 0.01 on neutral regions of the
+lowest / highest rate decile, primary region score (500 replicates a decile at
+100 haplotypes, 300 at 1,000). Bound of the rule: 0.03.*
+
+| score | 100, gw | 100, dec | 1,000, gw | 1,000, dec |
+|---|---|---|---|---|
+| IBD 25 kb | 0.024 / 0.008 | 0.024 / 0.008 | 0.023 / 0.010 | 0.017 / 0.007 |
+| pi 100 | 0.012 / 0.002 | 0.000 / 0.020 | 0.010 / 0.003 | 0.000 / 0.020 |
+| pi 50 | 0.004 / 0.006 | 0.000 / 0.016 | 0.023 / 0.003 | 0.000 / 0.013 |
+| D 100 | 0.014 / 0.004 | 0.002 / 0.014 | 0.013 / 0.010 | 0.010 / 0.030 |
+| IBD+pi | 0.024 / 0.006 | 0.022 / 0.008 | 0.017 / 0.013 | 0.017 / 0.013 |
+| iHH12 | 0.070 / 0.000 | 0.016 / 0.004 | 0.077 / 0.000 | 0.023 / 0.007 |
+| iHS | 0.004 / 0.010 | 0.020 / 0.002 | 0.010 / 0.037 | 0.037 / 0.010 |
+| nSL | 0.018 / 0.008 | 0.034 / 0.002 | 0.030 / 0.007 | 0.030 / 0.003 |
+
+*Table 169. Stress tests: share of neutral regions above the constant-size
+uniform 1% threshold, primary region score; 100 / 1,000 haplotypes. `raw`: the
+constant-size mean and SD; `own`: standardised on the bottlenecked sets' own mean
+and SD.*
+
+| score | bottleneck, raw | bottleneck, own | mutation dip |
+|---|---|---|---|
+| IBD 25 kb | 0.014 / 0.025 | 0.005 / 0.018 | 0.084 / 0.117 |
+| pi 100 | 0.151 / 0.180 | 0.003 / 0.013 | 0.647 / 0.843 |
+| pi 50 | 0.102 / 0.095 | 0.000 / 0.000 | 0.461 / 0.585 |
+| D 100 | 0.114 / 0.140 | 0.007 / 0.005 | 0.014 / 0.035 |
+| IBD+pi | 0.032 / 0.045 | 0.008 / 0.018 | 0.204 / 0.228 |
+| iHH12 | 0.016 / 0.015 | 0.007 / 0.010 | 0.075 / 0.087 |
+| iHS | 0.005 / 0.020 | 0.005 / 0.020 | 0.013 / 0.013 |
+| nSL | 0.011 / 0.028 | 0.011 / 0.035 | 0.016 / 0.025 |
+
+The 100 kb window holding the dip (`mutdip`), share above the genome's 1% window threshold, primary
+window score, 100 / 1,000 haplotypes: IBD 25 kb 0.057 / 0.085; pi 100 0.808 / 0.823; pi 50 0.574 / 0.593; D 100 0.008 / 0.010; IBD+pi 0.168 / 0.230; iHH12 0.048 / 0.075; iHS 0.016 / 0.013; nSL 0.009 / 0.005.
+
+*Table 170. The two candidates per replicate (`ibd25` `top10`, `pi100` `max`;
+genome-wide). r: Pearson of the region scores over replicates; rho: Spearman;
+locus: the mean within-replicate correlation along the loci within ±250 kb; the
+last three: the share of replicates above the 1% threshold.*
+
+| set | sweep | r | rho | locus | both | IBD only | pi only |
+|---|---|---|---|---|---|---|---|
+| 100, deCODE | neutral | 0.34 | 0.32 | 0.09 | 0.003 | 0.007 | 0.007 |
+| 100, deCODE | old s 0.01, 500 | 0.72 | 0.76 | 0.58 | 0.803 | 0.123 | 0.007 |
+| 100, deCODE | old s 0.01, 2000 | 0.59 | 0.66 | 0.49 | 0.597 | 0.073 | 0.153 |
+| 100, deCODE | old s 0.01, 4000 | 0.47 | 0.57 | 0.33 | 0.103 | 0.010 | 0.570 |
+| 100, deCODE | complete | 0.50 | 0.23 | 0.65 | 0.983 | 0.017 | 0.000 |
+| 100, deCODE | ongoing 0.7 | 0.41 | 0.38 | 0.45 | 0.170 | 0.747 | 0.000 |
+| 100, deCODE | soft 1% | 0.48 | 0.44 | 0.17 | 0.060 | 0.223 | 0.040 |
+| 100, uniform | neutral | 0.32 | 0.31 | 0.22 | 0.002 | 0.008 | 0.008 |
+| 100, uniform | old s 0.01, 500 | 0.63 | 0.62 | 0.67 | 0.830 | 0.107 | 0.027 |
+| 100, uniform | old s 0.01, 2000 | 0.66 | 0.69 | 0.58 | 0.547 | 0.047 | 0.203 |
+| 100, uniform | old s 0.01, 4000 | 0.44 | 0.47 | 0.46 | 0.120 | 0.017 | 0.523 |
+| 100, uniform | complete | 0.57 | 0.28 | 0.80 | 0.993 | 0.007 | 0.000 |
+| 100, uniform | ongoing 0.7 | 0.37 | 0.35 | 0.54 | 0.203 | 0.723 | 0.003 |
+| 100, uniform | soft 1% | 0.53 | 0.48 | 0.28 | 0.073 | 0.363 | 0.017 |
+| 1,000, deCODE | neutral | 0.29 | 0.30 | 0.07 | 0.000 | 0.010 | 0.010 |
+| 1,000, deCODE | old s 0.01, 500 | 0.76 | 0.78 | 0.59 | 0.787 | 0.133 | 0.007 |
+| 1,000, deCODE | old s 0.01, 2000 | 0.62 | 0.68 | 0.49 | 0.600 | 0.067 | 0.180 |
+| 1,000, deCODE | old s 0.01, 4000 | 0.46 | 0.55 | 0.36 | 0.167 | 0.013 | 0.520 |
+| 1,000, deCODE | complete | 0.56 | 0.10 | 0.69 | 0.980 | 0.020 | 0.000 |
+| 1,000, deCODE | ongoing 0.7 | 0.36 | 0.35 | 0.46 | 0.207 | 0.707 | 0.000 |
+| 1,000, deCODE | soft 1% | 0.46 | 0.44 | 0.17 | 0.067 | 0.240 | 0.013 |
+| 1,000, uniform | neutral | 0.40 | 0.39 | 0.22 | 0.000 | 0.010 | 0.010 |
+| 1,000, uniform | old s 0.01, 500 | 0.65 | 0.65 | 0.69 | 0.887 | 0.087 | 0.013 |
+| 1,000, uniform | old s 0.01, 2000 | 0.60 | 0.58 | 0.61 | 0.693 | 0.113 | 0.127 |
+| 1,000, uniform | old s 0.01, 4000 | 0.50 | 0.47 | 0.47 | 0.187 | 0.007 | 0.507 |
+| 1,000, uniform | complete | 0.57 | 0.25 | 0.77 | 1.000 | 0.000 | 0.000 |
+| 1,000, uniform | ongoing 0.7 | 0.51 | 0.50 | 0.54 | 0.207 | 0.753 | 0.000 |
+| 1,000, uniform | soft 1% | 0.49 | 0.47 | 0.26 | 0.147 | 0.387 | 0.040 |
+
+*Table 171. Fixed 100 kb window grid, `maps` (100 haplotypes, middle rate,
+genome-wide), top 1% / top 0.1%, primary window score (IBD, IBD+pi, iHS, nSL:
+the window mean; pi, D: the window's own value; iHH12: the window maximum). `<10`
+is the share of sweep windows with under 10 loci, which houki's rule leaves
+unranked for the loci scores.*
+
+| sweep | IBD 25 kb | pi 100 | pi 50 | D 100 | IBD+pi | iHH12 | iHS | nSL | <10 |
+|---|---|---|---|---|---|---|---|---|---|
+| old s 0.01, 500 | 0.72 / 0.57 | 0.69 / 0.48 | 0.81 / 0.66 | 0.51 / 0.35 | 0.71 / 0.54 | 0.12 / 0.06 | 0.28 / 0.10 | 0.26 / 0.10 | 0.01 |
+| old s 0.01, 1000 | 0.60 / 0.43 | 0.67 / 0.46 | 0.82 / 0.64 | 0.51 / 0.29 | 0.57 / 0.41 | 0.06 / 0.01 | 0.18 / 0.05 | 0.15 / 0.04 | 0.00 |
+| old s 0.01, 2000 | 0.31 / 0.16 | 0.64 / 0.40 | 0.75 / 0.58 | 0.48 / 0.21 | 0.34 / 0.16 | 0.00 / 0.00 | 0.05 / 0.01 | 0.06 / 0.01 | 0.00 |
+| old s 0.01, 4000 | 0.03 / 0.00 | 0.54 / 0.24 | 0.66 / 0.25 | 0.34 / 0.04 | 0.06 / 0.01 | 0.00 / 0.00 | 0.01 / 0.00 | 0.01 / 0.00 | 0.00 |
+| old s 0.05, 500 | 0.63 / 0.63 | 0.92 / 0.85 | 0.96 / 0.92 | 0.84 / 0.76 | 0.63 / 0.62 | 0.63 / 0.63 | 0.60 / 0.56 | 0.59 / 0.52 | 0.37 |
+| old s 0.05, 2000 | 0.92 / 0.85 | 0.90 / 0.76 | 0.93 / 0.86 | 0.79 / 0.64 | 0.90 / 0.83 | 0.26 / 0.12 | 0.45 / 0.17 | 0.24 / 0.11 | 0.00 |
+| complete | 0.50 / 0.50 | 0.96 / 0.89 | 0.98 / 0.95 | 0.83 / 0.72 | 0.50 / 0.49 | 0.49 / 0.49 | 0.46 / 0.44 | 0.45 / 0.43 | 0.50 |
+| ongoing 0.7 | 0.79 / 0.64 | 0.17 / 0.05 | 0.18 / 0.06 | 0.18 / 0.03 | 0.77 / 0.59 | 0.61 / 0.39 | 0.88 / 0.78 | 0.94 / 0.85 | 0.00 |
+| soft 1% | 0.43 / 0.16 | 0.09 / 0.02 | 0.09 / 0.02 | 0.01 / 0.00 | 0.34 / 0.13 | 0.76 / 0.56 | 0.25 / 0.14 | 0.21 / 0.13 | 0.00 |
+| soft 5% | 0.03 / 0.01 | 0.01 / 0.00 | 0.02 / 0.00 | 0.00 / 0.00 | 0.03 / 0.00 | 0.04 / 0.01 | 0.04 / 0.02 | 0.04 / 0.01 | 0.00 |
+
+*Table 172. Old s 0.01, 2,000: every window summary, top 1% (genome-wide).*
+
+| score | summary | 100, deCODE | 100, uniform | 1,000, deCODE | 1,000, uniform |
+|---|---|---|---|---|---|
+| IBD 25 kb | frac_extreme | 0.19 | 0.38 | 0.24 | 0.43 |
+| IBD 25 kb | wmax | 0.48 | 0.54 | 0.60 | 0.65 |
+| IBD 25 kb | wtop10 | 0.40 | 0.50 | 0.51 | 0.67 |
+| IBD 25 kb | wmean | 0.31 | 0.47 | 0.36 | 0.59 |
+| pi 100 | frac_extreme | 0.71 | 0.64 | 0.75 | 0.70 |
+| pi 100 | wmax | 0.75 | 0.79 | 0.76 | 0.82 |
+| pi 100 | wtop10 | 0.61 | 0.70 | 0.61 | 0.76 |
+| pi 100 | wmean | 0.61 | 0.70 | 0.61 | 0.76 |
+| pi 100 | direct | 0.64 | 0.67 | 0.61 | 0.72 |
+| pi 50 | frac_extreme | 0.75 | 0.70 | 0.83 | 0.76 |
+| pi 50 | wmax | 0.86 | 0.82 | 0.89 | 0.85 |
+| pi 50 | wtop10 | 0.63 | 0.68 | 0.63 | 0.76 |
+| pi 50 | wmean | 0.63 | 0.68 | 0.63 | 0.76 |
+| pi 50 | direct | 0.75 | 0.74 | 0.77 | 0.79 |
+
+*Table 173. Every case on `maps` (100 haplotypes) where a candidate is below a
+baseline by more than 0.02 with the interval below zero, the baseline with the
+largest gap. The other sets are in the stored tables.*
+
+| sweep | score | std | baseline | power | baseline | difference |
+|---|---|---|---|---|---|---|
+| old s 0.05, 500 | pi100 | gw | ihh12 | 0.97 | 1.00 | −0.03 [−0.05, −0.01] |
+| old s 0.05, 500 | pi100 | dec | ihh12 | 0.97 | 1.00 | −0.03 [−0.05, −0.01] |
+| old s 0.05, 500 | pi50 | gw | ihh12 | 0.98 | 1.00 | −0.02 [−0.04, −0.01] |
+| old s 0.05, 500 | pi50 | dec | ihh12 | 0.98 | 1.00 | −0.02 [−0.04, −0.01] |
+| ongoing 0.7 | pi100 | gw | nsl | 0.17 | 0.94 | −0.77 [−0.86, −0.71] |
+| ongoing 0.7 | pi100 | dec | nsl | 0.11 | 0.94 | −0.83 [−0.89, −0.74] |
+| ongoing 0.7 | pi50 | gw | nsl | 0.17 | 0.94 | −0.77 [−0.83, −0.67] |
+| ongoing 0.7 | pi50 | dec | nsl | 0.13 | 0.94 | −0.81 [−0.88, −0.75] |
+| ongoing 0.7 | comb | gw | nsl | 0.89 | 0.94 | −0.06 [−0.13, −0.00] |
+| soft 1% | ibd25 | gw | ihh12 | 0.28 | 0.78 | −0.50 [−0.60, −0.37] |
+| soft 1% | ibd25 | dec | ihh12 | 0.28 | 0.83 | −0.55 [−0.64, −0.46] |
+| soft 1% | pi100 | gw | ihh12 | 0.10 | 0.78 | −0.68 [−0.77, −0.57] |
+| soft 1% | pi100 | dec | ihh12 | 0.05 | 0.83 | −0.78 [−0.83, −0.70] |
+| soft 1% | pi50 | gw | ihh12 | 0.10 | 0.78 | −0.68 [−0.75, −0.55] |
+| soft 1% | pi50 | dec | ihh12 | 0.07 | 0.83 | −0.76 [−0.82, −0.70] |
+| soft 1% | comb | gw | ihh12 | 0.27 | 0.78 | −0.51 [−0.61, −0.39] |
+| soft 1% | comb | dec | ihh12 | 0.27 | 0.83 | −0.56 [−0.66, −0.47] |
+| soft 5% | ibd25 | dec | ihh12 | 0.04 | 0.11 | −0.06 [−0.12, −0.01] |
+| soft 5% | pi100 | dec | ihh12 | 0.00 | 0.11 | −0.10 [−0.15, −0.06] |
+| soft 5% | pi50 | dec | ihh12 | 0.01 | 0.11 | −0.10 [−0.15, −0.06] |
+| soft 5% | comb | dec | ihh12 | 0.04 | 0.11 | −0.07 [−0.13, −0.03] |
+
+**Findings.**
+
+- **The age of the sweep decides between the two** (Tables 160, 162 to 165). At
+  s 0.01 the IBD rate leads at 500 and 1,000 generations (+0.07 to +0.16, most
+  intervals excluding zero), the two are within the interval at 2,000
+  generations, and pi leads at 4,000 (+0.41 to +0.56), where the IBD rate is at
+  0.11 to 0.19. At s 0.05 both are above 0.95. On the decision row the IBD rate
+  reaches 0.67 / 0.66 and pi at 100 kb 0.75 / 0.69 (genome-wide / rate-decile),
+  differences of −0.08 [−0.20, +0.04] and −0.03 [−0.16, +0.09]: neither
+  candidate is better by the rule, and neither is disqualified (worst
+  rate-decile false-positive rate 0.024 and 0.020, Table 168).
+- The cell of the rule does not carry over unchanged to the uniform rate: there
+  pi is ahead by 0.16 [−0.00, +0.26] at 2,000 generations and 100 haplotypes,
+  and level at 1,000.
+- pi in 50 kb windows is above pi in 100 kb on the main cell (0.84 / 0.78
+  against 0.75 / 0.69; +0.09, intervals excluding zero at 100 haplotypes) and
+  against the IBD rate it is ahead by 0.17 [0.06, 0.30] genome-wide and 0.12
+  [−0.01, +0.24] by rate decile: not a pass of the rule, and not the declared
+  window.
+- **The correlation is moderate** (Table 170): 0.6 to 0.8 across replicates and
+  0.5 to 0.7 along the loci on old sweeps at 500 to 2,000 generations, 0.3 to 0.4
+  on neutral regions (0.07 to 0.22 along the loci). On the main cell 0.60 of
+  replicates are detected by both, 0.07 by the IBD rate only and 0.15 by pi
+  only, each at its own 1% threshold.
+- **The mean of the two standard scores does not add the powers** (Tables 160 to
+  164). It equals the better one at 500 to 2,000 generations (0.75 on the main
+  cell, +0.08 [−0.02, +0.17] over the IBD rate, +0.00 over pi) and loses 0.3 to
+  0.46 against pi at 4,000.
+- Tajima's D is below pi on old sweeps on the main cell (0.61 / 0.60) but is the
+  only one of the three untouched by the mutation-rate dip.
+- **Both candidates lose clearly to houki's statistics elsewhere** (Tables 161
+  and 173). Soft from 1%: iHH12 0.78 / 0.83, IBD 0.28, pi 0.05 to 0.10. Ongoing
+  at 0.7: nSL 0.94, IBD 0.92, pi 0.11 to 0.17. Soft from 5% is missed by
+  everything on the deCODE map. pi is also 0.02 to 0.03 under iHH12 on the young
+  strong old sweep (s 0.05, 500).
+- **The IBD rate's result depends on the region score** (Table 166): 0.67 with
+  the mean of the ten largest, 0.20 with the share of loci beyond 2. pi's does
+  not to the same degree.
+- **In cold and hot regions** (Tables 167 and 168) both keep their
+  false-positive rate near the nominal level without a map (IBD 0.024 in the
+  lowest decile; pi 0.012), where iHH12 does not (0.070). Both are weak on old
+  sweeps where the rate is high (0.28 to 0.56). Thresholds rest on 1,000 (400)
+  neutral replicates, so a rate near 0.02 is uncertain by about 0.01.
+- **Bottleneck** (Table 169): against the constant-size threshold and its mean
+  and SD, pi exceeds it in 0.095 to 0.180 of neutral regions (pi at 50 and
+  100 kb) and D in 0.114 to 0.140, the IBD rate in 0.014 to 0.025. Standardised
+  on the bottlenecked genome itself, every score is at or below 0.035. The
+  bottleneck is old and moderate (the harness's only msprime one).
+- **Mutation-rate dip** (Table 169): pi takes it for a sweep in most regions
+  (0.647 and 0.843 at 100 kb, 0.461 and 0.585 at 50 kb), and the window holding
+  it in 0.808 and 0.823 of replicates. The IBD rate (0.084 and 0.117) and iHH12
+  (0.075 and 0.087) move a little, above the 0.03 the rule uses for rate
+  deciles; fewer markers make shared stretches longer. Tajima's D is at 0.014
+  and 0.035. A factor of two over 200 kb is one scenario. On real data, missing
+  or unmappable stretches act on pi the same way unless windows are divided by
+  callable length, which was not tested.
+- **The window grid** (Tables 171 and 172) favours pi more than the region does:
+  on the main cell pi is at 0.61 to 0.86 at the top 1% depending on window and
+  summary, the IBD rate at 0.19 to 0.48 (its primary summary, the window mean, is
+  not its best). Loci scores also lose the freshest strong sweeps there, because
+  0.37 of the windows of the young strong old sweep (s 0.05, 500) and 0.50 of
+  those of the just-complete sweep have under 10 loci and are unranked
+  (Table 171).
+
+**Cost.** pi: houki already counts the alleles of every row as it loads; pi is
+one more addition per row into a window sum, O(sites), with no PBWT, no order
+and no phase. It must see every row, the ones below the MAF too. The IBD rate
+at 25 kb needs the sorted order: per core and side a walk of 25 kb, 12 to 13
+sites and 14 to 17 splits, against iHH12's 24 to 48 sites and 28 to 56 splits
+(Table 159), and one pair counter per core. It is cheap beside a scan that runs
+anyway and costs a whole PBWT pass where none does. Neither was timed here.
+
+**Limits.** Two sample sizes, constant population size for every sweep, no
+errors, missing genotypes, ascertainment or callability mask, and sweeps from
+msprime. The 1,000-haplotype sets are small (150 a sweep). The verdict is for the
+pre-registered age: a different age in the decision row would have given a
+different winner.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.** In most
@@ -5515,8 +7097,9 @@ highest mean and the 20 with the largest score.*
   corrected in this way (Table 27), and no correction tested removed its
   effect at every scale (Table 29). Rates that vary along a region were
   simulated only in Sections 3.13 (one set with a hotspot), 3.14, 3.15,
-  3.17, 3.26, 3.34 (the human twin), 3.37 to 3.40 and 3.44 (the twins of
-  Section 3.34). Elsewhere the rate was uniform within a region, with
+  3.17, 3.26, 3.34 (the human twin), 3.37 to 3.40, 3.44 (the twins of
+  Section 3.34), 3.47 (three maps of 120 replicates), 3.48 and 3.49 (segments
+  of the pedigree map). Elsewhere the rate was uniform within a region, with
   several rates in Sections 3.34 to 3.36, 3.40 to 3.42 and 3.44 (the
   chicken sets).
 - **The region score was chosen on the same simulations.** Absolute power
@@ -5796,6 +7379,47 @@ and its run time at 64 parallel jobs unless stated.*
   --win-rank <measure>` on the chicken genome's iHH12 output for each of the
   three measures, with and without `--density-norm`, then `winrank.py tops
   <share> <mean> <top>` on the three `.windows` files.
+- **3.17, Table 134.** `python -I prototype/evaluation/mergecheck.py run
+  --root bench/results/power1226/checks/a`, then `mergecheck.py table` with
+  the same root (713 s at 8 jobs). `mergecheck.py check <houki>` compares K = 2
+  with houki's iHH12 and K = 1, 2 and 3 with H1, H12 and H123 on one
+  replicate. It reruns `merge.py --rmaps` for K = 1 and 2 on replicate
+  numbers shifted by 100,000. The table regenerates from the stored chunks.
+- **3.47.** `python -I prototype/evaluation/maxextend.py run b --houki <houki>
+  --jobs 8 --neutral-reps 600 --sweep-reps 300` and `run b --maps --map-reps
+  120 --chunk 20` (515 s and 223 s at 8 jobs), then `maxextend.py table b`
+  for Tables 135 to 137; `run ext` and `run ext --maps` (193 s and 51 s),
+  then `maxextend.py table ext` for Tables 138 to 145. `maxextend.py check
+  --houki <houki>` compares the vectorised class ratio with the pair walk
+  on one replicate. Both tables regenerate from the stored chunks. The scan
+  times of that section are houki's `--timing` line on one simulated
+  replicate of 2,000 haplotypes and 4 Mb at three repeats, and no script
+  reproduces them.
+- **3.48.** For each set (`unif maps big bigu mid3 mid3u bigr`; `bigr` links
+  the neutral and middle-rate chunks of `big`): `python -I
+  prototype/evaluation/allelefree.py run SET --jobs 12 --houki <houki>`
+  (about 1,700 s of simulation and scans at 12 jobs for all sets, and 700 s
+  of scoring), then `allelefree.py table` for the per-set tables, `holdout`
+  for the held-out half of Table 155, `cost` for Table 159 and `check` for the
+  brute-force checks. Tables 147 to 151, 154 to 158 and both columns of
+  Table 155 regenerate from the stored scores and bootstrap draws (`table`
+  and `holdout`). The raw chunks of `unif`, `mid3` and `mid3u` were deleted,
+  so `run` for those three sets simulates them again. Tables 152 and 153 (the
+  first 1,000-haplotype result) are not regenerated from the stored scores,
+  which are standardised on a reference of 800 neutral replicates where those
+  tables used 400: `allelefree.py holdout --part discovery` on the stored
+  scores reproduces Table 152 within 0.01 in power under houki's
+  normalisation and within 0.04 under the rate-decile null. Table 159 is not
+  stored, and `allelefree.py cost` runs it again (15 neutral replicates for
+  each panel size).
+- **3.49.** For each of `maps unif stress maps1k unif1k stress1k`: `python -I
+  prototype/evaluation/oldsweeps.py run SET --jobs 8 --houki <houki>` (about
+  25 minutes for all six), then `oldsweeps.py table --out <dir>` for
+  Tables 160 to 173 (`results.md`), the full tables (`tables.md`) and the
+  window table (`win.csv`). `oldsweeps.py check` compares the IBD rate with
+  the pairwise brute force and pi and Tajima's D with tskit's. The raw
+  chunks were deleted after scoring, so `run` simulates the sets again; the
+  tables regenerate exactly from the stored scores.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
@@ -5818,11 +7442,21 @@ every power value with its confidence interval, AUC and localisation, at
   real map, it does not (Table 32). Whether it helps once the reference
   accounts for the local rate is not known, nor whether the number can be
   chosen for each region (as LASSI estimates the number of sweeping
-  haplotypes).
+  haplotypes). On the pedigree map K = 1 is no more robust to the rate than
+  K = 2, and under the share of extreme loci it is 0.066 below it at a middle
+  rate, equal under the largest score (Table 134). For K = 1 with a cutoff on
+  its own EHH, a null that knows the rate leaves a gain at 100 haplotypes that
+  the false-positive rate in cold regions disqualifies, and at 1,000
+  haplotypes one that passes (Section 3.48).
 - **Earlier stopping.** The distance at which EHH falls to a quantile is
   not more powerful than a higher cutoff within 25 kb of the site
-  (Table 30). It was not scored over 250 kb windows or on soft sweeps from
-  1%.
+  (Table 30). A bound on the shared length gains within 25 kb, as a class
+  ratio of truncated pair lengths and as `--max-extend` at 25 to 100 kb, and
+  does not within 250 kb, where the best setting gains 0.032 (Tables 138 to
+  141). Which of the two regions a scan should be judged on, and whether a
+  bound gains at 1,000 haplotypes, with errors or on soft sweeps from 1%, is
+  not known. It was not scored on a genome-wide map beyond three maps of 120
+  replicates.
 - **nSL's site limit.** A longer limit gains on soft sweeps and loses an
   old one (Table 34), and on real genomes it keeps most of the top windows
   at 200 sites. It was not tested with errors. Unphased nSL behaves the same
@@ -5848,8 +7482,12 @@ every power value with its confidence interval, AUC and localisation, at
 - **iHH12 on real genomes.** A neutral reference that accounts for
   recombination (Tables 27 and 29) is open, for example neutral
   simulations on the genome's own map, or a covariate fitted on the data.
-  So are the effect of a map estimated from linkage disequilibrium, and
-  whether its sparse-region windows are sweeps (Table 26).
+  In simulation a reference matched on the rate in ten classes lifts iHH12's
+  power at a middle rate from 0.529 to 0.613 and halves its false-positive
+  rate in the lowest tenth (0.106 to 0.050, still above 0.03), and a
+  covariate of marker density does nothing (Table 148, Section 3.48). So are
+  the effect of a map estimated from linkage disequilibrium, and whether its
+  sparse-region windows are sweeps (Table 26).
 - **H12 and marker density.** H12 has no normalisation, and its windows are
   counted in sites, so their length in base pairs varies with the density.
 - **Missing genotypes in raw calls.** Imputed data has none (Table 59),
@@ -5876,6 +7514,21 @@ every power value with its confidence interval, AUC and localisation, at
   1 million. How much power each statistic loses on such panels is not
   known. Uniform, evenly spaced and frequency-ascertained subsets of
   several sizes would answer it, in simulation and on the real genomes.
+- **EHH read at a fixed number of families.** In simulation this score
+  (`clock` of Section 3.48) beats iHH12 against a reference that knows the
+  local rate from 300 haplotypes upwards (Tables 155 to 157), almost all of it
+  where the rate is high, with a ladder of rungs scaled to the panel, and it
+  is behind on a uniform rate. It is not in houki. It was not run on a real
+  genome, with errors, unphased, on the chicken histories or with the
+  rungs tuned, and its power at a low and a high local rate was measured at
+  100 haplotypes (Table 147) and 1,000 (Table 157), not at 300.
+- **Old sweeps.** The per-side share of pairs sharing more than 25 kb and
+  windowed diversity are equal on old complete sweeps at 2,000 generations
+  and differ on either side of that age: the pairs ahead at 500 and 1,000
+  generations, diversity ahead at 4,000 (Tables 160 to 165). Diversity takes
+  a mutation rate halved over 200 kb for a sweep (Table 169), and neither was
+  tried on a real genome, with errors, or with windows divided by callable
+  length.
 - **How to rank a window.** The mean of the absolute normalised score ranks
   windows of unphased iHS and nSL better than the share of extreme loci at
   100 haplotypes and no better at 1,000, and it ranks the two-population

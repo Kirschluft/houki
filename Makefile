@@ -106,6 +106,10 @@ test-eval:
 	$(PY) -I prototype/evaluation/test_density.py
 	$(PY) -I prototype/evaluation/test_tails.py
 	$(PY) -I prototype/evaluation/test_winrank.py $(CURDIR)/target/release/houki
+	$(PY) -I prototype/evaluation/test_mergecheck.py $(CURDIR)/target/release/houki
+	$(PY) -I prototype/evaluation/test_maxextend.py
+	$(PY) -I prototype/evaluation/test_allelefree.py
+	$(PY) -I prototype/evaluation/test_oldsweeps.py
 
 ## eval           docs/research.md 3.1–3.4, msprime: simulate + scan, metrics, work, plot, report
 #
