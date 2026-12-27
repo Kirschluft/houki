@@ -1310,7 +1310,7 @@ mod tests {
         let _serial = crate::testutil::many_threads();
         // XP-EHH, XP-nSL, both and Rsb (`IncrementalPops`), iHH12
         // (`IncrementalTop`: its largest families, with families beyond
-        // `TRACKED` and stale cores at these sizes), unphased iHS and nSL
+        // `HELD` and stale cores at these sizes), unphased iHS and nSL
         // (`IncrementalGeno`, three symbols over individuals), unphased XP
         // and Rsb (`IncrementalGenoPops`).
         let xp = |extend, max_gap_bp, unphased| XpParams {

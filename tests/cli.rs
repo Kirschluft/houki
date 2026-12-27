@@ -1035,6 +1035,66 @@ fn houki_norm_carries_the_scans_settings_and_checks_them() {
     assert_eq!(other.at(&["statistics", "ihs", "scan"]), Some(&Value::Null));
 }
 
+/// A scan of a region starts its windows at the region; houki norm on its
+/// scores does too, from the settings record. Without a record the windows
+/// start where the chromosome's grid does.
+#[test]
+fn houki_norm_starts_a_regions_windows_where_the_scan_did() {
+    let d = dir("settings_region");
+    let region = ["--region", "1:1000000-1300000"];
+    let options = ["--winsize", "20000", "--min-snps", "5", "--bins", "10"];
+    houki(
+        &d,
+        &[&["--ihs", "--out", "s"], &region[..], &options[..]].concat(),
+    );
+    let scan = record(&d.join("s.settings.json"));
+    let entry = scan.at(&["statistics", "ihs"]).unwrap();
+    let args = strings(entry.get("norm_args"));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let files = &entry.at(&["files"]).unwrap().as_list().unwrap()[0];
+    let windows = files.get("windows").and_then(Value::as_str).unwrap();
+    let read = |f: &Path| std::fs::read_to_string(f).unwrap();
+    let scanned = read(&d.join(windows));
+    assert!(scanned.lines().count() > 10, "{scanned}");
+    let norm = |cwd: &Path| {
+        let call = ["norm", "--ihs", "--files", "s.ihs.out"];
+        let (code, err) = run(cwd, &[&call[..], &args[..]].concat());
+        assert_eq!(code, Some(0), "houki norm {args:?}: {err}");
+        read(&cwd.join(windows))
+    };
+    std::fs::remove_file(d.join(windows)).unwrap();
+    // The same windows. houki norm reads the six decimals of the output where
+    // the scan has every digit, so a float may differ in its last decimal.
+    let again = norm(&d);
+    assert_eq!(again.lines().count(), scanned.lines().count(), "{again}");
+    for (x, y) in scanned.lines().zip(again.lines()) {
+        assert_eq!(x.split('\t').count(), y.split('\t').count(), "{x}\n{y}");
+        for (a, b) in x.split('\t').zip(y.split('\t')) {
+            let close = match (a.parse::<f64>(), b.parse::<f64>()) {
+                (Ok(a), Ok(b)) => (a - b).abs() < 1e-5,
+                _ => false,
+            };
+            assert!(a == b || close, "{x}\n{y}");
+        }
+    }
+
+    // The same scores without their record: from position 1.
+    let alone = dir("settings_region_alone");
+    std::fs::copy(d.join("s.ihs.out"), alone.join("s.ihs.out")).unwrap();
+    let all = norm(&alone);
+    let start = |text: &str| {
+        text.lines()
+            .nth(1)
+            .unwrap()
+            .split('\t')
+            .nth(1)
+            .map(str::to_string)
+    };
+    assert_eq!(start(&all).as_deref(), Some("1"), "{all}");
+    assert_eq!(start(&scanned).as_deref(), Some("980001"), "{scanned}");
+    assert!(all.lines().count() > scanned.lines().count(), "{all}");
+}
+
 #[test]
 fn the_vcf_is_a_required_positional_argument() {
     let d = dir("positional");
@@ -2112,6 +2172,52 @@ fn a_genetic_map_scales_the_integral_only() {
         log.contains("genetic map placement, per chromosome:"),
         "{log}"
     );
+}
+
+#[test]
+fn a_genetic_map_scales_rsb_s_integrals_only() {
+    // As for iHS, and Rsb, a ratio of two integrals, stays. Phased and
+    // unphased.
+    let d = dir("map_rsb");
+    let vcf = fixture();
+    std::fs::write(d.join("x2.map"), map_for(&vcf, 2.0, 1)).unwrap();
+    let pops = xp_lists(&d);
+    let common = [
+        &[
+            vcf.to_str().unwrap(),
+            "--rsb",
+            "--no-norm",
+            "--gap-scale",
+            "0",
+        ][..],
+        &pops,
+    ]
+    .concat();
+    for phase in [&[][..], &["--unphased"]] {
+        for (out, map) in [("plain", &[][..]), ("mapped", &["--map", "x2.map"])] {
+            let args = [&common[..], phase, map, &["--out", out]].concat();
+            let (code, err) = run(&d, &args);
+            assert_eq!(code, Some(0), "{args:?}: {err}");
+        }
+        let (head, plain) = table(&d.join("plain.rsb.out"));
+        let (mapped_head, mapped) = table(&d.join("mapped.rsb.out"));
+        assert_eq!(head, mapped_head);
+        let column = |name: &str| head.iter().position(|h| h == name).unwrap();
+        let (ines, rsb) = ([column("ines1"), column("ines2")], column("rsb"));
+        assert!(plain.len() > 100, "{phase:?}: {}", plain.len());
+        assert_eq!(plain.len(), mapped.len(), "{phase:?}");
+        for (a, b) in plain.iter().zip(&mapped) {
+            // chr, id, pos, p1, p2.
+            assert_eq!(a[..5], b[..5], "{phase:?}");
+            let value = |row: &[String], k: usize| row[k].parse::<f64>().unwrap();
+            for k in ines {
+                let (x, y) = (value(a, k), value(b, k));
+                assert!((2.0 * x - y).abs() <= 2e-6, "{phase:?} {a:?}: {x} vs {y}");
+            }
+            let (x, y) = (value(a, rsb), value(b, rsb));
+            assert!((x - y).abs() <= 2e-6, "{phase:?} {a:?}: {x} vs {y}");
+        }
+    }
 }
 
 /// A map of 10 kb bins over 0-2 Mb at 1 cM per Mb, flat between `flat` (in
@@ -3599,8 +3705,21 @@ fn three_populations(samples: &[String]) -> (Vec<(&'static str, Vec<String>)>, S
 /// A --pops run of `args` on `vcf` writes, for each population, what a run of
 /// it alone with --pop writes.
 fn pops_matches_separate_runs(name: &str, vcf: &str, args: &[&str]) -> PathBuf {
-    let d = dir(name);
     let (pops, file) = three_populations(&samples_of(vcf));
+    let pops: Vec<_> = pops.iter().map(|(p, list)| (*p, &list[..])).collect();
+    listed_pops_match_separate_runs(name, vcf, args, &file, &pops)
+}
+
+/// As `pops_matches_separate_runs`, with the --pops file `file`, comparing the
+/// populations `pops` (names and samples) of it.
+fn listed_pops_match_separate_runs(
+    name: &str,
+    vcf: &str,
+    args: &[&str],
+    file: &str,
+    pops: &[(&str, &[String])],
+) -> PathBuf {
+    let d = dir(name);
     std::fs::write(d.join("in.vcf"), vcf).unwrap();
     std::fs::write(d.join("pops.txt"), file).unwrap();
     let all = [
@@ -3610,7 +3729,7 @@ fn pops_matches_separate_runs(name: &str, vcf: &str, args: &[&str]) -> PathBuf {
     .concat();
     let (code, err) = run(&d, &all);
     assert_eq!(code, Some(0), "{args:?}: {err}");
-    for (p, list) in &pops {
+    for (p, list) in pops {
         let pop = format!("{p}.txt");
         std::fs::write(d.join(&pop), list.join("\n") + "\n").unwrap();
         let out = format!("sep.{p}");
@@ -3620,7 +3739,7 @@ fn pops_matches_separate_runs(name: &str, vcf: &str, args: &[&str]) -> PathBuf {
     }
     let listed = files(&d);
     assert!(listed.contains(&"multi.log".to_string()), "{listed:?}");
-    for (p, _) in &pops {
+    for (p, _) in pops {
         let of = |prefix: &str| -> Vec<String> {
             listed
                 .iter()
@@ -3704,6 +3823,72 @@ fn pops_writes_what_a_run_of_each_population_writes() {
             .collect();
         let args = ["--unphased", "--ihs", "--nsl"];
         pops_matches_separate_runs(&format!("pops_{name}_unphased"), &unphased, &args);
+    }
+}
+
+/// A phased VCF of `rows` rows 1 kb apart on chromosome 1, each with its own
+/// allele frequency between 0.25 and 0.75, the alleles drawn by xorshift.
+fn random_vcf(samples: &[String], rows: usize) -> String {
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut below = move |n: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % n
+    };
+    let mut vcf = String::from("##fileformat=VCFv4.2\n");
+    vcf += "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT";
+    for s in samples {
+        vcf += &format!("\t{s}");
+    }
+    vcf += "\n";
+    for row in 1..=rows {
+        vcf += &format!("1\t{}\tr{row}\tA\tG\t.\tPASS\t.\tGT", row * 1000);
+        let percent = 25 + below(51);
+        for _ in samples {
+            let [a, b] = [(); 2].map(|()| u8::from(below(100) < percent));
+            vcf += &format!("\t{a}|{b}");
+        }
+        vcf += "\n";
+    }
+    vcf
+}
+
+#[test]
+fn pops_beyond_one_batch_write_what_separate_runs_write() {
+    // 130 populations of 2 samples, so that the last two are scanned in a
+    // second batch (POPULATIONS_AT_ONCE is 128). Compared: the first
+    // population, the last of the first batch and both of the second.
+    const POPS: usize = 130;
+    let samples: Vec<String> = (0..2 * POPS).map(|i| format!("s{i}")).collect();
+    let pops: Vec<(String, [String; 2])> = (0..POPS)
+        .map(|i| {
+            let two = [samples[i].clone(), samples[POPS + i].clone()];
+            (format!("P{}", i + 1), two)
+        })
+        .collect();
+    let file: String = pops
+        .iter()
+        .flat_map(|(p, two)| two.iter().map(move |s| format!("{s}\t{p}\n")))
+        .collect();
+    let compared: Vec<(&str, &[String])> = [1, 128, 129, 130]
+        .map(|n| (pops[n - 1].0.as_str(), &pops[n - 1].1[..]))
+        .to_vec();
+    let vcf = random_vcf(&samples, 80);
+    let args = ["--ihs", "--nsl"];
+    let d = listed_pops_match_separate_runs("pops_batches", &vcf, &args, &file, &compared);
+    let listed = files(&d);
+    for (p, _) in &pops {
+        for stat in ["ihs", "nsl"] {
+            let f = format!("multi.{p}.{stat}.out");
+            assert!(listed.contains(&f), "no {f}");
+        }
+    }
+    for (p, _) in &compared {
+        for stat in ["ihs", "nsl"] {
+            let (_, rows) = table(&d.join(format!("multi.{p}.{stat}.out")));
+            assert!(!rows.is_empty(), "{p} {stat} has no locus");
+        }
     }
 }
 

@@ -21,6 +21,9 @@ follow [Semantic Versioning](https://semver.org/).
   of the top 1%, the report says how many windows are ranked 1 and points to
   `--win-rank mean`. It does not appear with `--recommended` or when the
   option is given.
+- `scripts/simnull.py` says when a scan ranks its windows by their mean,
+  for which it has no cutoff, and when a settings record names a statistic
+  it has no null for.
 
 ### Speed
 
@@ -39,8 +42,10 @@ every benchmark, measured again after the changes below.
   curve. The outputs are unchanged.
 - H12 groups the haplotypes of a window by labels of runs of sites when
   its windows start at least 30 sites apart, as they do by default. On
-  wide panels this is several times faster and takes more memory (about
-  100 MB at 1,000,000 haplotypes and 8 threads). The output is unchanged.
+  wide panels this is several times faster and takes more memory, since
+  every thread then groups windows of its own (at 1,000,000 haplotypes
+  about 100 MB more at 8 threads and 1.3 GB more at 44). The output is
+  unchanged.
 - iHS, nSL, XP-EHH, XP-nSL, Rsb and unphased iHS and nSL sum their
   integrals in whole numbers: every split adds its own share of the area,
   and one division at the end of a curve gives the result. Narrow panels
@@ -95,6 +100,9 @@ every benchmark, measured again after the changes below.
 
 - The report's "nSL reach" no longer wraps around for a huge
   `--max-extend-nsl`.
+- `houki norm` starts the windows of a scan made with `--region` at the
+  region, as the scan does, when the settings record lies beside the input.
+  Before, they began with empty windows from position 1.
 
 ## [1.3.0] - 2026-12-26
 

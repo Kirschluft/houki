@@ -1,6 +1,7 @@
-//! Window summaries of normalised iHS, as `selscan norm --bp-win` (v3.2.0,
-//! `analyzeIHSBPWindows`), with signed fractions, sliding windows and more
-//! statistics per window.
+//! Window summaries of normalised scores, as `selscan norm --bp-win`
+//! (v3.2.0, `analyzeIHSBPWindows`), with signed fractions, sliding windows
+//! and more statistics per window. A statistic's windows follow its `Class`,
+//! and their order its `Measure` (`--win-rank`).
 
 use super::norm::quantile;
 use crate::fixed6::millionths;

@@ -336,7 +336,7 @@ Chromosomes are independent. Each is split into chunks, and each chunk
 into two tasks, one per direction, because a core's rightward and leftward
 curves share nothing until its locus is joined. The tasks of all
 chromosomes share one queue in output order
-([`scan_panels`](../src/schedule.rs#L873)), so a thread moves on to another
+([`scan_panels`](../src/schedule.rs#L891)), so a thread moves on to another
 chromosome instead of waiting behind a short one. Of a chunk's two
 directions, the longer is taken first.
 
@@ -374,7 +374,7 @@ are at least a quarter of the overlap.
 When the cache, or a short input, leaves at least a team's worth or half
 of the threads idle, and there are at least 100,000 haplotypes, a team of
 threads shares one task instead
-([`choose_teams`](../src/schedule.rs#L689)). On 8 threads and a 36 MB
+([`choose_teams`](../src/schedule.rs#L707)). On 8 threads and a 36 MB
 cache, which holds one task of 1,000,000 haplotypes, that is one team of
 8. iHS and nSL take teams only on a short input whose haplotypes fall into
 many groups, which the plan finds by counting the distinct haplotypes over
@@ -443,7 +443,7 @@ around a rejected row go through the ordered filters one by one, and so
 does every row when a region is selected.
 
 With `--pops`, the same parse fills one set of panels for each population
-([`read_vcf_many`](../src/input/vcf.rs#L145)). A row's line, position,
+([`read_vcf_many`](../src/input/vcf.rs#L147)). A row's line, position,
 polarity and genotypes are read once, and each population's bits are
 copied out of the row's. Every population has its own ordered filters,
 which see the rows a parse of that population alone would show them. The

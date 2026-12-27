@@ -892,6 +892,10 @@ mod tests {
         120_000
     };
 
+    /// Random streams of which `truncation` tries every prefix, fewer in debug
+    /// for the same reason.
+    const TRUNCATE_SYNTHETIC: usize = if cfg!(debug_assertions) { 30 } else { 300 };
+
     /// What `out` holds beforehand, to see what is written past the text.
     const FILL: u8 = 0xA5;
 
@@ -1345,7 +1349,7 @@ mod tests {
                 streams.push((deflate(&text, level), text.len()));
             }
         }
-        for _ in 0..300 {
+        for _ in 0..TRUNCATE_SYNTHETIC {
             let (data, text) = random_stream(&mut rng, 65536);
             streams.push((data, text.len()));
         }

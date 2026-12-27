@@ -1,4 +1,6 @@
-//! Text and gzip reading, and row parsing on several threads.
+//! Reading a VCF: the filters of a read, the entry points (whole file, or
+//! regions through an index), the header and the samples chosen, and the
+//! parsing of rows into `Rows`, on several threads.
 
 use super::ancestral::{Polarity, polarity};
 use super::blocks::{BlockParser, Route};
@@ -193,11 +195,22 @@ fn only(mut all: Vec<Vcf>) -> Vcf {
 /// One parse serves several filters only if they read the same rows the same
 /// way: the same `strict`, `regions`, `ancestral`, `unphased` and `index`.
 fn agree(filters: &[VcfFilter]) -> std::io::Result<()> {
-    let same = |a: &VcfFilter, b: &VcfFilter| {
-        (a.strict, &a.regions, a.ancestral, a.unphased, a.index)
-            == (b.strict, &b.regions, b.ancestral, b.unphased, b.index)
-    };
-    if filters.windows(2).all(|w| same(&w[0], &w[1])) {
+    // Every field is named, so that a new one has to be put on one side:
+    // read the same way by all, or a filter's own.
+    fn shared(filter: &VcfFilter) -> (bool, &[Region], bool, bool, bool) {
+        let VcfFilter {
+            sites: _,
+            strict,
+            regions,
+            flank_bp: _,
+            ancestral,
+            populations: _,
+            unphased,
+            index,
+        } = filter;
+        (*strict, regions, *ancestral, *unphased, *index)
+    }
+    if filters.windows(2).all(|w| shared(&w[0]) == shared(&w[1])) {
         return Ok(());
     }
     Err(std::io::Error::new(

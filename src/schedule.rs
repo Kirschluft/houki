@@ -506,6 +506,24 @@ impl Schedule {
         }
     }
 
+    /// H12's windows where they are grouped by labels (src/garud.rs): every
+    /// thread a task, on one thread per physical core. A task reads the
+    /// panel's rows and keeps a label per haplotype, which a team cannot
+    /// share, so the teams of `columns` left all but one thread of each
+    /// idle (1M x 10 Mb, windows of 400 sites every 50: the scan took 0.97 s
+    /// at 44 threads and 1.83 s at 22 on teams, 0.17 and 0.23 s without).
+    pub fn singles(threads: usize, machine: Machine) -> Schedule {
+        let available = machine.scan_threads(threads).max(1);
+        Schedule {
+            available,
+            workers: available,
+            threads: available,
+            plans: Vec::new(),
+            why: String::new(),
+            grouping: Grouping::current(),
+        }
+    }
+
     /// Workers and threads given a fixed plan (tests, `scan`): `workers`
     /// tasks at once on `threads` threads, as teams where more.
     pub fn fixed(plans: Vec<Plan>, workers: usize, threads: usize) -> Schedule {
@@ -1056,6 +1074,16 @@ mod tests {
         // 10,000 haplotypes: every thread a column of its own.
         let s = Schedule::columns(&[shape(10_000, 10, 1.0)], 44, None, XEON).fit(100);
         assert_eq!((s.workers, s.threads, s.team(0)), (44, 44, 1));
+    }
+
+    #[test]
+    fn singles_give_every_core_a_task() {
+        // H12 by labels, whatever the panel's width: 44 tasks at once.
+        let s = Schedule::singles(88, XEON).fit(100);
+        assert_eq!((s.available, s.workers, s.threads), (44, 44, 44));
+        assert_eq!((s.team(0), s.describe()), (1, String::new()));
+        let s = Schedule::singles(8, XEON).fit(3);
+        assert_eq!((s.workers, s.team(0)), (3, 1));
     }
 
     #[test]

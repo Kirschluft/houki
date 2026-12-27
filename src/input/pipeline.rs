@@ -83,7 +83,7 @@ pub(super) fn merge_rows(merge: &mut Mergers, rows: Vec<Rows>) -> Result<bool> {
 
 /// The next `block` bytes or more of `fh`, ending at a line end, into
 /// `text` (cleared first); false at EOF. Room for twice `block`: the block
-/// is at least two rows wide (`parse_text`), so the rest of the last row
+/// is at least two rows wide (`parse_routed`), so the rest of the last row
 /// fits without the text being copied to a larger buffer (on stdin at 16
 /// threads, that copy on the feeder made the load 1.5x as long).
 pub(super) fn next_block<R: BufRead>(fh: &mut R, block: usize, text: &mut Vec<u8>) -> Result<bool> {

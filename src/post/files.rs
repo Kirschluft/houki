@@ -1,6 +1,6 @@
-//! `houki norm`: normalise iHS or nSL output files jointly, as `selscan norm
-//! --ihs` (`--nsl`) `--files ...`, so that runs split over machines (one
-//! chromosome each, say) share one set of frequency bins.
+//! `houki norm`: normalise the output files of one statistic jointly, as
+//! `selscan norm --ihs` (`--nsl`, ...) `--files ...`, so that runs split
+//! over machines (one chromosome each, say) share one set of bins.
 
 use super::norm::{
     BinSpec, ChromScales, Crit, CritKind, DensitySpec, GroupSums, GroupedBins, Grouping, Moments,
@@ -11,6 +11,7 @@ use super::windows::Measure;
 use super::windows::{Window, WindowMaker, WindowSpec};
 use crate::fixed6::fixed6;
 use crate::output::{density_norm_path, norm_header, norm_path, xp_norm_path};
+use crate::settings::scan_regions;
 use crate::textio::{Encoding, OutFile, open_input};
 use std::io::{BufRead, Write};
 
@@ -208,7 +209,7 @@ pub struct Normalised {
 /// Normalise the outputs `paths` of statistic `stat` jointly: one set of bins from every
 /// row of every file, in the order given (as selscan sums them), then each
 /// file written as `<file>.<bins>bins.norm` (`.gz` and BGZF for a `.gz`
-/// input), up to `threads` files at a time. The seven plain columns are
+/// input), up to `threads` files at a time. The plain columns are
 /// copied as they are. With `windows`, each file's written loci are also
 /// gathered into windows, returned unranked: for that each chromosome's rows
 /// must be together and sorted by position, and a file where they are not is
@@ -340,6 +341,11 @@ fn write_one(
     let mut chrom: Option<String> = None;
     let mut seen = std::collections::HashSet::new();
     let mut last_pos = 0u64;
+    // A scan of a region started that chromosome's windows at the region.
+    let regions = match windows {
+        Some(_) => scan_regions(path, stat),
+        None => Vec::new(),
+    };
     let encoding = if out.ends_with(".gz") {
         Encoding::Bgzf
     } else {
@@ -382,7 +388,8 @@ fn write_one(
                         ),
                     ));
                 }
-                m.chromosome(c, None);
+                let from = regions.iter().find(|r| r.chrom == c && !r.is_whole());
+                m.chromosome(c, from.map(|r| r.start));
                 chrom = Some(c.to_string());
                 last_pos = 0;
             }

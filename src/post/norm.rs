@@ -1,5 +1,7 @@
-//! Allele-frequency normalisation of iHS, as `selscan norm --ihs` (v3.2.0,
-//! `norm.cpp`: `freqBin`, `getMeanVarBins`, `critCutoffs`).
+//! Normalisation of the scores: iHS and nSL in bins of allele frequency, as
+//! `selscan norm --ihs` (v3.2.0, `norm.cpp`: `freqBin`, `getMeanVarBins`,
+//! `critCutoffs`), and XP-EHH, XP-nSL, Rsb and iHH12 in one bin. What a
+//! statistic's file looks like and how it is normalised is `NormFormat`.
 
 use super::pvalue::{Adjust, Adjusted, Tail};
 use crate::runlog::{and, was_not};
@@ -139,10 +141,6 @@ pub struct Bins {
     adjusted: Option<Arc<Adjusted>>,
 }
 
-/// What the sign of the scores of `stats` ("ihs", "nsl") and their
-/// normalised values means, said wherever they are written: the column
-/// headers cannot carry it, since selscan norm accepts only its own header
-/// line.
 /// iHH12: one bin, and only its top tail is extreme (selscan norm --ihh12).
 pub fn is_one_sided(stat: &str) -> bool {
     stat == "ihh12"
@@ -159,6 +157,10 @@ pub fn is_two_populations(stat: &str) -> bool {
     is_xp(stat) || stat == "rsb"
 }
 
+/// What the sign of the scores of `stats` ("ihs", "nsl", "xpehh", "xpnsl",
+/// "rsb") and their normalised values means, said wherever they are
+/// written: the column headers cannot carry it, since selscan norm accepts
+/// only its own header line.
 pub fn sign_note(stats: &[&str]) -> String {
     let name = |s: &str| match s {
         "ihs" => "iHS",
@@ -254,7 +256,7 @@ pub enum BinSpec {
     Width(f64),
     /// At most this many bins holding about as many loci each: edges at
     /// quantiles of the loci's frequencies, never between loci of one
-    /// frequency (`quantile_edges`).
+    /// frequency (`FreqHistogram::edges`).
     Quantile(usize),
     /// One bin holding every locus, whatever its frequency: XP-EHH and
     /// iHH12, which selscan norm --xpehh and --ihh12 standardise genome-wide

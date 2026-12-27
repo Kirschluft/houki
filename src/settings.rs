@@ -14,6 +14,7 @@
 //! `scan` settings into its own record ([`carried`]), so a normalised file
 //! has one complete record beside it however it was made.
 
+use crate::Region;
 use crate::post::norm::{BinSpec, Crit, DensitySpec, Grouping, NormMethod};
 use crate::post::windows::{Measure, WindowSpec, windows_path};
 
@@ -649,6 +650,19 @@ pub fn scan_record(file: &str, stat: &str) -> Option<Value> {
             .any(|f| f.get("out").and_then(Value::as_str).map(base) == Some(base(file)));
         (record.get("format") == Some(&FORMAT.into()) && named).then_some(record)
     })
+}
+
+/// The regions of the scan that wrote `file`, from its record; none without
+/// a record.
+pub fn scan_regions(file: &str, stat: &str) -> Vec<Region> {
+    let record = scan_record(file, stat);
+    record
+        .as_ref()
+        .and_then(|r| r.at(&["input", "regions"])?.as_list())
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.as_str()?.parse().ok())
+        .collect()
 }
 
 /// The scan settings of the files `houki norm` is given: those of the

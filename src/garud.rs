@@ -251,10 +251,16 @@ fn by_labels(wins: &[(usize, usize)]) -> bool {
     let Some(&(start, last)) = wins.first() else {
         return false;
     };
-    let size = last + 1 - start;
+    labels(last + 1 - start, wins.get(1).map(|w| w.0 - start))
+}
+
+/// Whether windows of `size` sites, `step` sites from one start to the
+/// next (none: a window alone), are grouped by labels. Where windows that
+/// follow each other are, a window alone is too.
+fn labels(size: usize, step: Option<usize>) -> bool {
     // From one start to the next, where the windows overlap: a block, or
     // two if a window ends between them.
-    match wins.get(1).map(|w| w.0 - start) {
+    match step {
         Some(step) if step < size => {
             let blocks = if size.is_multiple_of(step) { 1 } else { 2 };
             step >= LABELS_FROM * blocks
@@ -521,8 +527,13 @@ pub fn scan_panels(
     // and the sites rescanned between chunks (size - step each) stay small.
     let all: Vec<Vec<(usize, usize)>> = panels.iter().map(|p| windows(p, prm)).collect();
     // Tasks at once: each a team of threads where columns of many
-    // haplotypes would crowd the cache (`Schedule::columns`).
-    let schedule = Schedule::columns(panels, threads, team, Machine::detect());
+    // haplotypes would crowd the cache (`Schedule::columns`). Only the PBWT
+    // has work for a team: windows grouped by labels take a thread each.
+    let schedule = if labels(prm.size, Some(prm.step)) {
+        Schedule::singles(threads, Machine::detect())
+    } else {
+        Schedule::columns(panels, threads, team, Machine::detect())
+    };
     let workers = schedule.workers;
     let total: usize = all.iter().map(Vec::len).sum();
     let most = total
@@ -683,6 +694,13 @@ mod tests {
         assert!(by(400, 40) && by(400, 60) && by(60, 60) && by(50, 200) && by(900, 1));
         assert!(!by(400, 20) && !by(400, 1) && !by(400, 45) && !by(20, 200));
         assert!(!by_labels(&[]));
+        // Where the windows of a run go by labels, a chunk of one window
+        // does too: such a run has no task for a team (`scan_panels`).
+        for size in 1..200 {
+            for step in 1..200 {
+                assert!(!labels(size, Some(step)) || labels(size, None));
+            }
+        }
     }
 
     #[test]

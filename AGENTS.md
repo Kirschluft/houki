@@ -22,13 +22,19 @@ Read them before proposing work.
 
 ## Map
 
-- Library in `src/` (`lib.rs` lists the modules). Input in `input/`, the
-  scan in `pbwt.rs`, `incremental/`, `integrate/` (one file per
-  statistic), `scan/` and `schedule.rs`; then `output.rs`, `post/`
-  (normalisation, `houki norm`, windows), `runlog.rs` (the report) and
-  `settings.rs` (the settings record, which programs read in place of the
-  log).
-  `docs/algorithm.md` explains the layers.
+- Library in `src/` (`lib.rs` lists the modules). `run.rs` drives a run:
+  the reads, the passes and what the report says of them. Input in
+  `input/`, on the bgzip decoder of `inflate.rs` and `inflate/` and the
+  file reading and writing of `textio.rs`. The scan in `pbwt.rs` and
+  `pass.rs` (a column step, plain and AVX2), `incremental/` (the pair
+  counts, `grouped.rs` for wide panels), `integrate/` (one file per
+  statistic), `scan/`, `schedule.rs` (which engine, how many threads) and
+  `team.rs` (several threads on one scan). H12 is apart in `garud.rs`.
+  Then `output.rs` and `fixed6.rs` (the rows), `post/` (normalisation,
+  `houki norm`, windows), `runlog.rs` (the report) and `settings.rs` (the
+  settings record, which programs read in place of the log).
+  `counters.rs` and `trace.rs` are the work counters behind the features
+  of those names. `docs/algorithm.md` explains the layers.
 - CLI in `src/main.rs`. Its `RECOMMENDED` table must match the table in
   `docs/setup.md`.
 - Test support: `src/testutil.rs` (brute forces of every statistic) and
@@ -70,8 +76,9 @@ Read them before proposing work.
 ## Workflow
 
 - A feature is built on its own `dev/<name>` branch in a git worktree
-  beside the repository, with `data` and `bench/results` linked in, and
-  reaches main as one squash commit when the user says so.
+  beside the repository, with `data`, `out`, `vendor` and `bench/results`
+  linked in (the goldens are in `out/`), and reaches main as one squash
+  commit when the user says so.
 - `nix develop` provides the toolchain, selscan's build dependencies, GNU
   time and bcftools.
 - Run `make check` before every commit. It rebuilds `target/release`, so

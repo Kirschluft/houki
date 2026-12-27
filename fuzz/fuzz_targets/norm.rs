@@ -1,5 +1,5 @@
-//! `houki norm` over a score file: the first byte picks the statistic and
-//! the options, the rest is the file.
+//! `houki norm` over a score file: the first byte picks the options, the
+//! second the statistic, the rest is the file.
 #![no_main]
 use houki::post::files::normalise_files;
 use houki::post::norm::{BinSpec, Center, Crit, DensitySpec, Grouping, NormMethod, Scale};
@@ -8,12 +8,12 @@ use houki::post::windows::{Measure, WindowSpec};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    let Some((&flags, text)) = data.split_first() else {
+    let Some((&[flags, which], text)) = data.split_first_chunk::<2>() else {
         return;
     };
-    let stat = ["ihs", "nsl", "xpehh", "ihh12"][(flags & 3) as usize];
+    let stat = ["ihs", "nsl", "xpehh", "xpnsl", "rsb", "ihh12"][which as usize % 6];
     let bins = match (stat, flags & 4 != 0) {
-        ("xpehh" | "ihh12", _) => BinSpec::Single,
+        ("xpehh" | "xpnsl" | "rsb" | "ihh12", _) => BinSpec::Single,
         (_, false) => BinSpec::Count(5),
         (_, true) => BinSpec::Width(0.3),
     };

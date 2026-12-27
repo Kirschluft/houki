@@ -582,6 +582,79 @@ def the_scans_record_gives_the_statistics_and_the_options(binary):
         assert r.returncode == 0 and "houki --maf 0.01\n" in r.stderr, r.stderr
 
 
+def windows_ranked_by_their_mean_are_named(binary):
+    """The cutoffs cover a window's share and largest score, not its mean, so
+    a statistic whose windows are ranked by mean is named, once, and no other."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=20, rows=3000, missing=0.0, gq=(99,))
+        (d / "const.yaml").write_text(CONST)
+
+        def named(scan, *args):
+            r = run(["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                     "--rec", "1e-8", "--out", str(d / "null"), "--houki", binary,
+                     "--length", "1000000", "--replicates", "2", "--dry-run",
+                     *(["--scan-output", str(scan)] if scan else []), *args])
+            assert r.returncode == 0, r.stderr
+            said = [s for s in r.stderr.splitlines() if "by their mean" in s]
+            assert all(s.startswith("  ! ") for s in said), said
+            return [s[4:].split(":")[0] for s in said]
+
+        scan = d / "scan"
+        scan.mkdir()
+        houki_run(binary, str(vcf), "--ihs", "--ihh12", "--recommended", "--out",
+                  str(scan / "panel"))
+        assert named(scan) == ["ihh12"]
+        assert named(scan, "--houki-args", "--win-rank share") == []
+        assert named(scan, "--houki-args", "--win-rank=mean") == ["ihs", "ihh12"]
+        # Without a record the options are the ones given here.
+        every = "ihs,nsl,ihh12"
+        assert named(None, "--stats", every) == []
+        assert named(None, "--stats", every, "--houki-args",
+                     "--win-rank mean") == ["ihs", "nsl", "ihh12"]
+        # The record of an unphased scan with --recommended names the mean for
+        # both of its scores.
+        unphased = d / "unphased"
+        unphased.mkdir()
+        houki_run(binary, str(vcf), "--ihs", "--nsl", "--unphased", "--recommended", "--out",
+                  str(unphased / "panel"))
+        assert len(named(unphased)) == 2
+
+
+def a_statistic_without_a_null_is_named(binary):
+    """A record may name a statistic this script has no null for. It is left
+    out, and the run says so."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=20, rows=3000, missing=0.0, gq=(99,))
+        (d / "const.yaml").write_text(CONST)
+        scan = d / "scan"
+        scan.mkdir()
+        houki_run(binary, str(vcf), "--ihs", "--out", str(scan / "panel"))
+        args = ["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                "--rec", "1e-8", "--out", str(d / "null"), "--houki", binary,
+                "--length", "1000000", "--replicates", "2", "--dry-run",
+                "--scan-output", str(scan)]
+        r = run(args)
+        assert r.returncode == 0 and "no null for" not in r.stderr, r.stderr
+        path = scan / "panel.settings.json"
+        rec = json.loads(path.read_text())
+        for name in ("newstat", "otherstat"):
+            rec["statistics"][name] = rec["statistics"]["ihs"]
+        path.write_text(json.dumps(rec))
+        r = run(args)
+        assert r.returncode == 0, r.stderr
+        assert "a neutral null for ihs\n" in r.stderr, r.stderr
+        said = [s for s in r.stderr.splitlines() if "no null for" in s]
+        assert len(said) == 1 and "newstat and otherstat" in said[0], r.stderr
+        del rec["statistics"]["ihs"]
+        path.write_text(json.dumps(rec))
+        r = run(args)
+        assert r.returncode == 2 and "--stats is missing" in r.stderr, r.stderr
+
+
 def a_run_from_the_record_normalises_as_the_scan_did(binary):
     """The whole way: a scan with --recommended, whose iHH12 is standardised
     with the marker density, and a null made from its record alone. The
@@ -1901,6 +1974,8 @@ def main():
         lambda: the_panel_is_read_from_stretches_along_the_chromosome(binary),
         lambda: the_settings_of_both_sides_are_compared_from_their_records(binary),
         lambda: the_scans_record_gives_the_statistics_and_the_options(binary),
+        lambda: windows_ranked_by_their_mean_are_named(binary),
+        lambda: a_statistic_without_a_null_is_named(binary),
         lambda: a_run_from_the_record_normalises_as_the_scan_did(binary),
         lambda: a_second_call_reuses_the_regions(binary),
         lambda: there_are_two_help_pages(binary),

@@ -198,7 +198,11 @@ phasing, as the mean 10^(−GQ/10), and pass it as `--error-rate`.
 A locus of your own scan counts as extreme when its |z| exceeds the locus
 cutoff, and a window when its measure exceeds the window cutoff.
 `extreme_share` is a window's share of loci beyond houki's `--crit-val` and
-`max_score` its largest score.
+`max_score` its largest score. There is no cutoff for a window's mean score,
+so where your scan ranks windows by it (`--win-rank mean`, which
+`--recommended` sets for iHH12 and unphased iHS and nSL), `p` does not follow
+that order. `--win-rank share` or `top` gives an order the cutoffs match, and
+the run says when this applies.
 
 `windows.tsv`, written with `--scan-output`, places every window of your own
 scan against the null: `p` is the share of neutral windows that reach its

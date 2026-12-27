@@ -67,6 +67,13 @@ jobs:
       # else: one stopped compiling for two releases.
       - name: the fuzz targets compile
         run: cargo check --locked --manifest-path fuzz/Cargo.toml
+      # The work counters and the trace are features that no test here
+      # builds (`make test-counters`, `make test-trace` do, locally): a
+      # change of the scan must leave them compiling.
+      - name: the counters and trace builds compile
+        run: |
+          cargo check --locked --features counters --all-targets
+          cargo check --locked --features trace --all-targets
       # Standard library only: the A/B decision rule and the golden gate.
       - name: make test-bench
         run: make test-bench

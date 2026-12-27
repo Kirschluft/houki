@@ -1365,6 +1365,21 @@ def norm_args(args: list[str], stat: str) -> list[str]:
     return out
 
 
+def ranked_by_mean(cfg: dict, stat: str) -> bool:
+    """Whether the settings of one statistic rank its windows by their mean:
+    as the scan's record says, or else the options given here."""
+    if not STATS[stat]["norm"]:
+        return False
+    record = (cfg.get("norm_args") or {}).get(stat)
+    args = merge_args(record or [], norm_args(cfg["norm_args_list"], stat),
+                      cfg.get("norm_takes") or {})
+    if "--no-windows" in args:
+        return False
+    words = " ".join(args).replace("=", " ").split()
+    return ("--win-rank" in words
+            and words[len(words) - words[::-1].index("--win-rank")] == "mean")
+
+
 def table(path: pathlib.Path) -> tuple[list[str], list[list[str]]]:
     """A tab-separated table: its header and its rows, comments skipped."""
     lines = [ln for ln in path.read_text().splitlines() if ln and not ln.startswith("#")]
@@ -2048,6 +2063,7 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
     # Your own scan's settings records, where --scan-output holds them: they
     # name the statistics and give every option, so nothing is typed twice.
     records = scan_records(args.scan_output) if args.scan_output else []
+    unknown: list = []  # statistics of the records that have no null here
     population = args.population
     if args.pops is not None and args.pop is None and population is None:
         raise Fail("--pops is read for one of its populations, so it needs --population NAME")
@@ -2061,11 +2077,12 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
         samples = output_samples(records)
         if population is not None:
             check_population(args.scan_output, population, samples)
-        args.stats = [s for s in STATS if any(
-            s in rec["statistics"] and (population is None or any(
-                samples.get(pathlib.Path(f.get("out") or "").name, ("",) * 4)[3] == population
-                for f in rec["statistics"][s].get("files", [])))
-            for _, rec in records)]
+        named = [s for _, rec in records for s, entry in rec["statistics"].items()
+                 if population is None or any(
+                     samples.get(pathlib.Path(f.get("out") or "").name, ("",) * 4)[3]
+                     == population for f in entry.get("files", []))]
+        args.stats = [s for s in STATS if s in named]
+        unknown = [s for s in dict.fromkeys(named) if s not in STATS]
     if not args.stats:
         raise Fail("--stats is missing: name the statistics to calibrate, comma separated ("
                    + ", ".join(STATS) + "), or give --scan-output DIR, the directory of your "
@@ -2270,6 +2287,7 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
                       if cfg["houki_args_list"] else
                       "houki's defaults" + (where or " (no --houki-args)"))
     cfg["facts"] = facts
+    cfg["unknown_stats"] = unknown
     return cfg, chosen
 
 
@@ -2325,6 +2343,18 @@ def describe(cfg: dict, chosen: dict) -> list[str]:
             + ("its" if len(left) == 1 else "their")
             + " windows get no p. Scan and normalise every part alike, or give each "
               "set of settings a directory of its own.")
+    if cfg.get("unknown_stats"):
+        names = cfg["unknown_stats"]
+        listed = ", ".join(names[:-1]) + (" and " if names[:-1] else "") + names[-1]
+        lines.append(f"  ! your scan's settings records name {listed}, which this script "
+                     f"has no null for, so {'it is' if len(names) == 1 else 'they are'} left out.")
+    for st in cfg["stats"]:
+        if ranked_by_mean(cfg, st):
+            lines.append(
+                f"  ! {st}: the windows of your scan are ranked by their mean, while the cutoffs "
+                "here are for a window's share of extreme loci and its largest score. A window's "
+                "p therefore does not follow that order. Run `houki norm` on your scan with "
+                "--win-rank share or top for an order the cutoffs match.")
     empty = cfg["facts"].get("empty_bins") or 0.0
     if cfg["thin"] and empty > 0.05:
         lines.append(

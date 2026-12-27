@@ -303,7 +303,7 @@ fn is_bgzf(head: &[u8]) -> bool {
 /// A row split between batches is copied to be joined, so a batch narrower
 /// than a few rows copies much of the text (at 1M haplotypes a row is
 /// ~2 MB). So `set_row_len` raises this once the row width is known
-/// (`parse_text`); small panels keep the default.
+/// (`parse_routed`); small panels keep the default.
 pub const BGZF_TEXT_BATCH: usize = 1 << 20;
 
 /// Bytes of a plain file per task, by default: as `BGZF_TEXT_BATCH`.

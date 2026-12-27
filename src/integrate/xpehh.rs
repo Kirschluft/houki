@@ -185,7 +185,7 @@ impl XpParams {
 }
 
 /// XP-nSL's distance: a step is one site, scaled over long gaps
-/// (`Gaps::site`, as `Nsl::step`); no map.
+/// (`Gaps::site_length`, as nSL's); no map.
 #[derive(Clone, Copy, Debug)]
 pub struct SiteSteps;
 

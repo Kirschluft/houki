@@ -1,6 +1,6 @@
 # houki development tasks.
 #
-# Fast gates run in seconds and should pass before every commit:
+# The fast gates take a few minutes and should pass before every commit:
 #     make check
 #
 # Larger benchmarks take tens of minutes and are run deliberately, after any
@@ -85,7 +85,8 @@ test-bench:
 # output columns, so a change to the files that define those runs them too.
 $(EVAL_STAMP): $(wildcard prototype/*.py prototype/evaluation/*.py prototype/evaluation/*.slim \
                          prototype/evaluation/chicken/*.py prototype/evaluation/chicken/*.slim) \
-              scripts/simnull.py src/main.rs src/settings.rs src/output.rs
+              scripts/simnull.py src/main.rs src/settings.rs src/output.rs \
+              src/post/norm.rs src/post/files.rs src/post/windows.rs
 	$(MAKE) test-eval
 	@mkdir -p $(dir $@) && touch $@
 

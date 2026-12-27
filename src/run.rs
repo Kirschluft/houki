@@ -186,7 +186,7 @@ pub struct ScanSpec {
     /// Write when and where each chunk was scanned to this file.
     pub trace_chunks: Option<String>,
     /// Threads per chunk direction, splitting the haplotypes (`--team`,
-    /// src/team.rs); None lets the planner choose (`choose_team`), 1 is the
+    /// src/team.rs); None lets the planner choose (`choose_teams`), 1 is the
     /// region split alone.
     pub team: Option<usize>,
     /// Defaults left in place that docs/setup.md advises changing; each is
@@ -2492,7 +2492,8 @@ impl Scanned<'_> {
 
 /// Everything `houki norm` needs, checked.
 pub struct NormFilesSpec {
-    /// The statistic the files hold: "ihs" or "nsl".
+    /// The statistic the files hold, by the name of its option: "ihs",
+    /// "nsl", "ihh12", "xpehh", "xpnsl" or "rsb".
     pub stat: &'static str,
     pub files: Vec<String>,
     pub bins: BinSpec,

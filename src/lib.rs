@@ -1,4 +1,5 @@
-//! houki -- PBWT-accelerated iHS and nSL.
+//! houki -- PBWT-accelerated haplotype statistics: iHS, nSL, XP-EHH, XP-nSL,
+//! Rsb, iHH12 and H12.
 //!
 //! One PBWT pass per direction serves every active core at once. At site k the
 //! column (a_k, d_k) encodes the haplotype families for EVERY core c <= k: the
