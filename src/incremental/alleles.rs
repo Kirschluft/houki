@@ -108,7 +108,7 @@ impl PairEngine for Engine<Alleles> {
         n1: usize,
         class: impl Fn(usize, usize) -> usize,
     ) {
-        let m = self.columns.pbwt.a.len();
+        let m = self.columns.pbwt.order().len();
         let n0 = m.checked_sub(n1).expect("more ones than haplotypes");
         self.advance_with(step, lo, ncores, allele, [n0, n1, 0], class)
     }

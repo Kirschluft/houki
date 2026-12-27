@@ -474,10 +474,12 @@ mod tests {
                             brute_top(&x, c, k),
                             "m {m}, step {k}, core {c}"
                         );
-                        let mut got: Vec<u32> = family_sizes(&e.columns.pbwt.d, c).collect();
+                        let mut got: Vec<u32> =
+                            family_sizes(e.columns.pbwt.divergences(), c).collect();
                         got.sort_unstable_by(|a, b| b.cmp(a));
                         assert_eq!(got, brute_sizes(&x, c, k), "m {m}, step {k}, core {c}");
-                        let recounted = Top::recount(family_sizes(&e.columns.pbwt.d, c)).top();
+                        let recounted =
+                            Top::recount(family_sizes(e.columns.pbwt.divergences(), c)).top();
                         assert_eq!(recounted, brute_top(&x, c, k).top, "recount, core {c}");
                     }
                 }

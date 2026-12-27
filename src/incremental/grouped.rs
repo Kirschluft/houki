@@ -34,7 +34,7 @@ use crate::counters;
 use crate::engine::LazyEngine;
 use crate::families::choose2;
 use crate::panel::Panel;
-use crate::pbwt::Haplotypes;
+use crate::pbwt::{Haplotypes, Pbwt};
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -737,21 +737,21 @@ impl Grouped {
     /// their groups, agreeing since before `lo` within one (divergence 0),
     /// and the cores as they are.
     pub fn ungroup(mut self) -> Incremental {
-        let mut columns = Columns::sized(Haplotypes, self.m);
+        let (mut order, mut divergences) = (vec![0; self.m], vec![0; self.m]);
         let mut at = vec![0; self.slots.max(NARROW)];
         let mut k = 0;
         for (&s, &d) in self.a.iter().zip(&self.d) {
             at[s as usize] = k;
-            columns.pbwt.d[k as usize] = d;
+            divergences[k as usize] = d;
             k += self.table[s as usize][WEIGHT];
         }
-        each_width!(
-            &mut self.labels,
-            place_members(&mut at, &mut columns.pbwt.a)
-        );
+        each_width!(&mut self.labels, place_members(&mut at, &mut order));
+        let mut columns = Columns::sized(Haplotypes, self.m);
+        columns.pbwt = Pbwt::with_column(order, divergences);
         Engine {
             columns,
             changes: Vec::new(),
+            links: Vec::new(),
             states: self.states,
             splits: self.splits,
             live: self.live,
@@ -887,7 +887,7 @@ mod tests {
                     met.all_apart += (g.groups() == m) as usize;
                     let used: u32 = g.a.iter().map(|&s| g.table[s as usize][WEIGHT]).sum();
                     assert_eq!(used as usize, m, "{what}: every haplotype in a group");
-                    let apart = plain.columns.pbwt.d[1..].iter();
+                    let apart = plain.columns.pbwt.divergences()[1..].iter();
                     let groups = 1 + apart.filter(|&&d| d as usize > lo).count();
                     assert_eq!(g.groups(), groups, "{what}: groups");
                     g.changed().to_vec()

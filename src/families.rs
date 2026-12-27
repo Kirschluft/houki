@@ -278,7 +278,7 @@ mod tests {
                 pb.update(k, |h| x[k][h], x[k].iter().filter(|&&v| v == 1).count());
                 // A window that does not reach back to step 0 as well.
                 for lo in [0, k / 2] {
-                    fam.start(&pb.d, lo, k);
+                    fam.start(pb.divergences(), lo, k);
                     for c in (lo..=k).rev() {
                         fam.descend_to(c);
                         // Groups of haplotypes sharing steps c..=k, size >= 2,
@@ -289,13 +289,13 @@ mod tests {
                         let mut s = 0;
                         while s < m {
                             let mut e = s + 1;
-                            while e < m && key(pb.a[e]) == key(pb.a[s]) {
+                            while e < m && key(pb.order()[e]) == key(pb.order()[s]) {
                                 e += 1;
                             }
                             if e - s >= 2 {
                                 want.push((s, (e - s) as u32));
                             }
-                            keys.push(key(pb.a[s]));
+                            keys.push(key(pb.order()[s]));
                             s = e;
                         }
                         let got: Vec<(usize, u32)> = fam.iter().collect();
@@ -320,11 +320,11 @@ mod tests {
             let mut fam = Families::new(m);
             for k in 0..x.len() {
                 pb.update(k, |h| x[k][h], x[k].iter().filter(|&&v| v == 1).count());
-                fam.start(&pb.d, 0, k);
+                fam.start(pb.divergences(), 0, k);
                 for c in (0..=k).rev() {
                     fam.descend_to(c);
                     // Class = allele at step c, which every family shares.
-                    let (got, families) = fam.pair_counts(&pb.a, |h| x[c][h] as usize);
+                    let (got, families) = fam.pair_counts(pb.order(), |h| x[c][h] as usize);
                     let mut want = [0u64; 2];
                     for h in 0..m {
                         for g in h + 1..m {
@@ -352,13 +352,13 @@ mod tests {
         for (k, col) in x.iter().enumerate() {
             pb.update(k, |h| col[h], col.iter().filter(|&&v| v == 1).count());
         }
-        fam.start(&pb.d, 0, 1);
+        fam.start(pb.divergences(), 0, 1);
         fam.descend_to(1);
-        assert_eq!(fam.pair_counts(&pb.a, |_| 0), ([4_999_950_000, 0], 1));
+        assert_eq!(fam.pair_counts(pb.order(), |_| 0), ([4_999_950_000, 0], 1));
         fam.descend_to(0);
         let half = 1_249_975_000; // C(50000, 2)
         assert_eq!(
-            fam.pair_counts(&pb.a, |h| x[0][h] as usize),
+            fam.pair_counts(pb.order(), |h| x[0][h] as usize),
             ([half, half], 2)
         );
     }

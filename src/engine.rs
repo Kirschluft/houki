@@ -118,9 +118,9 @@ impl PairEngine for FamilyWalk {
         n1: usize,
         _class: impl Fn(usize, usize) -> usize,
     ) {
-        trace::change_boundaries(&self.pbwt.a, &allele);
+        trace::change_boundaries(self.pbwt.order(), &allele);
         self.pbwt.update(step, &allele, n1);
-        self.fam.start(&self.pbwt.d, lo, step);
+        self.fam.start(self.pbwt.divergences(), lo, step);
         trace::descent_start();
     }
 
@@ -131,6 +131,6 @@ impl PairEngine for FamilyWalk {
 
     #[inline(always)]
     fn pairs(&mut self, class: impl Fn(usize) -> usize) -> ([u64; 2], u64) {
-        self.fam.pair_counts(&self.pbwt.a, class)
+        self.fam.pair_counts(self.pbwt.order(), class)
     }
 }

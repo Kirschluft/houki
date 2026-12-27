@@ -238,13 +238,13 @@ fn scan_windows(p: &Panel, wins: &[(usize, usize)]) -> Vec<GarudWindow> {
     let mut next = 0;
     for site in start..=end {
         let step = site - start;
-        pbwt.update(step, |hap| p.allele(site, hap), p.n1[site] as usize);
+        pbwt.update_row(step, p.row(site), p.n1[site] as usize);
         while next < wins.len() && wins[next].1 == site {
             let (first, last) = wins[next];
             let s = (first - start) as u32;
             counts.clear();
             let mut run = 1u64;
-            for &d in &pbwt.d[1..p.m] {
+            for &d in &pbwt.divergences()[1..p.m] {
                 if d <= s {
                     run += 1;
                 } else {
@@ -331,7 +331,7 @@ pub fn scan_panels(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::random_panel;
+    use crate::testutil::{portable, random_panel};
     use std::collections::HashMap;
 
     /// By definition: hash each haplotype's alleles over the window.
@@ -360,6 +360,9 @@ mod tests {
                     continue;
                 }
                 let want = scan_windows(&p, &wins);
+                let what = format!("seed {seed}, m {m}, size {size}, portable");
+                assert_eq!(portable(|| scan_windows(&p, &wins)), want, "{what}");
+                assert_eq!(portable(|| scan_windows_team(&p, &wins, 3)), want, "{what}");
                 for k in [2, 3, 5, 13, 64] {
                     for c in [1, 4, wins.len()] {
                         let got: Vec<GarudWindow> = wins

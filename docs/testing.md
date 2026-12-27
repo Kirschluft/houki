@@ -59,9 +59,11 @@ read from the start, and bad indexes are named.
 `filter.rs`). Sites are placed exactly between and beyond map positions,
 and bad maps are rejected. AA is read, and sites are flipped or dropped.
 
-**PBWT** (`src/pbwt.rs`, and `prototype/pbwt_ehh_proto.py` in Python).
-The column update equals sorting by reversed prefix, for binary and
-ternary alphabets.
+**PBWT** (`src/pbwt.rs`, `src/pass.rs`, and `prototype/pbwt_ehh_proto.py`
+in Python). The column update equals sorting by reversed prefix, for binary
+and ternary alphabets. The step with AVX2 equals the plain one for every
+alphabet at widths around every multiple of 8 and 64, whole and in a team's
+blocks, and every statistic gives the same result with either.
 
 **Pair counts** (`src/families.rs`, `src/incremental/`,
 `prototype/incremental_proto.py`). Families and pair counts equal grouping

@@ -113,21 +113,30 @@ while loading.
 
 ### The PBWT step
 
-[`Pbwt::update`](../src/pbwt.rs#L466) moves the sorted order and the
+[`Pbwt::update`](../src/pbwt.rs#L516) moves the sorted order and the
 divergence array from one site to the next, in one pass over the
-haplotypes (Durbin 2014, Algorithm 2). [`Pbwt`](../src/pbwt.rs#L440) holds
-both arrays. What it sorts is an [`Alphabet`](../src/pbwt.rs#L11), which
+haplotypes (Durbin 2014, Algorithm 2). [`Pbwt`](../src/pbwt.rs#L462) holds
+both arrays. What it sorts is an [`Alphabet`](../src/pbwt.rs#L14), which
 is haplotypes by allele, haplotypes by allele with two populations (XP),
 or individuals by genotype (unphased, see below). The same pass also
 records the prefix counts that the pair-count engines read.
+
+On x86-64 processors with AVX2, [`pass`](../src/pass.rs) does this for
+eight haplotypes at a time. It reads their alleles from the packed row by
+one gather and keeps them as bits. The positions where the allele changes
+are an XOR of those bits, and a table gives the prefix counts. Order and
+divergence move in blocks. Within a run of one allele the divergences stay
+as they are, so only the first of each run is computed: it is the largest
+since the allele's last haplotype. The result is the same as that of the
+plain step, which other processors use.
 
 ### Counting pairs as families split
 
 The pair-count engines implement [`LazyEngine`](../src/engine.rs#L20). At
 each site, they update the pair counts of every active core and report
 which cores changed. One engine,
-[`Engine`](../src/incremental/mod.rs#L107), does this for every statistic,
-and a [`Rule`](../src/incremental/mod.rs#L81) says what a core keeps and
+[`Engine`](../src/incremental/mod.rs#L109), does this for every statistic,
+and a [`Rule`](../src/incremental/mod.rs#L83) says what a core keeps and
 what a split takes away. On wide panels iHS and nSL use a second engine,
 which works on groups of haplotypes and is described below. The rule for
 iHS and nSL,
@@ -272,7 +281,7 @@ sites), that is 172 MiB plus about 3–7 MiB per thread.
   change, in one pass. This is exact and takes 36 bytes per core.
 - **Unphased iHS and nSL** run the PBWT over individuals, whose genotype
   (0, 1 or 2 copies) is the sum of their two haplotypes. The alphabet
-  [`Individuals`](../src/pbwt.rs#L93) has three symbols, and the rule
+  [`Individuals`](../src/pbwt.rs#L141) has three symbols, and the rule
   [`Genotypes`](../src/incremental/geno.rs#L16) splits a family into up to
   three parts. The statistic's rules are in
   [`Unphased`](../src/integrate/unphased.rs#L163).
@@ -448,6 +457,8 @@ The modules, in the order data flows through them:
   coordinates.
 - `pbwt.rs` has the PBWT update over an `Alphabet` (alleles, alleles with
   two populations, or genotypes), for one thread and for a team's blocks.
+- `pass.rs` has the same update for eight haplotypes at a time, on
+  processors with AVX2.
 - `engine.rs` has the `LazyEngine` and `PairEngine` traits and
   `FamilyWalk`.
 - `incremental/` has the pair-count engine `Engine` and its rules, one

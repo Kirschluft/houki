@@ -3,9 +3,12 @@
 //! by genotype. One pass over the previous order writes the new column and
 //! the prefix counts the incremental engines read (src/incremental/); a
 //! team of threads runs the same pass block by block (src/team.rs: phase 1
-//! `summarise`, phase 2 `place`).
+//! `summarise`, phase 2 `place`). On x86-64 with AVX2 both take the pass of
+//! src/pass.rs in its place, which gives the same.
 
 use crate::panel::{Panel, row_allele};
+#[cfg(target_arch = "x86_64")]
+use crate::pass::{Pass, Symbols, pass};
 
 /// What a PBWT pass sorts and counts.
 pub trait Alphabet: Copy + Send + Sync {
@@ -26,8 +29,13 @@ pub trait Alphabet: Copy + Send + Sync {
     fn counts(p: &Panel, site: usize) -> [usize; 3];
     /// Whether sequence `s` is of the first population (`FIRST` only).
     #[inline(always)]
-    fn first(self, _s: u32) -> bool {
-        false
+    fn first(self, s: u32) -> bool {
+        s < self.split()
+    }
+    /// The first population's sequences: those below this (0: not kept).
+    #[inline(always)]
+    fn split(self) -> u32 {
+        0
     }
 }
 
@@ -59,7 +67,7 @@ impl Alphabet for Haplotypes {
 /// (haplotypes below `Panel::split`): XP-EHH, XP-nSL.
 #[derive(Clone, Copy, Debug)]
 pub struct TwoPops {
-    split: u32,
+    pub split: u32,
 }
 
 impl Alphabet for TwoPops {
@@ -85,8 +93,8 @@ impl Alphabet for TwoPops {
         Haplotypes::counts(p, site)
     }
     #[inline(always)]
-    fn first(self, s: u32) -> bool {
-        s < self.split
+    fn split(self) -> u32 {
+        self.split
     }
 }
 
@@ -95,7 +103,7 @@ impl Alphabet for TwoPops {
 /// of `Panel::split`): unphased XP-EHH, XP-nSL.
 #[derive(Clone, Copy, Debug)]
 pub struct IndividualPops {
-    split: u32,
+    pub split: u32,
 }
 
 impl Alphabet for IndividualPops {
@@ -122,8 +130,8 @@ impl Alphabet for IndividualPops {
         Individuals::counts(p, site)
     }
     #[inline(always)]
-    fn first(self, s: u32) -> bool {
-        s < self.split
+    fn split(self) -> u32 {
+        self.split
     }
 }
 
@@ -177,6 +185,18 @@ pub struct PrefixOut<'a> {
     pub first: &'a mut [u32],
     pub first_ones: &'a mut [u32],
     pub first_twos: &'a mut [u32],
+}
+
+impl PrefixOut<'_> {
+    pub fn none() -> PrefixOut<'static> {
+        PrefixOut {
+            ones: &mut [],
+            twos: &mut [],
+            first: &mut [],
+            first_ones: &mut [],
+            first_twos: &mut [],
+        }
+    }
 }
 
 /// Where the sequences of one symbol go in the new column, in order.
@@ -267,7 +287,8 @@ pub(crate) fn place<A: Alphabet>(
 /// symbol differs from that of the one before it: the largest `d` after the
 /// boundary before it, `b`, up to `i` (`before`; None at the step's first,
 /// which has no link: more than any core step). `d` is the previous column,
-/// `next_d` the new one and `ones` the prefix counts of `place`.
+/// `next_d` the new one and `ones` the prefix counts of `place`, from
+/// position 1 on.
 ///
 /// With two symbols the link is the new `d` of the entry at `i`, so `d` is
 /// not read again: `b - 1` has the symbol of `i` and `b .. i` the other one,
@@ -284,10 +305,11 @@ pub(crate) fn link<A: Alphabet>(
 ) -> usize {
     if A::SYMBOLS == 2 {
         // Symbol 0's sequences come first, in order, then symbol 1's.
+        // `ones[i - 1]` counts the positions before i, which is not 0.
         let n = d.len();
-        let k = ones[i] as usize;
-        let at = if ones[i + 1] > ones[i] {
-            n - ones[n] as usize + k
+        let k = ones[i - 1] as usize;
+        let at = if ones[i] > ones[i - 1] {
+            n - ones[n - 1] as usize + k
         } else {
             i - k
         };
@@ -301,7 +323,7 @@ pub(crate) fn link<A: Alphabet>(
 }
 
 /// What phase 1 of a team's pass finds over one block (`summarise`).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Summary {
     /// Entries of each symbol.
     pub count: [usize; 3],
@@ -438,26 +460,54 @@ fn partition<A: Alphabet>(
 /// swaps the buffers: no copy-back. The caller passes the column's count of
 /// each symbol.
 pub struct Pbwt {
-    pub a: Vec<u32>,
-    pub d: Vec<u32>,
+    /// The order. Every entry of `a` and `next_a` is below their length at
+    /// all times: `pass::pass` reads a row by them unchecked. So they are
+    /// private, `with_column` checks what it is given, and a pass only moves
+    /// entries of one to the other.
+    a: Vec<u32>,
+    d: Vec<u32>,
     next_a: Vec<u32>,
     next_d: Vec<u32>,
     /// `update`'s prefix counts and change boundaries, which it discards.
     scratch_ones: Vec<u32>,
     scratch_changes: Vec<u32>,
+    /// What the AVX2 pass works in, on a CPU that has it.
+    #[cfg(target_arch = "x86_64")]
+    symbols: Option<Symbols>,
 }
 
 impl Pbwt {
     /// State before step 0, for `m` sequences.
     pub fn new(m: usize) -> Pbwt {
+        Pbwt::with_column((0..m as u32).collect(), vec![0; m])
+    }
+
+    /// The state with the order `a` and the divergences `d`.
+    pub fn with_column(a: Vec<u32>, d: Vec<u32>) -> Pbwt {
+        let m = a.len();
+        assert!(d.len() == m && a.iter().all(|&s| (s as usize) < m));
         Pbwt {
-            a: (0..m as u32).collect(),
-            d: vec![0; m],
+            a,
+            d,
             next_a: vec![0; m],
             next_d: vec![0; m],
             scratch_ones: Vec::new(),
             scratch_changes: Vec::new(),
+            #[cfg(target_arch = "x86_64")]
+            symbols: Symbols::detect(),
         }
+    }
+
+    /// The sequences in the column's order.
+    #[inline(always)]
+    pub fn order(&self) -> &[u32] {
+        &self.a
+    }
+
+    /// The column's divergences, by place in the order.
+    #[inline(always)]
+    pub fn divergences(&self) -> &[u32] {
+        &self.d
     }
 
     /// Advance haplotypes to column `step`; `allele(hap)` is hap's allele
@@ -492,10 +542,7 @@ impl Pbwt {
         ones[0] = 0;
         let pre = PrefixOut {
             ones: &mut ones[1..=m],
-            twos: &mut [],
-            first: &mut [],
-            first_ones: &mut [],
-            first_twos: &mut [],
+            ..PrefixOut::none()
         };
         self.prepare_in(Haplotypes, step, allele, [n0, n1, 0], pre, changes);
     }
@@ -524,7 +571,88 @@ impl Pbwt {
         );
     }
 
+    /// `prepare_in` from the packed row of a panel, with the links of the
+    /// change boundaries (`list_links`).
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_row<A: Alphabet>(
+        &mut self,
+        alphabet: A,
+        step: usize,
+        row: &[u64],
+        counts: [usize; 3],
+        pre: PrefixOut<'_>,
+        changes: &mut Vec<u32>,
+        links: &mut Vec<u32>,
+    ) {
+        #[cfg(target_arch = "x86_64")]
+        if let Some(y) = &mut self.symbols {
+            let p = Pass {
+                a: &self.a,
+                d: &self.d,
+                na: &mut self.next_a,
+                nd: &mut self.next_d,
+                y,
+                changes,
+                links,
+            };
+            // SAFETY: the entries of `a` are below its length.
+            unsafe { pass::<A, true>(alphabet, step, row, counts, pre, p) };
+            return;
+        }
+        let ones = &mut *pre.ones;
+        let pre = PrefixOut { ones, ..pre };
+        self.prepare_in(alphabet, step, |s| A::symbol(row, s), counts, pre, changes);
+        self.list_links::<A>(step, ones, changes, links);
+    }
+
+    /// `link` of every boundary of the column being prepared, `ones` being
+    /// `prepare_in`'s counts; at the first one, `step + 1`, which is above
+    /// every core.
+    pub fn list_links<A: Alphabet>(
+        &self,
+        step: usize,
+        ones: &[u32],
+        changes: &[u32],
+        links: &mut Vec<u32>,
+    ) {
+        let (d, next_d) = (&self.d[..], &self.next_d[..]);
+        links.clear();
+        let mut before = None;
+        links.extend(changes.iter().map(|&i| {
+            let i = i as usize;
+            let l = link::<A>(d, next_d, ones, before, i).min(step + 1);
+            before = Some(i);
+            l as u32
+        }));
+    }
+
+    /// `update` from the packed row of a panel.
+    pub fn update_row(&mut self, step: usize, row: &[u64], n1: usize) {
+        #[cfg(target_arch = "x86_64")]
+        if let Some(y) = &mut self.symbols {
+            let m = self.a.len();
+            let n0 = m.checked_sub(n1).expect("more ones than haplotypes");
+            let p = Pass {
+                a: &self.a,
+                d: &self.d,
+                na: &mut self.next_a,
+                nd: &mut self.next_d,
+                y,
+                changes: &mut self.scratch_changes,
+                links: &mut Vec::new(),
+            };
+            let none = PrefixOut::none();
+            // SAFETY: the entries of `a` are below its length.
+            unsafe { pass::<_, false>(Haplotypes, step, row, [n0, n1, 0], none, p) };
+            self.commit();
+            return;
+        }
+        self.update(step, |h| row_allele(row, h), n1);
+    }
+
     /// The new column's `d`, between `prepare` and `commit`.
+    #[cfg(test)]
     #[inline(always)]
     pub(crate) fn next_d(&self) -> &[u32] {
         &self.next_d
@@ -541,7 +669,7 @@ impl Pbwt {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::columns;
+    use crate::testutil::{Counted, columns, counts_of, packed_row};
 
     #[test]
     fn prepare_and_commit_equal_update() {
@@ -575,6 +703,73 @@ mod tests {
         }
     }
 
+    /// Steps from packed rows (`prepare_row` and `update_row`, on a CPU with
+    /// AVX2 the pass of src/pass.rs) equal those from single symbols, over
+    /// scans of every alphabet and of every width up to 140.
+    #[test]
+    fn rows_give_what_their_symbols_give() {
+        fn check<A: Alphabet>(alphabet: A, x: &[Vec<u8>], n: usize) {
+            let (mut one, mut two) = (Pbwt::new(n), Pbwt::new(n));
+            let (mut alone_one, mut alone_two) = (Pbwt::new(n), Pbwt::new(n));
+            let (mut v, mut w) = (Counted::new::<A>(n), Counted::new::<A>(n));
+            let (mut c, mut e, mut l, mut k) = (vec![], vec![], vec![], vec![]);
+            for (step, col) in x.iter().enumerate() {
+                let counts = counts_of(col);
+                one.prepare_in(alphabet, step, |s| col[s], counts, v.out(0..n), &mut c);
+                one.list_links::<A>(step, &v.ones, &c, &mut l);
+                let row = packed_row(col, A::SYMBOLS);
+                two.prepare_row(alphabet, step, &row, counts, w.out(0..n), &mut e, &mut k);
+                assert_eq!((&c, &v), (&e, &w), "step {step}, n {n}");
+                assert_eq!(l, k, "links, step {step}, n {n}");
+                one.commit();
+                two.commit();
+                assert_eq!((&one.a, &one.d), (&two.a, &two.d), "step {step}, n {n}");
+                if A::SYMBOLS == 2 {
+                    alone_one.update(step, |s| col[s], counts[1]);
+                    alone_two.update_row(step, &row, counts[1]);
+                    for p in [&alone_one, &alone_two] {
+                        assert_eq!((&p.a, &p.d), (&one.a, &one.d), "step {step}, n {n}");
+                    }
+                }
+            }
+        }
+        for (seed, n) in (1..=140)
+            .map(|n| (n as u64, n))
+            .chain([(1, 700), (2, 1001)])
+        {
+            let h = columns(seed, 2 * n, 30);
+            let split = (n / 3) as u32;
+            let mut alleles: Vec<Vec<u8>> = h.iter().map(|col| col[..n].to_vec()).collect();
+            let mut genotypes: Vec<Vec<u8>> = h
+                .iter()
+                .map(|col| (0..n).map(|i| col[2 * i] + col[2 * i + 1]).collect())
+                .collect();
+            for x in [&mut alleles, &mut genotypes] {
+                // Repeated and constant columns too.
+                let more: Vec<Vec<u8>> = x.iter().step_by(3).cloned().collect();
+                x.extend(more);
+                x.extend([vec![0; n], vec![1; n]]);
+                x.extend(h.iter().map(|col| col[..n].to_vec()));
+            }
+            check(Haplotypes, &alleles, n);
+            check(TwoPops { split }, &alleles, n);
+            check(Individuals, &genotypes, n);
+            check(IndividualPops { split }, &genotypes, n);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "were given as")]
+    fn a_wrong_count_for_a_row_is_caught() {
+        Pbwt::new(3).update_row(0, &[0b010], 2);
+    }
+
+    #[test]
+    #[should_panic]
+    fn an_order_beyond_the_sequences_is_refused() {
+        Pbwt::with_column(vec![0, 3, 1], vec![0; 3]);
+    }
+
     #[test]
     fn links_equal_the_slice_maxima() {
         fn check<A: Alphabet>(alphabet: A, x: &[Vec<u8>], n: usize) {
@@ -600,7 +795,7 @@ mod tests {
                 let mut before = None;
                 for &i in &changes {
                     let i = i as usize;
-                    let got = link::<A>(&pb.d, pb.next_d(), &ones, before, i);
+                    let got = link::<A>(&pb.d, pb.next_d(), &ones[1..], before, i);
                     match before {
                         // The first boundary links to every core: cores
                         // are at most `step`.

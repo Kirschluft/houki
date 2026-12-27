@@ -26,6 +26,8 @@ use crate::counters;
 use crate::incremental::cores;
 use crate::incremental::{BIG, big_maxima, reach_left_big, reach_right_big};
 use crate::panel::Panel;
+#[cfg(target_arch = "x86_64")]
+use crate::pass;
 use crate::pbwt::{Alphabet, Bucket, Counts, PrefixOut, Summary, link, place, summarise};
 use crate::scan::Members;
 use std::cell::UnsafeCell;
@@ -303,6 +305,18 @@ impl Cols {
         }
     }
 
+    /// Phase 2: where a block's entries go, `len[v]` of symbol v from
+    /// `at[v]` on (`bucket`, for all three).
+    #[cfg(target_arch = "x86_64")]
+    fn targets(&self, at: [usize; 3], len: [usize; 3]) -> pass::To {
+        assert!((0..3).all(|v| at[v] + len[v] <= self.n));
+        pass::To {
+            a: self.na,
+            d: self.nd,
+            at,
+        }
+    }
+
     /// Phase 2: block `[b0, b1)`'s prefix counts, entries `b0 + 1 ..= b1`
     /// of each the engine keeps (`has`: twos, first, first_ones and
     /// first_twos), with their first entries set to 0 by thread 0 (`head`).
@@ -388,6 +402,10 @@ struct Shared<'a, E: Split> {
     cols: UnsafeCell<Cols>,
     summary: Vec<UnsafeCell<Summary>>,
     changes: Vec<UnsafeCell<Vec<u32>>>,
+    /// Per thread, its block's symbols, from phase 1 for phase 2, on a CPU
+    /// that has the AVX2 pass (else `Cols::y` holds them).
+    #[cfg(target_arch = "x86_64")]
+    symbols: Vec<UnsafeCell<Option<pass::Symbols>>>,
     changed: Vec<UnsafeCell<Vec<u32>>>,
     /// Per thread, its splits of the step by core, and the step (plus one)
     /// it last touched each core at: rings indexed by core modulo their
@@ -526,12 +544,25 @@ impl<E: Split> Shared<'_, E> {
         let row = self.p.row(s.cmd.site);
         let symbol = |q: u32| E::Alphabet::symbol(row, q as usize);
         let changes = own(&self.changes[t]);
-        changes.clear();
+        big_maxima(
+            &d[b0..b1],
+            s.cols.big_mut(b0 / BIG, (b0 + (b1 - b0) / BIG * BIG) / BIG),
+        );
         let prev = if b0 == 0 {
             a.first().map_or(0, |&q| symbol(q))
         } else {
             symbol(a[b0 - 1])
         };
+        #[cfg(target_arch = "x86_64")]
+        if let Some(y) = own(&self.symbols[t]) {
+            let (a, d) = (&a[b0..b1], &d[b0..b1]);
+            // SAFETY: `a` holds sequences of the panel (`Storage::a`), and
+            // the row has a symbol for each.
+            *own(&self.summary[t]) =
+                unsafe { pass::count_block(self.alphabet, row, a, d, prev, b0, y, changes) };
+            return;
+        }
+        changes.clear();
         *own(&self.summary[t]) = summarise(
             self.alphabet,
             &a[b0..b1],
@@ -541,10 +572,6 @@ impl<E: Split> Shared<'_, E> {
             prev,
             b0,
             changes,
-        );
-        big_maxima(
-            &d[b0..b1],
-            s.cols.big_mut(b0 / BIG, (b0 + (b1 - b0) / BIG * BIG) / BIG),
         );
     }
 
@@ -579,27 +606,40 @@ impl<E: Split> Shared<'_, E> {
             first_twos += sum.first_twos;
         }
         let mine = peek(&self.summary[t]).count;
-        let bucket = |v: usize| {
-            s.cols
-                .bucket(total[..v].iter().sum::<usize>() + before[v], mine[v])
+        let at = |v: usize| total[..v].iter().sum::<usize>() + before[v];
+        let start = Counts {
+            ones: before[1] as u32,
+            twos: before[2] as u32,
+            first: first as u32,
+            first_ones: first_ones as u32,
+            first_twos: first_twos as u32,
         };
+        let pre = s.cols.prefix_mut(b0, b1, Self::HAS, t == 0);
+        let (a, d) = (&s.a[b0..b1], &s.d[b0..b1]);
+        #[cfg(target_arch = "x86_64")]
+        if let Some(y) = peek(&self.symbols[t]) {
+            let changes = peek(&self.changes[t]);
+            let to = s.cols.targets([at(0), at(1), at(2)], mine);
+            // SAFETY: `y`, `changes` and `mine`, the block's entries of each
+            // symbol, are phase 1's. The new column has room for them
+            // (`Cols::targets`), at places no other block writes
+            // (`Cols::bucket`).
+            unsafe {
+                pass::place_block::<E::Alphabet>(a, d, y, changes, b0, carry, to, start, pre)
+            };
+            return;
+        }
         let y = s.cols.y(b0, b1);
         place(
             self.alphabet,
-            &s.a[b0..b1],
-            &s.d[b0..b1],
+            a,
+            d,
             |j, _| y[j],
             |_, _| {},
             carry,
-            [bucket(0), bucket(1), bucket(2)],
-            Counts {
-                ones: before[1] as u32,
-                twos: before[2] as u32,
-                first: first as u32,
-                first_ones: first_ones as u32,
-                first_twos: first_twos as u32,
-            },
-            s.cols.prefix_mut(b0, b1, Self::HAS, t == 0),
+            [0, 1, 2].map(|v| s.cols.bucket(at(v), mine[v])),
+            start,
+            pre,
         );
     }
 
@@ -646,7 +686,7 @@ impl<E: Split> Shared<'_, E> {
         let mark = s.cmd.step as u32 + 1;
         for &i in peek(&self.changes[t]) {
             let i = i as usize;
-            let end = (top + 1).min(link::<E::Alphabet>(d, next_d, pre.ones, before, i));
+            let end = (top + 1).min(link::<E::Alphabet>(d, next_d, &pre.ones[1..], before, i));
             before = Some(i);
             let mut c = cores::next(live, lo.max(d[i] as usize), end);
             let (mut left, mut right) = (i - 1, i + 1);
@@ -860,6 +900,9 @@ fn integrate_changed<E: Split, M: Members<Pairs = E::Sums>>(
 /// The column storage a team works in, owned by the leader; `Shared` holds
 /// raw pointers into it (`Cols`).
 struct Storage {
+    /// Every entry of `a` and `na` is a sequence, below their length, at all
+    /// times: `pass::count_block` reads a row by them unchecked. `new` makes
+    /// them so, and phase 2 only moves entries of one to the other.
     a: Vec<u32>,
     d: Vec<u32>,
     na: Vec<u32>,
@@ -935,6 +978,10 @@ impl<'a, E: Split> Shared<'a, E> {
                 .map(|_| UnsafeCell::new(Summary::default()))
                 .collect(),
             changes: (0..k).map(|_| UnsafeCell::new(Vec::new())).collect(),
+            #[cfg(target_arch = "x86_64")]
+            symbols: (0..k)
+                .map(|_| UnsafeCell::new(pass::Symbols::detect()))
+                .collect(),
             changed: (0..k).map(|_| UnsafeCell::new(Vec::new())).collect(),
             local: (0..k)
                 .map(|_| {
@@ -1066,7 +1113,7 @@ mod tests {
     use crate::panel::Panel;
     use crate::scan::{Locus, Statistic};
     use crate::schedule::{Schedule, plan_panels, scan_panels};
-    use crate::testutil::{identical, ihs_params, random_panel};
+    use crate::testutil::{identical, ihs_params, portable, random_panel};
     use std::sync::atomic::AtomicUsize;
 
     #[test]
@@ -1093,6 +1140,15 @@ mod tests {
             let alone = both.scan_range(&p, 0, n, 0, n);
             let ihs = both.ihs.scan_range(&p, 0, n, 0, n);
             let nsl = both.nsl.scan_range(&p, 0, n, 0, n);
+            for k in [1, 3] {
+                let got = portable(|| super::with_size(k, || both.scan_range(&p, 0, n, 0, n)));
+                assert!(
+                    got.iter()
+                        .zip(&alone)
+                        .all(|(g, w)| identical(&g.0, &w.0) && identical(&g.1, &w.1)),
+                    "seed {seed}, m {m}, team {k}, portable"
+                );
+            }
             for k in [2, 3, 5, 8, 13, 64] {
                 let what = format!("seed {seed}, m {m}, team {k}");
                 let got = super::with_size(k, || both.scan_range(&p, 0, n, 0, n));
@@ -1125,7 +1181,8 @@ mod tests {
         }
     }
 
-    /// `stat` on teams equals it on one thread, whole and chunked.
+    /// `stat` on teams equals it on one thread, whole and chunked, and so
+    /// it does with the portable pass (`testutil::portable`).
     fn same_on_teams<S: Statistic>(
         p: &Panel,
         stat: &S,
@@ -1134,6 +1191,12 @@ mod tests {
     ) {
         let n = p.nsites();
         let alone = stat.scan_range(p, 0, n, 0, n);
+        for k in [1, 3] {
+            let got = portable(|| super::with_size(k, || stat.scan_range(p, 0, n, 0, n)));
+            for (s, (g, w)) in got.iter().zip(&alone).enumerate() {
+                assert!(eq(g, w), "{what}, portable, team {k}, site {s}");
+            }
+        }
         for k in [2, 3, 5, 8, 13, 64] {
             let got = super::with_size(k, || stat.scan_range(p, 0, n, 0, n));
             for (s, (g, w)) in got.iter().zip(&alone).enumerate() {

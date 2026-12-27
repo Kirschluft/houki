@@ -4,6 +4,15 @@ All notable changes to houki are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Speed
+
+- On x86-64 processors with AVX2 the scan's step from one site to the next
+  takes eight haplotypes at a time, for every statistic and with any number
+  of threads. Other processors keep the previous step. The output is
+  unchanged.
+
 ## [1.3.0] - 2026-12-26
 
 ### Populations

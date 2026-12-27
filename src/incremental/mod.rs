@@ -60,7 +60,9 @@ use cores::{Changed, Live};
 use crate::counters;
 use crate::engine::LazyEngine;
 use crate::panel::Panel;
-use crate::pbwt::{Alphabet, Pbwt, PrefixOut, link};
+#[cfg(test)]
+use crate::pbwt::link;
+use crate::pbwt::{Alphabet, Pbwt, PrefixOut};
 use crate::scan::Members;
 use crate::team::{Prefix, Split, Totals};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -106,8 +108,9 @@ pub trait Rule: Split {
 /// and which cores changed at the last step.
 pub struct Engine<R: Rule> {
     columns: Columns<R::Alphabet>,
-    /// Change boundaries of the current step.
+    /// Change boundaries of the current step, and their links.
     changes: Vec<u32>,
+    links: Vec<u32>,
     /// Each core's state, by core step.
     states: Vec<R::State>,
     /// Splits applied to each core at the current step (counters only).
@@ -127,6 +130,7 @@ impl<R: Rule> Engine<R> {
         Engine {
             columns,
             changes: Vec::new(),
+            links: Vec::new(),
             states: Vec::new(),
             splits: Vec::new(),
             live: Live::default(),
@@ -150,9 +154,27 @@ impl<R: Rule> Engine<R> {
         counts: [usize; 3],
         class: impl Fn(usize, usize) -> usize,
     ) {
-        self.changed.clear();
         self.columns
             .prepare(step, symbol, counts, &mut self.changes);
+        self.columns.pbwt.list_links::<R::Alphabet>(
+            step,
+            &self.columns.ones[1..],
+            &self.changes,
+            &mut self.links,
+        );
+        self.finish(step, lo, ncores, class);
+    }
+
+    /// `advance_with`, once the column is prepared.
+    #[inline(always)]
+    fn finish(
+        &mut self,
+        step: usize,
+        lo: usize,
+        ncores: usize,
+        class: impl Fn(usize, usize) -> usize,
+    ) {
+        self.changed.clear();
         // Cores that can lose pairs at this step: lo ..= top.
         let top = step.min(ncores).wrapping_sub(1);
         if step > 0 && lo <= top {
@@ -172,6 +194,7 @@ impl<R: Rule> Engine<R> {
         let Engine {
             columns,
             changes,
+            links,
             states,
             splits,
             live,
@@ -179,8 +202,12 @@ impl<R: Rule> Engine<R> {
             changed,
             ..
         } = self;
-        let (a, d, pre) = (&columns.pbwt.a, &columns.pbwt.d, columns.prefix());
-        let next_d = columns.pbwt.next_d();
+        let (a, d, pre) = (
+            columns.pbwt.order(),
+            columns.pbwt.divergences(),
+            columns.prefix(),
+        );
+        let mut links = links.iter();
         let live = live.words();
         // Forced inline: left to LLVM, these closures became a call per
         // split (one thread +2-5% cycles, 2026-11-20).
@@ -192,7 +219,7 @@ impl<R: Rule> Engine<R> {
             lo,
             top,
             #[inline(always)]
-            |before, i| link::<R::Alphabet>(d, next_d, pre.ones, before, i),
+            |_, _| links.next().map_or(0, |&l| l as usize),
             #[inline(always)]
             |left, right, from, to| {
                 let lost = R::lost(left, right, &pre);
@@ -252,14 +279,10 @@ impl<R: Rule> LazyEngine for Engine<R> {
     fn advance(&mut self, p: &Panel, order: &[usize], step: usize, lo: usize, ncores: usize) {
         let site = order[step];
         let row = p.row(site);
-        self.advance_with(
-            step,
-            lo,
-            ncores,
-            |s| R::Alphabet::symbol(row, s),
-            R::Alphabet::counts(p, site),
-            |c, s| R::class(p, order[c], s),
-        );
+        let counts = R::Alphabet::counts(p, site);
+        self.columns
+            .prepare_row(step, row, counts, &mut self.changes, &mut self.links);
+        self.finish(step, lo, ncores, |c, s| R::class(p, order[c], s));
     }
 
     /// Core steps whose state changed at the last `advance`, each once, in
@@ -280,7 +303,7 @@ impl<R: Rule> LazyEngine for Engine<R> {
     fn sums(&mut self, c: usize) -> (R::Sums, u64) {
         debug_assert!(self.live.contains(c), "core {c} is retired");
         let visited = self.visited(c);
-        let d = &self.columns.pbwt.d;
+        let d = self.columns.pbwt.divergences();
         (R::read_state(&mut self.states[c], c, d), visited)
     }
 
@@ -351,25 +374,37 @@ impl<A: Alphabet> Columns<A> {
         changes: &mut Vec<u32>,
     ) {
         self.counts = counts;
-        let Columns {
-            alphabet,
-            pbwt,
-            ones,
-            twos,
-            first,
-            first_ones,
-            first_twos,
-            ..
-        } = self;
-        // Positions 1..=n: entry 0 stays 0.
+        let (alphabet, pbwt, pre) = self.parts();
+        pbwt.prepare_in(alphabet, step, symbol, counts, pre, changes);
+    }
+
+    /// `prepare` from a panel's row, with the boundaries' links.
+    #[inline(always)]
+    fn prepare_row(
+        &mut self,
+        step: usize,
+        row: &[u64],
+        counts: [usize; 3],
+        changes: &mut Vec<u32>,
+        links: &mut Vec<u32>,
+    ) {
+        self.counts = counts;
+        let (alphabet, pbwt, pre) = self.parts();
+        pbwt.prepare_row(alphabet, step, row, counts, pre, changes, links);
+    }
+
+    /// What a pass takes: of the prefix counts positions 1..=n, since
+    /// entry 0 stays 0.
+    #[inline(always)]
+    fn parts(&mut self) -> (A, &mut Pbwt, PrefixOut<'_>) {
         let pre = PrefixOut {
-            ones: tail(ones),
-            twos: tail(twos),
-            first: tail(first),
-            first_ones: tail(first_ones),
-            first_twos: tail(first_twos),
+            ones: tail(&mut self.ones),
+            twos: tail(&mut self.twos),
+            first: tail(&mut self.first),
+            first_ones: tail(&mut self.first_ones),
+            first_twos: tail(&mut self.first_twos),
         };
-        pbwt.prepare_in(*alphabet, step, symbol, counts, pre, changes);
+        (self.alphabet, &mut self.pbwt, pre)
     }
 
     /// The prefix counts of the step being prepared.
@@ -386,7 +421,7 @@ impl<A: Alphabet> Columns<A> {
 
     /// The column's counts (after `prepare`).
     fn totals(&self) -> Totals {
-        let n = self.pbwt.a.len();
+        let n = self.pbwt.order().len();
         let last = |v: &Vec<u32>| v.last().map_or(0, |&x| x as usize);
         Totals {
             n,
@@ -519,9 +554,10 @@ pub(crate) mod tests {
                 let lo = step.saturating_sub(lag);
                 let top = step.min(ncores).wrapping_sub(1);
                 if step > 0 && lo <= top {
-                    let (a, d, pre) = (&col.pbwt.a, &col.pbwt.d, col.prefix());
+                    let (a, d, pre) = (col.pbwt.order(), col.pbwt.divergences(), col.prefix());
                     let next_d = col.pbwt.next_d();
-                    let link = |before, i| link::<R::Alphabet>(d, next_d, pre.ones, before, i);
+                    let link =
+                        |before, i| link::<R::Alphabet>(d, next_d, &pre.ones[1..], before, i);
                     let split = |c: usize, left: usize, right: usize| {
                         let class = R::class(&p, order[c], a[left] as usize);
                         (c, class, R::lost(left, right, &pre))

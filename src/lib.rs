@@ -30,6 +30,8 @@ mod input;
 pub mod integrate;
 mod output;
 mod panel;
+#[cfg(target_arch = "x86_64")]
+mod pass;
 mod pbwt;
 pub mod post;
 pub mod run;

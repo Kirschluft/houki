@@ -10,6 +10,7 @@ use crate::integrate::rsb::RsbParams;
 use crate::integrate::xpehh::XpParams;
 use crate::integrate::{Gaps, Reach};
 use crate::panel::Panel;
+use crate::pbwt::{Alphabet, PrefixOut};
 use crate::scan::Locus;
 use std::collections::HashMap;
 
@@ -49,6 +50,77 @@ pub fn columns(seed: u64, m: usize, nsteps: usize) -> Vec<Vec<u8>> {
                 .collect()
         })
         .collect()
+}
+
+/// The packed row (`Panel::row`) of `col`: alleles, or with `symbols` = 3
+/// genotypes, a heterozygote's allele 1 on either of its haplotypes.
+pub fn packed_row(col: &[u8], symbols: usize) -> Vec<u64> {
+    let mut row = vec![0u64; (col.len() * (symbols - 1)).div_ceil(64)];
+    for (s, &v) in col.iter().enumerate() {
+        if symbols == 2 {
+            row[s / 64] |= (v as u64) << (s % 64);
+        } else {
+            let two = [0, 1 + s as u64 / 3 % 2, 3][v as usize];
+            row[s / 32] |= two << (s % 32 * 2);
+        }
+    }
+    row
+}
+
+/// How many of `col` are each symbol.
+pub fn counts_of(col: &[u8]) -> [usize; 3] {
+    [0, 1, 2].map(|v| col.iter().filter(|&&x| x == v).count())
+}
+
+/// The prefix counts of a pass, each as long as the alphabet keeps it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Counted {
+    pub ones: Vec<u32>,
+    pub twos: Vec<u32>,
+    pub first: Vec<u32>,
+    pub first_ones: Vec<u32>,
+    pub first_twos: Vec<u32>,
+}
+
+impl Counted {
+    /// For `n` positions, none counted: `u32::MAX`, which no count is.
+    pub fn new<A: Alphabet>(n: usize) -> Counted {
+        let new = |kept: bool| vec![u32::MAX; if kept { n } else { 0 }];
+        Counted {
+            ones: new(true),
+            twos: new(A::SYMBOLS == 3),
+            first: new(A::FIRST),
+            first_ones: new(A::FIRST),
+            first_twos: new(A::FIRST_TWOS),
+        }
+    }
+
+    /// Positions `at` of each, for a pass to write.
+    pub fn out(&mut self, at: std::ops::Range<usize>) -> PrefixOut<'_> {
+        fn part(v: &mut [u32], at: std::ops::Range<usize>) -> &mut [u32] {
+            if v.is_empty() { v } else { &mut v[at] }
+        }
+        PrefixOut {
+            ones: part(&mut self.ones, at.clone()),
+            twos: part(&mut self.twos, at.clone()),
+            first: part(&mut self.first, at.clone()),
+            first_ones: part(&mut self.first_ones, at.clone()),
+            first_twos: part(&mut self.first_twos, at),
+        }
+    }
+}
+
+/// Run `f` with the portable PBWT pass in the scans this thread starts, on
+/// a CPU that has another.
+pub fn portable<T>(f: impl FnOnce() -> T) -> T {
+    #[cfg(target_arch = "x86_64")]
+    {
+        crate::pass::portable(f)
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        f()
+    }
 }
 
 /// Haplotypes `h` and `g` carry the same alleles at every step `from..=to`.
