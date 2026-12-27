@@ -300,11 +300,15 @@ def part_b_row(parts: list) -> dict | None:
 # --- the tables -------------------------------------------------------------------
 
 
-def write(name: str, head: list, body: list, rows: list[dict]) -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"{name}.md").write_text(W.fmt(head, body) + "\n")
-    W.write_csv(OUT / f"{name}.csv", rows)
-    print((OUT / f"{name}.md").read_text())
+def write(name: str, head: list, body: list, rows: list[dict],
+          out: pathlib.Path | None = None) -> None:
+    """NAME.md (the table) and NAME.csv (its numbers) in `out`, by default
+    this module's own directory."""
+    out = out or OUT
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{name}.md").write_text(W.fmt(head, body) + "\n")
+    W.write_csv(out / f"{name}.csv", rows)
+    print((out / f"{name}.md").read_text())
 
 
 def number(q: float, se: float, measure: str) -> str:
@@ -502,6 +506,37 @@ def locus_spread(n, v) -> dict:
             "denser": float(np.percentile(v[half], 99))}
 
 
+THIN_HEAD = ["statistic", "set", "windows", "loci (10th, 50th, 90th)", "mean 99th",
+             "sparsest tenth", "denser half", "panel beyond 1%", "of those sparsest"]
+
+
+def thin_rows(stat: str, sets: list) -> tuple[list, list[dict]]:
+    """One statistic's rows of Table 183 from its sets, each (name, label,
+    regions): the panel first, then the nulls it is held against."""
+    body, rows = [], []
+    own = sets[0][2]
+    for i, (case, label, parts) in enumerate(sets):
+        n, v = pooled(parts, "n"), pooled(parts, "mean_score")
+        row = {"statistic": stat, "set": case, **locus_spread(n, v)}
+        cells = []
+        if i == 0:
+            cells = ["–", "–"]
+        else:
+            cut = S.cutoff([p["mean_score"] for p in parts], 0.01)[0]
+            beyond = pooled(own, "mean_score") > cut
+            few = S.sparsest_tenth(pooled(own, "n"))
+            row |= {"cutoff_1": cut, "panel_beyond": int(beyond.sum()),
+                    "panel_beyond_sparsest": int((beyond & few).sum()),
+                    "panel_windows": int(len(few)), "panel_tenth": int(few.sum())}
+            cells = [f"{row['panel_beyond']:,} of {row['panel_windows']:,}",
+                     f"{row['panel_beyond_sparsest']:,}"]
+        rows.append(row)
+        body.append(["" if i else CONDITIONS[stat][0], label, f"{row['windows']:,}",
+                     ", ".join(f"{row[f'n_{p}']:,.0f}" for p in (10, 50, 90)),
+                     *(f"{row[k]:.3f}" for k in ("overall", "sparsest", "denser")), *cells])
+    return body, rows
+
+
 def thin_table() -> None:
     """What the thinning does to the statistics that are not its reason: the
     panel beside a thinned and an unthinned null of the same regions."""
@@ -509,29 +544,11 @@ def thin_table() -> None:
     for stat in ("ihs", "nsl", "ihh12"):
         panel, = renormed(f"panel_{THIN_PANEL}", "mean").glob(f"panel.{stat}.out*.windows")
         own = read_regions([panel], stat)
-        for i, (case, label) in enumerate(THIN_SETS):
-            parts = own if case == "panel" else regions(case, stat)
-            n, v = pooled(parts, "n"), pooled(parts, "mean_score")
-            row = {"statistic": stat, "set": case, **locus_spread(n, v)}
-            cells = []
-            if case == "panel":
-                cells = ["–", "–"]
-            else:
-                cut = S.cutoff([p["mean_score"] for p in parts], 0.01)[0]
-                beyond = pooled(own, "mean_score") > cut
-                few = S.sparsest_tenth(pooled(own, "n"))
-                row |= {"cutoff_1": cut, "panel_beyond": int(beyond.sum()),
-                        "panel_beyond_sparsest": int((beyond & few).sum()),
-                        "panel_windows": int(len(few)), "panel_tenth": int(few.sum())}
-                cells = [f"{row['panel_beyond']:,} of {row['panel_windows']:,}",
-                         f"{row['panel_beyond_sparsest']:,}"]
-            rows.append(row)
-            body.append(["" if i else CONDITIONS[stat][0], label, f"{row['windows']:,}",
-                         ", ".join(f"{row[f'n_{p}']:,.0f}" for p in (10, 50, 90)),
-                         *(f"{row[k]:.3f}" for k in ("overall", "sparsest", "denser")), *cells])
-    write("thin", ["statistic", "set", "windows", "loci (10th, 50th, 90th)", "mean 99th",
-                   "sparsest tenth", "denser half", "panel beyond 1%", "of those sparsest"],
-          body, rows)
+        b, r = thin_rows(stat, [(case, label, own if case == "panel" else regions(case, stat))
+                                for case, label in THIN_SETS])
+        body += b
+        rows += r
+    write("thin", THIN_HEAD, body, rows)
 
 
 def rule() -> None:

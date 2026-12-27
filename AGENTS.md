@@ -42,8 +42,9 @@ Read them before proposing work.
 - `scripts/simnull.py` builds cutoffs from a simulated null
   (`docs/null.md`). It takes a scan's settings from the settings record.
   Its evaluation is `prototype/evaluation/simnull_eval.py`, that of its
-  window cutoffs `prototype/evaluation/winmean_null.py`, and
-  `make test-eval` runs the self-tests of all three.
+  window cutoffs `prototype/evaluation/winmean_null.py` and, by a window's
+  locus count, `prototype/evaluation/count_cutoff.py`, and `make test-eval`
+  runs the self-tests of all four.
 - Docs: `README.md` and `docs/` (workflow, usage, setup, null,
   compatibility, benchmarks, research, testing, simulation, algorithm),
   `THIRD_PARTY.md`, `CHANGELOG.md`. Measured numbers sit in generated blocks

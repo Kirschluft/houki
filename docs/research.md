@@ -562,6 +562,13 @@ they use.*
   windows at known loci, what each score's top windows are made of, their
   agreement, and the size of the pair sharing. Data: the unfiltered chicken
   genotypes, and neutral sets of Section 3.49.
+- **3.52.** How many simulated regions a window cutoff that follows the
+  window's locus count needs to hold the nominal rate overall and in the
+  sparsest and densest tenth of the windows, six rules compared held out,
+  what each marks in a panel's windows, the two tails of a two-population
+  statistic, the unphased case, the whole YRI genome against a null, and
+  what the rule costs in detection. Data: six simulated nulls of 100 to 500
+  regions of 10 Mb, and YRI on the 22 autosomes.
 
 ## 3. Results
 
@@ -8127,6 +8134,1202 @@ gaps, at another length than 25 kb or on a subset of less related birds, and
 the effect of phasing and imputation errors on it was not measured. No second
 genome was used.
 
+### 3.52 A window cutoff by a window's locus count
+
+Section 3.50 found that one pooled cutoff is not a 1% cutoff for a window of
+a given locus count, for the mean normalised score as for the share of
+extreme loci: held out, the sparsest tenth of neutral windows exceeds it
+1.9 to 5.3 times as often as the nominal rate and the densest almost never,
+and a cutoff inside each of houki's ten groups of locus count evens the two
+ends out but leaves the overall rate at about twice the nominal one at ten
+regions. This experiment asked how many simulated regions a rule that
+follows the locus count needs to hold the nominal rate overall and in both
+the sparsest and the densest tenth of the windows, whether standardising a
+window's measure by its locus count does as well as a cutoff by group, what
+each rule marks in the panel's own windows, what the two tails of a
+two-population statistic realise held out, whether the null of an unphased
+scan fits its panel, what the rules mark on a whole genome whose null fits,
+and what a threshold that follows the locus count costs or gains in
+detection. Six rules were compared (Section "The rules" below)
+on six nulls of 100 to 500 regions of 10 Mb. It used houki 1.3.0, and the
+regions were simulated with msprime 1.4.4 and demes 0.2.3 by
+`scripts/simnull.py`, which scans every region with that houki and
+normalises them together.
+
+**Data.** Six nulls, each made against the settings record of its own panel
+scan, in `bench/results/count_cutoff/`:
+
+- **Chicken, 2.1 × 10⁻⁸ per bp, 500 regions, not thinned and thinned.** The
+  chicken panel of Section 2.4 (chromosome 1), scanned with `--ihs --nsl
+  --ihh12`, and the script's chicken profile at the rate of the first
+  recombination class of Elferink et al. (2010), regions of 10 Mb, seed 5000.
+  The two nulls are simulated from the same seeds, once with `--no-thin` and
+  once thinned to the panel's marker spacing, which is the script's default
+  for a run that holds iHH12. They are two nulls of one model and not the
+  same regions: before it thins a region the script draws its mutations at
+  twice the rate, and under the chicken profile one seed did not give one
+  ancestry in every run of the script as it was (below, under "What was not
+  run").
+- **YRI, base pairs and map, 500 regions each.** The 1000 Genomes YRI panel
+  of chromosome 22 over the span of the deCODE map, scanned with `--ihs --nsl
+  --ihh12`, and the script's human profile with `--deme YRI` on that map,
+  regions of 10 Mb, seed 6000. In `yri_bp` the regions are scored in base
+  pairs and in `yri_map` on the map (`--scans-use-map`), the same 500
+  simulated regions. Both hold iHH12, so both are thinned.
+- **YRI against CEU, 300 regions.** The YRI panel against CEU scanned with
+  `--xpehh --xpnsl --rsb` in base pairs, and the script's human profile with
+  `--deme YRI,CEU` on the same map, seed 7000. Each statistic is read in its
+  top and in its bottom tail, the bottom tail as a condition of its own.
+- **YRI unphased, 100 regions.** The YRI panel scanned with `--ihs --nsl
+  --unphased --recommended`, and the human profile with `--deme YRI`, seed
+  8000. Neither of these two nulls is thinned.
+
+The YRI panel was also scanned on all 22 autosomes with `--ihs --nsl
+--ihh12`, one run a chromosome, and normalised as one genome with the options
+of the chromosome 22 scan (27,112 to 27,167 ranked windows a statistic). It
+has no null of its own: it is held against the 500 regions of the YRI null
+in base pairs, which were drawn from the map of chromosome 22 and thinned to
+that chromosome's marker spacing.
+
+The four single-population nulls give iHS, nSL and iHH12, and iHH12 a second
+time normalised again with `--density-norm --win-rank mean`, as
+`--recommended` normalises it ("iHH12, density"). That makes sixteen
+single-population null conditions. The window measures are those of Section
+3.50: for each window the share of its loci that are extreme, its largest
+score and its mean normalised score (`extreme_share`, `max_score`,
+`mean_score`), read from the 100 kb window files of `houki norm`, and only
+windows with enough loci to be ranked.
+
+**The rules.** A set of K of a null's R regions is the training set and the
+other R − K regions are the test set. A test window has locus count n and
+measure value v, the training windows have locus counts `tn` and values `tv`,
+N of them, and a is the nominal rate, 1% or 0.1%. Each rule says whether a
+test window is marked. A window is marked beyond a cutoff only when strictly
+above it.
+
+1. **Pooled cut:** v is above the 1 − a quantile of `tv` (`np.quantile`).
+   This is the cutoff `scripts/simnull.py` writes.
+2. **Pooled p:** (1 + the number of `tv` at or above v) / (1 + N) is at most
+   a. This is the `p` the script writes for a window.
+3. **Tenth cut:** houki's ten groups of locus count are taken from `tn`
+   (the upper bounds are houki's own quantiles of the sorted counts, a
+   window's group the first whose bound it does not exceed), and v is above
+   the 1 − a quantile of the training values in the window's group. A group
+   without training windows marks nothing.
+4. **Tenth p:** rule 2's formula over the training values of the window's
+   group, the groups of rule 3.
+5. **Neighbours:** the training windows are sorted by locus count (stable),
+   m = max(1, round(0.1 N)) of them are taken, centred on the test window's
+   count. With lo and hi the first and one past the last training window of
+   that count, mid = (lo + hi) // 2 and start = min(max(mid − m // 2, 0),
+   N − m), the formula of rule 2 is applied to the values of the windows
+   start to start + m − 1 (so N is m there). Training windows of one locus
+   count keep the order of their regions and, within a region, of the file.
+6. **Standardised:** the training windows are sorted by locus count (stable)
+   and split into 20 consecutive parts of nearly equal size. Each part has x,
+   the median locus count, loc, the median value, and spread, its 0.9
+   quantile less loc. If any spread is not positive the rule is rule 2 on
+   the raw values and the row counts it as a fallback. Otherwise a value is
+   standardised as z = (value − loc(count)) / spread(count), the two
+   interpolated linearly over x and flat beyond its ends, for training and
+   test windows alike, and rule 2's formula is applied to z. Windows of one
+   locus count are ordered as in rule 5.
+
+**The splits.** `numpy.random.default_rng(352)` draws, for K = 10, 20, 50,
+100 and 200 in this order, 40 permutations of the R regions each. All 200
+are drawn whatever R is, and a K of at least R is skipped, so the 300 regions
+of the two-population null and the 100 of the unphased null read the same
+stream as the 500. The first K regions of a permutation are the training
+set. The same permutations serve every null with the same R, condition and
+measure. For each rule, K, split and rate the share of the test windows
+marked is taken overall and in each of ten groups of locus count, which are
+houki's groups of the whole null's windows (`t0`, the sparsest tenth, to
+`t9`, the densest), so that a group is the same set of windows for every
+rule and split. The mean over the splits is reported, and for the overall
+share its standard deviation over the splits (n − 1).
+
+**The panels.** The panel's ranked windows are held against the whole null as
+the training set: for each rule at 1%, the share marked overall and in the
+first and the last group of locus count of the panel's own windows, and the
+share of the panel's windows whose locus count is below the 1st or above the
+99th percentile of the null's, where a rule that follows the locus count has
+no null windows to follow. Of the panel's windows that lie strictly above the
+0.99 quantile of the measure inside their own group of locus count (`rank 1`,
+the quantile houki's, over the panel's own ten groups) it also counts how
+many each rule marks.
+
+**The genome.** The same against the whole null of chromosome 22 for the
+ranked windows of the 22 autosomes, with the share marked in each of the ten
+groups of the genome's own locus counts, and the shares of the genome's
+windows below the 1st and above the 99th percentile of the null's locus
+counts apart.
+
+**Detection.** The replicates of Section 3.46 (the sets `unif`, `maps`,
+`big`, `xp`, `chick` and `chickxp`, with the statistics each has) were scored
+again over the 100 kb window grid exactly as Section 3.46 does. The
+threshold of the top 1% and of the top 5% of a family's neutral windows is
+taken twice, inside ten groups of locus count ("grouped", as houki ranks)
+and over all ranked windows at once ("pooled", one group). A family whose
+neutral replicates hold no ranked window is left out. A replicate is
+detected when the window that holds the selected site is above its
+threshold. The table gives, per set, the mean over its scenarios, each
+weighted equally, of the detection under each threshold, the
+share of those scenarios' replicates in which the window at the site is in
+the sparsest tenth of the neutral windows' locus counts, and the false
+positive rate of each threshold in the neutral windows.
+
+**The rule, fixed before any table was made.** At a nominal 1%, a rule
+**holds the level** at K regions if its mean overall rate over the splits
+is within 0.8 to 1.25%, and **holds both ends** if its mean rate in the
+sparsest tenth and in the densest tenth are each within 0.5 to 2.0%. A rule
+that follows the locus count **works from K regions** if it holds the level
+and both ends at K and at every larger K that was run, for the mean and for
+the share, on all four single-population nulls and each of their conditions.
+The sequence the question asks for is the smallest such K times 10 Mb. If no
+rule works at 200 regions, that is the result. 0.1% is reported without a
+rule. Whether a rule that works on the null also transfers to a panel cannot
+be shown, since a panel's neutral windows are not known, so what can be
+measured is whether the null holds windows of the panel's locus counts at all
+and how the marks move.
+
+Rates and shares are percentages to two decimals (three at 0.1%) and shares
+of a panel's windows to one. Cutoffs of the share and the mean are given to
+three decimals, each with the jackknife error over the regions.
+
+
+*Table 192. The six nulls: per condition the number of regions and of ranked windows,
+the 10th, 50th and 90th percentile of the windows' locus count, Spearman's ρ
+of the locus count with the mean and with the share, and the 1% cutoff of the
+share and of the mean with the jackknife error over the regions. "iHH12,
+density" is iHH12 normalised again with `--density-norm`, and ", bottom" a
+statistic's bottom tail.*
+
+| null | statistic | regions | windows | loci (10th, 50th, 90th) | ρ mean | ρ share | share 1% | mean 1% |
+|---|---|---|---|---|---|---|---|---|
+| chicken, 2.1 × 10⁻⁸ (500) | iHS | 500 | 50,000 | 926, 975, 1,024 | −0.11 | −0.10 | 0.102 ± 0.000 | 0.963 ± 0.000 |
+|  | nSL | 500 | 50,000 | 925, 975, 1,024 | −0.14 | −0.13 | 0.104 ± 0.001 | 0.970 ± 0.002 |
+|  | iHH12 | 500 | 50,000 | 928, 976, 1,024 | −0.57 | −0.41 | 0.162 ± 0.001 | 0.693 ± 0.004 |
+|  | iHH12, density | 500 | 50,000 | 928, 976, 1,024 | −0.54 | −0.39 | 0.160 ± 0.001 | 0.683 ± 0.014 |
+| chicken, 2.1 × 10⁻⁸, thinned (500) | iHS | 500 | 49,996 | 481, 981, 1,342 | 0.07 | 0.08 | 0.139 ± 0.013 | 1.093 ± 0.026 |
+|  | nSL | 500 | 49,988 | 480, 981, 1,342 | 0.21 | 0.11 | 0.123 ± 0.005 | 1.032 ± 0.021 |
+|  | iHH12 | 500 | 49,996 | 482, 982, 1,343 | −0.94 | −0.75 | 0.704 ± 0.069 | 3.966 ± 0.724 |
+|  | iHH12, density | 500 | 49,996 | 482, 982, 1,343 | −0.62 | −0.59 | 0.411 ± 0.034 | 2.420 ± 0.228 |
+| YRI, base pairs, thinned (500) | iHS | 500 | 42,846 | 198, 305, 380 | −0.00 | 0.04 | 0.335 ± 0.009 | 1.618 ± 0.012 |
+|  | nSL | 500 | 44,260 | 240, 314, 386 | −0.03 | 0.00 | 0.278 ± 0.004 | 1.453 ± 0.015 |
+|  | iHH12 | 500 | 43,881 | 241, 314, 386 | −0.19 | −0.17 | 1.000 ± 0.000 | 3.389 ± 0.122 |
+|  | iHH12, density | 500 | 43,881 | 241, 314, 386 | −0.10 | −0.06 | 1.000 ± 0.000 | 3.280 ± 0.077 |
+| YRI, map, thinned (500) | iHS | 500 | 42,846 | 188, 303, 378 | −0.09 | −0.03 | 0.589 ± 0.013 | 2.237 ± 0.032 |
+|  | nSL | 500 | 44,260 | 240, 314, 386 | −0.03 | 0.00 | 0.278 ± 0.004 | 1.453 ± 0.015 |
+|  | iHH12 | 500 | 43,881 | 241, 314, 386 | −0.11 | −0.08 | 0.464 ± 0.008 | 2.443 ± 0.076 |
+|  | iHH12, density | 500 | 43,881 | 241, 314, 386 | −0.05 | −0.03 | 0.412 ± 0.011 | 2.186 ± 0.028 |
+| YRI against CEU (300) | XP-EHH | 300 | 30,000 | 744, 825, 914 | −0.07 | −0.06 | 0.209 ± 0.008 | 1.446 ± 0.008 |
+|  | XP-EHH, bottom | 300 | 30,000 | 744, 825, 914 | 0.07 | 0.05 | 0.483 ± 0.013 | 1.880 ± 0.026 |
+|  | XP-nSL | 300 | 30,000 | 745, 825, 914 | −0.04 | −0.04 | 0.221 ± 0.009 | 1.439 ± 0.017 |
+|  | XP-nSL, bottom | 300 | 30,000 | 745, 825, 914 | 0.04 | 0.03 | 0.400 ± 0.013 | 1.744 ± 0.044 |
+|  | Rsb | 300 | 30,000 | 741, 825, 914 | −0.10 | −0.03 | 0.204 ± 0.008 | 1.398 ± 0.045 |
+|  | Rsb, bottom | 300 | 30,000 | 741, 825, 914 | 0.10 | 0.13 | 0.383 ± 0.017 | 1.695 ± 0.039 |
+| YRI, unphased (100) | iHS | 100 | 10,000 | 180, 246, 320 | 0.07 | 0.03 | 0.232 ± 0.015 | 1.342 ± 0.046 |
+|  | nSL | 100 | 10,000 | 179, 246, 321 | 0.00 | −0.02 | 0.215 ± 0.008 | 1.226 ± 0.023 |
+
+*Table 193. Held out, the mean: for each rule the share of the test windows marked at a
+nominal 1% by the window's mean normalised score, as overall / sparsest tenth /
+densest tenth, in percent, the mean over 40 splits. K regions train and the
+others test. The tenths are houki's groups of locus count of the whole null.*
+
+| null (regions) | statistic | rule | K = 10 | K = 50 | K = 200 |
+|---|---|---|---|---|---|
+| chicken, 2.1 × 10⁻⁸ (500) | iHS | pooled cut | 1.10 / 2.06 / 0.39 | 1.04 / 2.00 / 0.39 | 1.02 / 1.97 / 0.38 |
+|  |  | pooled p | 1.00 / 1.91 / 0.36 | 1.01 / 1.96 / 0.38 | 1.01 / 1.96 / 0.38 |
+|  |  | tenth cut | 1.93 / 1.81 / 1.86 | 1.20 / 1.23 / 1.33 | 1.07 / 1.08 / 1.15 |
+|  |  | tenth p | 0.64 / 0.91 / 0.33 | 0.93 / 0.99 / 0.96 | 1.00 / 1.01 / 1.07 |
+|  |  | neighbours | 0.93 / 1.00 / 0.65 | 1.01 / 1.07 / 1.04 | 1.01 / 1.09 / 0.99 |
+|  |  | standardised | 1.29 / 1.20 / 1.13 | 1.07 / 1.13 / 0.91 | 1.04 / 1.07 / 0.86 |
+|  | nSL | pooled cut | 1.06 / 2.31 / 0.30 | 1.02 / 2.31 / 0.28 | 1.01 / 2.32 / 0.27 |
+|  |  | pooled p | 0.97 / 2.13 / 0.27 | 1.00 / 2.27 / 0.27 | 1.01 / 2.31 / 0.27 |
+|  |  | tenth cut | 1.88 / 1.92 / 1.85 | 1.21 / 1.25 / 1.36 | 1.06 / 1.02 / 1.09 |
+|  |  | tenth p | 0.64 / 0.87 / 0.35 | 0.92 / 1.01 / 0.96 | 0.98 / 0.95 / 1.00 |
+|  |  | neighbours | 0.92 / 0.91 / 0.73 | 1.01 / 1.08 / 1.04 | 0.99 / 1.04 / 0.93 |
+|  |  | standardised | 1.28 / 1.38 / 1.18 | 1.07 / 1.24 / 1.00 | 1.03 / 1.19 / 0.95 |
+|  | iHH12 | pooled cut | 1.12 / 6.15 / 0.02 | 1.00 / 5.65 / 0.02 | 1.03 / 5.85 / 0.02 |
+|  |  | pooled p | 0.99 / 5.54 / 0.01 | 0.98 / 5.54 / 0.02 | 1.02 / 5.83 / 0.02 |
+|  |  | tenth cut | 1.90 / 2.02 / 1.67 | 1.18 / 1.16 / 1.26 | 1.05 / 1.03 / 1.00 |
+|  |  | tenth p | 0.62 / 0.98 / 0.27 | 0.88 / 0.97 / 0.89 | 0.98 / 0.96 / 0.92 |
+|  |  | neighbours | 0.92 / 1.15 / 0.62 | 0.96 / 1.19 / 0.84 | 1.00 / 1.19 / 0.73 |
+|  |  | standardised | 1.35 / 1.47 / 1.13 | 1.07 / 1.15 / 0.86 | 1.04 / 1.01 / 0.77 |
+|  | iHH12, density | pooled cut | 1.12 / 5.84 / 0.01 | 0.99 / 5.25 / 0.02 | 1.03 / 5.44 / 0.02 |
+|  |  | pooled p | 1.01 / 5.34 / 0.01 | 0.98 / 5.16 / 0.01 | 1.02 / 5.42 / 0.02 |
+|  |  | tenth cut | 1.88 / 1.94 / 1.65 | 1.17 / 1.17 / 1.24 | 1.06 / 1.06 / 1.02 |
+|  |  | tenth p | 0.63 / 0.95 / 0.24 | 0.88 / 0.96 / 0.90 | 0.98 / 1.00 / 0.93 |
+|  |  | neighbours | 0.93 / 1.13 / 0.63 | 0.96 / 1.18 / 0.85 | 1.00 / 1.24 / 0.75 |
+|  |  | standardised | 1.31 / 1.42 / 1.09 | 1.05 / 1.16 / 0.83 | 1.03 / 1.09 / 0.78 |
+| chicken, 2.1 × 10⁻⁸, thinned (500) | iHS | pooled cut | 1.56 / 13.18 / 0.42 | 1.10 / 10.14 / 0.11 | 1.02 / 9.77 / 0.04 |
+|  |  | pooled p | 1.45 / 12.44 / 0.34 | 1.08 / 10.04 / 0.10 | 1.01 / 9.69 / 0.04 |
+|  |  | tenth cut | 2.47 / 7.31 / 2.05 | 1.32 / 2.44 / 1.31 | 1.08 / 1.19 / 1.08 |
+|  |  | tenth p | 1.35 / 5.13 / 1.19 | 1.05 / 2.26 / 1.00 | 1.01 / 1.15 / 0.99 |
+|  |  | neighbours | 1.44 / 5.19 / 1.28 | 1.14 / 2.39 / 1.13 | 1.05 / 1.39 / 1.09 |
+|  |  | standardised | 1.80 / 5.92 / 1.40 | 1.17 / 3.23 / 0.89 | 1.05 / 2.60 / 0.77 |
+|  | nSL | pooled cut | 1.45 / 9.40 / 0.84 | 1.05 / 8.24 / 0.35 | 1.04 / 8.54 / 0.28 |
+|  |  | pooled p | 1.36 / 9.11 / 0.76 | 1.02 / 8.12 / 0.34 | 1.03 / 8.49 / 0.27 |
+|  |  | tenth cut | 2.40 / 6.67 / 1.98 | 1.32 / 2.35 / 1.25 | 1.09 / 1.19 / 1.06 |
+|  |  | tenth p | 1.25 / 4.70 / 1.13 | 1.05 / 2.17 / 0.93 | 1.02 / 1.14 / 0.97 |
+|  |  | neighbours | 1.36 / 4.82 / 1.21 | 1.15 / 2.40 / 1.09 | 1.07 / 1.44 / 1.07 |
+|  |  | standardised | 1.73 / 5.78 / 1.32 | 1.15 / 3.30 / 0.94 | 1.06 / 2.61 / 0.90 |
+|  | iHH12 | pooled cut | 1.77 / 17.59 / 0.00 | 1.15 / 11.43 / 0.00 | 1.03 / 10.16 / 0.00 |
+|  |  | pooled p | 1.66 / 16.50 / 0.00 | 1.13 / 11.19 / 0.00 | 1.02 / 10.10 / 0.00 |
+|  |  | tenth cut | 2.49 / 8.20 / 1.61 | 1.34 / 2.92 / 1.16 | 1.07 / 1.33 / 1.06 |
+|  |  | tenth p | 1.31 / 5.73 / 0.59 | 1.06 / 2.51 / 0.83 | 1.00 / 1.24 / 0.97 |
+|  |  | neighbours | 1.19 / 5.48 / 0.52 | 0.94 / 2.33 / 0.61 | 0.82 / 1.13 / 0.59 |
+|  |  | standardised | 1.69 / 7.58 / 0.94 | 1.18 / 4.14 / 0.64 | 1.04 / 2.88 / 0.61 |
+|  | iHH12, density | pooled cut | 1.46 / 14.26 / 0.00 | 1.09 / 10.77 / 0.00 | 1.03 / 10.15 / 0.00 |
+|  |  | pooled p | 1.34 / 13.12 / 0.00 | 1.07 / 10.60 / 0.00 | 1.02 / 10.08 / 0.00 |
+|  |  | tenth cut | 2.36 / 5.05 / 1.66 | 1.28 / 2.17 / 1.25 | 1.05 / 1.26 / 1.01 |
+|  |  | tenth p | 1.23 / 3.62 / 0.74 | 1.02 / 1.93 / 0.85 | 0.98 / 1.20 / 0.93 |
+|  |  | neighbours | 1.25 / 3.60 / 0.79 | 1.04 / 1.98 / 0.80 | 0.96 / 1.27 / 0.79 |
+|  |  | standardised | 1.53 / 5.50 / 0.84 | 1.12 / 4.21 / 0.64 | 1.01 / 3.83 / 0.60 |
+| YRI, base pairs, thinned (500) | iHS | pooled cut | 1.10 / 5.94 / 0.67 | 1.04 / 5.93 / 0.58 | 0.99 / 5.77 / 0.52 |
+|  |  | pooled p | 0.93 / 5.30 / 0.53 | 1.01 / 5.80 / 0.55 | 0.99 / 5.74 / 0.51 |
+|  |  | tenth cut | 2.10 / 2.46 / 2.44 | 1.26 / 1.41 / 1.25 | 1.07 / 1.15 / 1.08 |
+|  |  | tenth p | 0.04 / 0.00 / 0.00 | 0.96 / 1.11 / 1.00 | 0.98 / 1.07 / 0.97 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.99 / 1.27 / 0.98 | 1.01 / 1.31 / 0.95 |
+|  |  | standardised | 1.31 / 1.56 / 1.85 | 1.10 / 0.94 / 1.22 | 1.02 / 0.81 / 1.13 |
+|  | nSL | pooled cut | 1.08 / 2.32 / 0.95 | 1.01 / 2.20 / 0.88 | 1.01 / 2.20 / 0.85 |
+|  |  | pooled p | 0.91 / 1.99 / 0.81 | 0.97 / 2.12 / 0.84 | 1.01 / 2.19 / 0.85 |
+|  |  | tenth cut | 1.89 / 2.15 / 2.18 | 1.23 / 1.32 / 1.16 | 1.06 / 1.10 / 0.97 |
+|  |  | tenth p | 0.08 / 0.07 / 0.09 | 0.93 / 0.93 / 0.92 | 0.97 / 1.02 / 0.91 |
+|  |  | neighbours | 0.09 / 0.05 / 0.10 | 0.95 / 1.10 / 0.88 | 1.01 / 1.22 / 0.95 |
+|  |  | standardised | 1.21 / 1.36 / 1.38 | 1.04 / 0.86 / 1.14 | 1.01 / 0.78 / 1.11 |
+|  | iHH12 | pooled cut | 1.44 / 3.98 / 0.81 | 0.99 / 2.92 / 0.44 | 1.03 / 3.00 / 0.42 |
+|  |  | pooled p | 1.25 / 3.53 / 0.68 | 0.96 / 2.84 / 0.41 | 1.02 / 2.99 / 0.41 |
+|  |  | tenth cut | 2.67 / 3.72 / 3.31 | 1.24 / 1.14 / 1.32 | 1.09 / 1.10 / 1.02 |
+|  |  | tenth p | 0.15 / 0.56 / 0.12 | 0.96 / 0.94 / 1.07 | 1.00 / 1.02 / 0.94 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.97 / 1.15 / 1.00 | 1.01 / 1.23 / 0.91 |
+|  |  | standardised | 1.73 / 2.14 / 1.79 | 1.08 / 1.10 / 0.91 | 1.06 / 1.12 / 0.89 |
+|  | iHH12, density | pooled cut | 1.50 / 1.78 / 1.79 | 1.00 / 1.25 / 1.20 | 1.02 / 1.29 / 1.22 |
+|  |  | pooled p | 1.25 / 1.51 / 1.47 | 0.97 / 1.21 / 1.15 | 1.01 / 1.28 / 1.21 |
+|  |  | tenth cut | 2.60 / 3.35 / 3.29 | 1.27 / 1.32 / 1.34 | 1.09 / 1.19 / 0.99 |
+|  |  | tenth p | 0.13 / 0.37 / 0.12 | 0.98 / 0.95 / 1.07 | 1.01 / 1.09 / 0.92 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.98 / 1.07 / 1.04 | 1.00 / 1.14 / 0.96 |
+|  |  | standardised | 1.61 / 1.80 / 1.72 | 1.10 / 1.15 / 1.02 | 1.05 / 1.16 / 0.94 |
+| YRI, map, thinned (500) | iHS | pooled cut | 1.23 / 3.24 / 0.60 | 1.06 / 2.98 / 0.49 | 1.02 / 2.84 / 0.48 |
+|  |  | pooled p | 1.06 / 2.88 / 0.50 | 1.03 / 2.90 / 0.48 | 1.01 / 2.82 / 0.48 |
+|  |  | tenth cut | 2.29 / 2.40 / 2.78 | 1.23 / 1.54 / 1.21 | 1.09 / 1.14 / 1.09 |
+|  |  | tenth p | 0.03 / 0.00 / 0.00 | 0.94 / 1.18 / 0.88 | 1.00 / 1.03 / 0.98 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.91 / 0.96 / 0.90 | 0.98 / 0.89 / 0.98 |
+|  |  | standardised | 1.41 / 1.15 / 1.47 | 1.08 / 0.67 / 1.00 | 1.05 / 0.52 / 0.82 |
+|  | nSL | pooled cut | 1.08 / 2.32 / 0.95 | 1.01 / 2.20 / 0.88 | 1.01 / 2.20 / 0.85 |
+|  |  | pooled p | 0.91 / 1.99 / 0.81 | 0.97 / 2.12 / 0.84 | 1.01 / 2.19 / 0.85 |
+|  |  | tenth cut | 1.89 / 2.15 / 2.18 | 1.23 / 1.32 / 1.16 | 1.06 / 1.10 / 0.97 |
+|  |  | tenth p | 0.08 / 0.07 / 0.09 | 0.93 / 0.93 / 0.92 | 0.97 / 1.02 / 0.91 |
+|  |  | neighbours | 0.09 / 0.05 / 0.10 | 0.95 / 1.10 / 0.88 | 1.01 / 1.22 / 0.95 |
+|  |  | standardised | 1.21 / 1.36 / 1.38 | 1.04 / 0.86 / 1.14 | 1.01 / 0.78 / 1.11 |
+|  | iHH12 | pooled cut | 1.34 / 8.81 / 0.06 | 0.98 / 7.80 / 0.02 | 1.01 / 8.09 / 0.02 |
+|  |  | pooled p | 1.15 / 8.04 / 0.05 | 0.94 / 7.62 / 0.01 | 1.00 / 8.04 / 0.02 |
+|  |  | tenth cut | 2.29 / 3.64 / 2.43 | 1.27 / 1.36 / 1.25 | 1.06 / 1.09 / 1.08 |
+|  |  | tenth p | 0.04 / 0.04 / 0.05 | 0.94 / 1.03 / 0.97 | 0.97 / 1.03 / 0.98 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.93 / 1.10 / 0.86 | 0.97 / 1.14 / 0.80 |
+|  |  | standardised | 1.64 / 3.75 / 1.71 | 1.09 / 2.04 / 0.88 | 1.03 / 1.95 / 0.68 |
+|  | iHH12, density | pooled cut | 1.26 / 6.16 / 0.27 | 1.01 / 5.63 / 0.18 | 1.02 / 5.76 / 0.16 |
+|  |  | pooled p | 1.09 / 5.70 / 0.21 | 0.97 / 5.51 / 0.17 | 1.01 / 5.72 / 0.16 |
+|  |  | tenth cut | 2.24 / 3.18 / 2.54 | 1.28 / 1.36 / 1.27 | 1.07 / 1.18 / 1.08 |
+|  |  | tenth p | 0.06 / 0.05 / 0.07 | 0.94 / 0.99 / 0.93 | 0.99 / 1.10 / 0.99 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.93 / 1.12 / 0.80 | 0.98 / 1.24 / 0.81 |
+|  |  | standardised | 1.56 / 3.05 / 1.66 | 1.08 / 1.89 / 0.92 | 1.04 / 1.91 / 0.68 |
+
+*Table 194. The same for the share of extreme loci.*
+
+| null (regions) | statistic | rule | K = 10 | K = 50 | K = 200 |
+|---|---|---|---|---|---|
+| chicken, 2.1 × 10⁻⁸ (500) | iHS | pooled cut | 1.13 / 2.14 / 0.44 | 1.02 / 1.94 / 0.42 | 1.02 / 1.89 / 0.42 |
+|  |  | pooled p | 1.05 / 2.00 / 0.41 | 1.00 / 1.89 / 0.41 | 1.02 / 1.88 / 0.42 |
+|  |  | tenth cut | 1.98 / 1.87 / 1.99 | 1.21 / 1.34 / 1.31 | 1.07 / 1.05 / 1.08 |
+|  |  | tenth p | 0.66 / 0.81 / 0.37 | 0.91 / 1.05 / 0.91 | 0.99 / 0.98 / 1.01 |
+|  |  | neighbours | 0.96 / 0.93 / 0.62 | 1.01 / 1.10 / 0.98 | 1.01 / 1.01 / 0.93 |
+|  |  | standardised | 1.28 / 1.31 / 1.01 | 1.07 / 1.08 / 0.78 | 1.03 / 1.02 / 0.80 |
+|  | nSL | pooled cut | 1.06 / 2.19 / 0.39 | 1.02 / 2.13 / 0.37 | 1.01 / 2.10 / 0.36 |
+|  |  | pooled p | 0.98 / 2.04 / 0.35 | 1.00 / 2.10 / 0.37 | 1.01 / 2.10 / 0.36 |
+|  |  | tenth cut | 1.93 / 1.83 / 1.97 | 1.20 / 1.19 / 1.32 | 1.06 / 1.04 / 1.05 |
+|  |  | tenth p | 0.66 / 0.90 / 0.36 | 0.92 / 0.99 / 0.92 | 0.98 / 0.97 / 1.00 |
+|  |  | neighbours | 0.94 / 0.92 / 0.74 | 1.00 / 1.03 / 0.99 | 0.99 / 1.00 / 0.93 |
+|  |  | standardised | 1.28 / 1.33 / 1.21 | 1.06 / 1.17 / 0.89 | 1.02 / 1.12 / 0.86 |
+|  | iHH12 | pooled cut | 1.06 / 4.46 / 0.05 | 1.00 / 4.25 / 0.05 | 1.04 / 4.41 / 0.06 |
+|  |  | pooled p | 0.95 / 4.06 / 0.04 | 0.98 / 4.19 / 0.05 | 1.03 / 4.40 / 0.06 |
+|  |  | tenth cut | 1.94 / 1.87 / 1.85 | 1.18 / 1.23 / 1.26 | 1.06 / 1.07 / 1.04 |
+|  |  | tenth p | 0.65 / 0.88 / 0.41 | 0.89 / 1.01 / 0.83 | 0.99 / 1.01 / 0.95 |
+|  |  | neighbours | 0.97 / 1.01 / 0.76 | 0.99 / 1.25 / 0.87 | 1.02 / 1.25 / 0.78 |
+|  |  | standardised | 1.22 / 0.84 / 1.48 | 1.03 / 0.74 / 1.10 | 1.03 / 0.64 / 1.14 |
+|  | iHH12, density | pooled cut | 1.07 / 4.25 / 0.05 | 0.99 / 4.03 / 0.06 | 1.03 / 4.18 / 0.06 |
+|  |  | pooled p | 0.93 / 3.79 / 0.04 | 0.98 / 3.99 / 0.05 | 1.03 / 4.17 / 0.06 |
+|  |  | tenth cut | 1.94 / 1.86 / 1.84 | 1.17 / 1.25 / 1.27 | 1.06 / 1.08 / 1.03 |
+|  |  | tenth p | 0.65 / 0.87 / 0.42 | 0.89 / 1.04 / 0.80 | 0.98 / 1.01 / 0.94 |
+|  |  | neighbours | 0.97 / 1.01 / 0.79 | 0.99 / 1.25 / 0.88 | 1.02 / 1.23 / 0.80 |
+|  |  | standardised | 1.25 / 0.91 / 1.48 | 1.05 / 0.74 / 1.17 | 1.03 / 0.66 / 1.18 |
+| chicken, 2.1 × 10⁻⁸, thinned (500) | iHS | pooled cut | 1.53 / 11.54 / 0.64 | 1.09 / 9.44 / 0.21 | 1.03 / 9.37 / 0.11 |
+|  |  | pooled p | 1.44 / 11.13 / 0.54 | 1.07 / 9.33 / 0.20 | 1.02 / 9.31 / 0.11 |
+|  |  | tenth cut | 2.44 / 6.98 / 1.83 | 1.30 / 2.40 / 1.28 | 1.09 / 1.23 / 1.10 |
+|  |  | tenth p | 1.28 / 4.96 / 0.97 | 1.06 / 2.23 / 0.98 | 1.01 / 1.18 / 1.02 |
+|  |  | neighbours | 1.40 / 5.08 / 1.06 | 1.14 / 2.41 / 1.12 | 1.05 / 1.47 / 1.12 |
+|  |  | standardised | 1.78 / 5.96 / 1.15 | 1.15 / 3.30 / 0.73 | 1.04 / 2.77 / 0.66 |
+|  | nSL | pooled cut | 1.48 / 8.81 / 0.88 | 1.06 / 7.73 / 0.44 | 1.04 / 7.95 / 0.39 |
+|  |  | pooled p | 1.38 / 8.44 / 0.80 | 1.04 / 7.65 / 0.42 | 1.03 / 7.93 / 0.38 |
+|  |  | tenth cut | 2.35 / 6.27 / 1.80 | 1.33 / 2.41 / 1.29 | 1.09 / 1.22 / 1.05 |
+|  |  | tenth p | 1.22 / 4.31 / 1.01 | 1.04 / 2.09 / 0.97 | 1.02 / 1.15 / 0.97 |
+|  |  | neighbours | 1.35 / 4.49 / 1.10 | 1.14 / 2.36 / 1.10 | 1.07 / 1.51 / 1.04 |
+|  |  | standardised | 1.76 / 5.76 / 1.09 | 1.14 / 3.38 / 0.80 | 1.05 / 2.77 / 0.78 |
+|  | iHH12 | pooled cut | 1.64 / 16.35 / 0.00 | 1.11 / 10.93 / 0.00 | 1.02 / 10.09 / 0.00 |
+|  |  | pooled p | 1.55 / 15.40 / 0.00 | 1.08 / 10.65 / 0.00 | 1.02 / 10.02 / 0.00 |
+|  |  | tenth cut | 2.62 / 7.84 / 1.95 | 1.18 / 1.44 / 1.14 | 0.94 / 0.16 / 1.02 |
+|  |  | tenth p | 1.34 / 5.17 / 1.08 | 0.94 / 1.32 / 0.89 | 0.87 / 0.15 / 0.94 |
+|  |  | neighbours | 1.33 / 4.87 / 1.01 | 0.88 / 1.10 / 0.92 | 0.76 / 0.00 / 0.93 |
+|  |  | standardised | 1.55 / 15.40 / 0.00 | 1.08 / 10.65 / 0.00 | 1.02 / 10.02 / 0.00 |
+|  | iHH12, density | pooled cut | 1.55 / 15.33 / 0.00 | 1.10 / 10.85 / 0.00 | 1.01 / 9.98 / 0.00 |
+|  |  | pooled p | 1.42 / 14.04 / 0.00 | 1.08 / 10.62 / 0.00 | 1.01 / 9.92 / 0.00 |
+|  |  | tenth cut | 2.44 / 5.42 / 1.69 | 1.20 / 1.52 / 1.08 | 0.95 / 0.20 / 1.02 |
+|  |  | tenth p | 1.18 / 3.41 / 0.72 | 0.93 / 1.37 / 0.75 | 0.88 / 0.10 / 0.94 |
+|  |  | neighbours | 1.27 / 3.31 / 0.79 | 0.94 / 1.25 / 0.78 | 0.83 / 0.04 / 0.83 |
+|  |  | standardised | 1.59 / 2.67 / 2.48 | 1.10 / 0.99 / 2.01 | 1.03 / 0.32 / 2.00 |
+| YRI, base pairs, thinned (500) | iHS | pooled cut | 1.11 / 5.65 / 0.66 | 1.03 / 5.56 / 0.57 | 0.99 / 5.36 / 0.53 |
+|  |  | pooled p | 0.95 / 5.11 / 0.55 | 1.00 / 5.45 / 0.54 | 0.98 / 5.32 / 0.53 |
+|  |  | tenth cut | 2.07 / 2.46 / 2.09 | 1.25 / 1.37 / 1.26 | 1.06 / 1.10 / 1.05 |
+|  |  | tenth p | 0.04 / 0.00 / 0.00 | 0.94 / 1.06 / 0.96 | 0.97 / 1.00 / 0.95 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.97 / 1.20 / 0.95 | 1.00 / 1.18 / 0.91 |
+|  |  | standardised | 1.36 / 1.72 / 1.58 | 1.07 / 0.83 / 1.10 | 1.02 / 0.71 / 1.11 |
+|  | nSL | pooled cut | 1.05 / 2.12 / 0.98 | 1.00 / 2.03 / 0.93 | 1.00 / 2.04 / 0.90 |
+|  |  | pooled p | 0.90 / 1.83 / 0.85 | 0.97 / 1.97 / 0.90 | 0.99 / 2.03 / 0.89 |
+|  |  | tenth cut | 1.90 / 2.24 / 2.22 | 1.23 / 1.26 / 1.29 | 1.06 / 1.09 / 0.98 |
+|  |  | tenth p | 0.08 / 0.10 / 0.09 | 0.93 / 0.94 / 0.98 | 0.97 / 0.98 / 0.88 |
+|  |  | neighbours | 0.09 / 0.06 / 0.09 | 0.95 / 1.11 / 0.96 | 0.98 / 1.16 / 0.93 |
+|  |  | standardised | 1.21 / 1.30 / 1.58 | 1.05 / 0.94 / 1.28 | 1.00 / 0.83 / 1.28 |
+|  | iHH12 | pooled cut | 0.29 / 0.60 / 0.21 | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+|  |  | pooled p | 0.21 / 0.43 / 0.16 | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+|  |  | tenth cut | 2.00 / 1.43 / 2.83 | 0.34 / 0.00 / 0.57 | 0.00 / 0.00 / 0.00 |
+|  |  | tenth p | 0.08 / 0.30 / 0.13 | 0.13 / 0.00 / 0.23 | 0.00 / 0.00 / 0.00 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.13 / 0.00 / 0.18 | 0.00 / 0.00 / 0.00 |
+|  |  | standardised | 0.21 / 0.43 / 0.16 | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+|  | iHH12, density | pooled cut | 0.60 / 0.61 / 0.73 | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+|  |  | pooled p | 0.34 / 0.35 / 0.42 | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+|  |  | tenth cut | 2.26 / 3.00 / 2.85 | 0.34 / 0.26 / 0.27 | 0.00 / 0.00 / 0.00 |
+|  |  | tenth p | 0.08 / 0.28 / 0.13 | 0.08 / 0.00 / 0.09 | 0.00 / 0.00 / 0.00 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.09 / 0.10 / 0.07 | 0.00 / 0.00 / 0.00 |
+|  |  | standardised | 0.34 / 0.35 / 0.42 | 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 0.00 |
+| YRI, map, thinned (500) | iHS | pooled cut | 1.23 / 3.23 / 0.68 | 1.03 / 2.87 / 0.53 | 1.02 / 2.78 / 0.51 |
+|  |  | pooled p | 1.07 / 2.90 / 0.59 | 1.00 / 2.82 / 0.51 | 1.01 / 2.77 / 0.51 |
+|  |  | tenth cut | 2.24 / 2.38 / 2.81 | 1.23 / 1.52 / 1.21 | 1.07 / 1.09 / 1.08 |
+|  |  | tenth p | 0.03 / 0.00 / 0.00 | 0.93 / 1.14 / 0.96 | 0.99 / 1.01 / 0.99 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.93 / 1.02 / 0.93 | 0.99 / 0.90 / 1.00 |
+|  |  | standardised | 1.46 / 0.82 / 1.93 | 1.08 / 0.14 / 1.38 | 1.04 / 0.01 / 1.25 |
+|  | nSL | pooled cut | 1.05 / 2.12 / 0.98 | 1.00 / 2.03 / 0.93 | 1.00 / 2.04 / 0.90 |
+|  |  | pooled p | 0.90 / 1.83 / 0.85 | 0.97 / 1.97 / 0.90 | 0.99 / 2.03 / 0.89 |
+|  |  | tenth cut | 1.90 / 2.24 / 2.22 | 1.23 / 1.26 / 1.29 | 1.06 / 1.09 / 0.98 |
+|  |  | tenth p | 0.08 / 0.10 / 0.09 | 0.93 / 0.94 / 0.98 | 0.97 / 0.98 / 0.88 |
+|  |  | neighbours | 0.09 / 0.06 / 0.09 | 0.95 / 1.11 / 0.96 | 0.98 / 1.16 / 0.93 |
+|  |  | standardised | 1.21 / 1.30 / 1.58 | 1.05 / 0.94 / 1.28 | 1.00 / 0.83 / 1.28 |
+|  | iHH12 | pooled cut | 1.22 / 8.13 / 0.04 | 0.98 / 7.69 / 0.00 | 1.01 / 7.89 / 0.00 |
+|  |  | pooled p | 1.06 / 7.50 / 0.03 | 0.95 / 7.54 / 0.00 | 1.00 / 7.86 / 0.00 |
+|  |  | tenth cut | 2.14 / 2.76 / 2.12 | 1.16 / 0.31 / 1.30 | 0.95 / 0.03 / 1.06 |
+|  |  | tenth p | 0.06 / 0.00 / 0.04 | 0.86 / 0.08 / 0.95 | 0.87 / 0.03 / 0.99 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.86 / 0.20 / 0.81 | 0.88 / 0.18 / 0.82 |
+|  |  | standardised | 1.67 / 2.19 / 3.27 | 1.16 / 0.41 / 1.79 | 1.04 / 0.20 / 1.55 |
+|  | iHH12, density | pooled cut | 1.15 / 5.52 / 0.27 | 1.03 / 5.35 / 0.18 | 1.02 / 5.39 / 0.16 |
+|  |  | pooled p | 1.02 / 5.22 / 0.20 | 0.99 / 5.26 / 0.17 | 1.01 / 5.37 / 0.16 |
+|  |  | tenth cut | 2.17 / 3.04 / 2.22 | 1.27 / 1.34 / 1.27 | 1.08 / 1.06 / 1.08 |
+|  |  | tenth p | 0.07 / 0.05 / 0.06 | 0.94 / 0.81 / 0.97 | 0.98 / 0.87 / 1.00 |
+|  |  | neighbours | 0.00 / 0.00 / 0.00 | 0.96 / 0.98 / 0.84 | 0.98 / 1.06 / 0.90 |
+|  |  | standardised | 1.57 / 2.67 / 2.72 | 1.19 / 1.15 / 1.77 | 1.05 / 1.17 / 1.20 |
+
+*Table 195. From how many regions a rule works: the smallest K at which a rule holds the
+level and both ends at a nominal 1%, and at every larger K that was run, for
+the mean and for the share. "–": at no K up to 200. A K of 10, 20, 50, 100 and
+200 was run.*
+
+| null (regions) | statistic | mean, pooled cut | mean, pooled p | mean, tenth cut | mean, tenth p | mean, neighbours | mean, standardised | share, pooled cut | share, pooled p | share, tenth cut | share, tenth p | share, neighbours | share, standardised |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| chicken, 2.1 × 10⁻⁸ (500) | iHS | – | – | 50 | 50 | 10 | 20 | – | – | 50 | 50 | 10 | 20 |
+|  | nSL | – | – | 50 | 50 | 10 | 20 | – | – | 50 | 50 | 10 | 20 |
+|  | iHH12 | – | – | 50 | 20 | 10 | 20 | – | – | 50 | 20 | 10 | 10 |
+|  | iHH12, density | – | – | 50 | 20 | 10 | 20 | – | – | 50 | 20 | 10 | 10 |
+| chicken, 2.1 × 10⁻⁸, thinned (500) | iHS | – | – | 100 | 100 | 100 | – | – | – | 100 | 100 | 100 | – |
+|  | nSL | – | – | 100 | 100 | 100 | – | – | – | 100 | 100 | 100 | – |
+|  | iHH12 | – | – | 100 | 100 | 200 | – | – | – | – | – | – | – |
+|  | iHH12, density | – | – | 100 | 50 | 50 | – | – | – | – | – | – | – |
+| YRI, base pairs, thinned (500) | iHS | – | – | 100 | 50 | 50 | 20 | – | – | 100 | 50 | 50 | 20 |
+|  | nSL | – | – | 50 | 50 | 50 | 10 | – | – | 50 | 50 | 50 | 10 |
+|  | iHH12 | – | – | 50 | 50 | 50 | 50 | – | – | – | – | – | – |
+|  | iHH12, density | 20 | 10 | 100 | 50 | 50 | 50 | – | – | – | – | – | – |
+| YRI, map, thinned (500) | iHS | – | – | 50 | 50 | 50 | 20 | – | – | 50 | 50 | 50 | – |
+|  | nSL | – | – | 50 | 50 | 50 | 10 | – | – | 50 | 50 | 50 | 10 |
+|  | iHH12 | – | – | 100 | 50 | 50 | 200 | – | – | – | – | – | – |
+|  | iHH12, density | – | – | 100 | 50 | 50 | 50 | – | – | 100 | 50 | 50 | 50 |
+| YRI against CEU (300) | XP-EHH | 10 | 10 | 50 | 10 | 10 | 20 | 10 | 10 | 50 | 10 | 10 | 50 |
+|  | XP-EHH, bottom | – | – | 50 | 20 | 10 | 20 | – | – | 50 | 20 | 10 | – |
+|  | XP-nSL | 10 | 10 | 50 | 20 | 10 | 50 | 10 | 10 | 50 | 20 | 10 | 50 |
+|  | XP-nSL, bottom | – | – | 100 | 50 | 10 | 20 | – | – | 100 | 50 | 10 | 20 |
+|  | Rsb | 50 | 50 | 50 | 20 | 10 | 20 | 10 | 10 | 50 | 10 | 10 | 20 |
+|  | Rsb, bottom | – | – | 50 | 10 | 10 | 20 | – | – | 50 | 10 | 10 | 200 |
+| YRI, unphased (100) | iHS | – | – | – | 10 | 10 | – | – | – | 50 | 10 | 10 | – |
+|  | nSL | – | – | – | 20 | 10 | – | – | – | – | 20 | 10 | – |
+
+*Table 196. The spread over the splits: for the mean at a nominal 1%, the median over the
+single-population null conditions of the standard deviation over the 40
+splits of the overall share marked, in percent. It is what one null of K
+regions leaves a user with.*
+
+| rule | K = 10 | K = 20 | K = 50 | K = 100 | K = 200 |
+|---|---|---|---|---|---|
+| pooled cut | 0.52 | 0.36 | 0.23 | 0.17 | 0.13 |
+| pooled p | 0.48 | 0.33 | 0.23 | 0.17 | 0.13 |
+| tenth cut | 0.57 | 0.38 | 0.23 | 0.13 | 0.11 |
+| tenth p | 0.28 | 0.22 | 0.20 | 0.13 | 0.10 |
+| neighbours | 0.29 | 0.24 | 0.19 | 0.12 | 0.10 |
+| standardised | 0.47 | 0.35 | 0.23 | 0.14 | 0.13 |
+
+*Table 197. Held out at a nominal 0.1%, the mean: overall / sparsest tenth, in percent
+to three decimals, the mean over 40 splits.*
+
+| null (regions) | statistic | rule | K = 50 | K = 100 | K = 200 |
+|---|---|---|---|---|---|
+| chicken, 2.1 × 10⁻⁸ (500) | iHS | pooled cut | 0.128 / 0.295 | 0.119 / 0.285 | 0.111 / 0.269 |
+|  |  | pooled p | 0.111 / 0.260 | 0.110 / 0.263 | 0.106 / 0.254 |
+|  |  | tenth cut | 0.256 / 0.247 | 0.200 / 0.225 | 0.158 / 0.153 |
+|  |  | tenth p | 0.000 / 0.000 | 0.058 / 0.114 | 0.081 / 0.109 |
+|  |  | neighbours | 0.000 / 0.000 | 0.101 / 0.127 | 0.106 / 0.113 |
+|  |  | standardised | 0.118 / 0.130 | 0.112 / 0.118 | 0.114 / 0.121 |
+|  | nSL | pooled cut | 0.124 / 0.298 | 0.117 / 0.285 | 0.117 / 0.264 |
+|  |  | pooled p | 0.106 / 0.250 | 0.108 / 0.261 | 0.111 / 0.249 |
+|  |  | tenth cut | 0.251 / 0.261 | 0.204 / 0.244 | 0.157 / 0.146 |
+|  |  | tenth p | 0.000 / 0.000 | 0.063 / 0.137 | 0.084 / 0.091 |
+|  |  | neighbours | 0.000 / 0.000 | 0.103 / 0.124 | 0.107 / 0.096 |
+|  |  | standardised | 0.118 / 0.130 | 0.114 / 0.128 | 0.110 / 0.122 |
+|  | iHH12 | pooled cut | 0.123 / 0.856 | 0.112 / 0.779 | 0.106 / 0.730 |
+|  |  | pooled p | 0.108 / 0.753 | 0.103 / 0.718 | 0.102 / 0.703 |
+|  |  | tenth cut | 0.266 / 0.309 | 0.197 / 0.209 | 0.153 / 0.161 |
+|  |  | tenth p | 0.000 / 0.000 | 0.056 / 0.113 | 0.075 / 0.115 |
+|  |  | neighbours | 0.000 / 0.000 | 0.096 / 0.139 | 0.098 / 0.133 |
+|  |  | standardised | 0.105 / 0.095 | 0.109 / 0.082 | 0.103 / 0.059 |
+|  | iHH12, density | pooled cut | 0.128 / 0.829 | 0.111 / 0.721 | 0.110 / 0.705 |
+|  |  | pooled p | 0.106 / 0.700 | 0.099 / 0.649 | 0.104 / 0.673 |
+|  |  | tenth cut | 0.267 / 0.314 | 0.198 / 0.217 | 0.153 / 0.155 |
+|  |  | tenth p | 0.000 / 0.000 | 0.056 / 0.118 | 0.076 / 0.110 |
+|  |  | neighbours | 0.000 / 0.000 | 0.094 / 0.138 | 0.099 / 0.128 |
+|  |  | standardised | 0.101 / 0.092 | 0.113 / 0.100 | 0.103 / 0.081 |
+| chicken, 2.1 × 10⁻⁸, thinned (500) | iHS | pooled cut | 0.238 / 2.337 | 0.088 / 0.875 | 0.118 / 1.161 |
+|  |  | pooled p | 0.220 / 2.158 | 0.079 / 0.784 | 0.110 / 1.089 |
+|  |  | tenth cut | 0.345 / 1.098 | 0.185 / 0.158 | 0.159 / 0.168 |
+|  |  | tenth p | 0.000 / 0.000 | 0.060 / 0.073 | 0.085 / 0.119 |
+|  |  | neighbours | 0.000 / 0.000 | 0.092 / 0.100 | 0.106 / 0.141 |
+|  |  | standardised | 0.201 / 1.380 | 0.096 / 0.629 | 0.121 / 0.972 |
+|  | nSL | pooled cut | 0.230 / 2.233 | 0.086 / 0.860 | 0.118 / 1.166 |
+|  |  | pooled p | 0.209 / 2.040 | 0.075 / 0.743 | 0.107 / 1.063 |
+|  |  | tenth cut | 0.337 / 1.120 | 0.182 / 0.142 | 0.163 / 0.173 |
+|  |  | tenth p | 0.000 / 0.000 | 0.060 / 0.068 | 0.087 / 0.115 |
+|  |  | neighbours | 0.000 / 0.000 | 0.091 / 0.112 | 0.114 / 0.153 |
+|  |  | standardised | 0.196 / 1.453 | 0.089 / 0.630 | 0.114 / 0.986 |
+|  | iHH12 | pooled cut | 0.270 / 2.657 | 0.088 / 0.873 | 0.121 / 1.190 |
+|  |  | pooled p | 0.232 / 2.276 | 0.079 / 0.782 | 0.110 / 1.085 |
+|  |  | tenth cut | 0.349 / 1.157 | 0.193 / 0.215 | 0.150 / 0.201 |
+|  |  | tenth p | 0.000 / 0.000 | 0.062 / 0.131 | 0.079 / 0.105 |
+|  |  | neighbours | 0.000 / 0.000 | 0.079 / 0.121 | 0.077 / 0.095 |
+|  |  | standardised | 0.223 / 2.059 | 0.080 / 0.783 | 0.110 / 1.078 |
+|  | iHH12, density | pooled cut | 0.206 / 2.032 | 0.087 / 0.869 | 0.122 / 1.204 |
+|  |  | pooled p | 0.179 / 1.768 | 0.080 / 0.797 | 0.113 / 1.121 |
+|  |  | tenth cut | 0.338 / 1.004 | 0.198 / 0.182 | 0.151 / 0.186 |
+|  |  | tenth p | 0.000 / 0.000 | 0.061 / 0.121 | 0.078 / 0.110 |
+|  |  | neighbours | 0.000 / 0.000 | 0.084 / 0.116 | 0.082 / 0.108 |
+|  |  | standardised | 0.181 / 1.685 | 0.081 / 0.797 | 0.114 / 1.119 |
+| YRI, base pairs, thinned (500) | iHS | pooled cut | 0.133 / 1.199 | 0.111 / 1.033 | 0.111 / 1.043 |
+|  |  | pooled p | 0.099 / 0.917 | 0.091 / 0.847 | 0.105 / 0.982 |
+|  |  | tenth cut | 0.338 / 0.382 | 0.199 / 0.246 | 0.146 / 0.160 |
+|  |  | tenth p | 0.000 / 0.000 | 0.000 / 0.000 | 0.052 / 0.066 |
+|  |  | neighbours | 0.000 / 0.000 | 0.000 / 0.000 | 0.053 / 0.067 |
+|  |  | standardised | 0.114 / 0.096 | 0.089 / 0.072 | 0.089 / 0.080 |
+|  | nSL | pooled cut | 0.135 / 0.235 | 0.122 / 0.198 | 0.109 / 0.190 |
+|  |  | pooled p | 0.108 / 0.180 | 0.101 / 0.164 | 0.098 / 0.163 |
+|  |  | tenth cut | 0.321 / 0.390 | 0.226 / 0.186 | 0.174 / 0.164 |
+|  |  | tenth p | 0.000 / 0.000 | 0.000 / 0.000 | 0.070 / 0.068 |
+|  |  | neighbours | 0.000 / 0.000 | 0.000 / 0.000 | 0.070 / 0.079 |
+|  |  | standardised | 0.114 / 0.047 | 0.116 / 0.044 | 0.097 / 0.046 |
+|  | iHH12 | pooled cut | 0.139 / 0.586 | 0.112 / 0.508 | 0.107 / 0.495 |
+|  |  | pooled p | 0.118 / 0.507 | 0.092 / 0.429 | 0.101 / 0.469 |
+|  |  | tenth cut | 0.403 / 0.471 | 0.258 / 0.334 | 0.173 / 0.208 |
+|  |  | tenth p | 0.000 / 0.000 | 0.000 / 0.000 | 0.074 / 0.124 |
+|  |  | neighbours | 0.000 / 0.000 | 0.000 / 0.000 | 0.078 / 0.151 |
+|  |  | standardised | 0.150 / 0.189 | 0.123 / 0.182 | 0.107 / 0.138 |
+|  | iHH12, density | pooled cut | 0.156 / 0.250 | 0.135 / 0.231 | 0.117 / 0.191 |
+|  |  | pooled p | 0.129 / 0.200 | 0.116 / 0.194 | 0.108 / 0.174 |
+|  |  | tenth cut | 0.405 / 0.473 | 0.264 / 0.334 | 0.174 / 0.207 |
+|  |  | tenth p | 0.000 / 0.000 | 0.000 / 0.000 | 0.068 / 0.077 |
+|  |  | neighbours | 0.000 / 0.000 | 0.000 / 0.000 | 0.070 / 0.069 |
+|  |  | standardised | 0.154 / 0.192 | 0.127 / 0.167 | 0.106 / 0.136 |
+| YRI, map, thinned (500) | iHS | pooled cut | 0.137 / 0.545 | 0.116 / 0.464 | 0.110 / 0.464 |
+|  |  | pooled p | 0.105 / 0.428 | 0.096 / 0.398 | 0.104 / 0.432 |
+|  |  | tenth cut | 0.333 / 0.430 | 0.214 / 0.226 | 0.163 / 0.188 |
+|  |  | tenth p | 0.000 / 0.000 | 0.000 / 0.000 | 0.064 / 0.066 |
+|  |  | neighbours | 0.000 / 0.000 | 0.000 / 0.000 | 0.058 / 0.060 |
+|  |  | standardised | 0.122 / 0.088 | 0.110 / 0.064 | 0.109 / 0.040 |
+|  | nSL | pooled cut | 0.135 / 0.235 | 0.122 / 0.198 | 0.109 / 0.190 |
+|  |  | pooled p | 0.108 / 0.180 | 0.101 / 0.164 | 0.098 / 0.163 |
+|  |  | tenth cut | 0.321 / 0.390 | 0.226 / 0.186 | 0.174 / 0.164 |
+|  |  | tenth p | 0.000 / 0.000 | 0.000 / 0.000 | 0.070 / 0.068 |
+|  |  | neighbours | 0.000 / 0.000 | 0.000 / 0.000 | 0.070 / 0.079 |
+|  |  | standardised | 0.114 / 0.047 | 0.116 / 0.044 | 0.097 / 0.046 |
+|  | iHH12 | pooled cut | 0.128 / 1.250 | 0.120 / 1.169 | 0.109 / 1.057 |
+|  |  | pooled p | 0.097 / 0.944 | 0.099 / 0.969 | 0.102 / 0.991 |
+|  |  | tenth cut | 0.288 / 0.305 | 0.204 / 0.232 | 0.149 / 0.145 |
+|  |  | tenth p | 0.000 / 0.000 | 0.000 / 0.000 | 0.056 / 0.057 |
+|  |  | neighbours | 0.000 / 0.000 | 0.000 / 0.000 | 0.057 / 0.078 |
+|  |  | standardised | 0.109 / 0.510 | 0.104 / 0.487 | 0.101 / 0.465 |
+|  | iHH12, density | pooled cut | 0.130 / 1.253 | 0.120 / 1.171 | 0.117 / 1.133 |
+|  |  | pooled p | 0.095 / 0.926 | 0.101 / 0.989 | 0.108 / 1.046 |
+|  |  | tenth cut | 0.291 / 0.309 | 0.208 / 0.238 | 0.152 / 0.142 |
+|  |  | tenth p | 0.000 / 0.000 | 0.000 / 0.000 | 0.055 / 0.049 |
+|  |  | neighbours | 0.000 / 0.000 | 0.000 / 0.000 | 0.054 / 0.049 |
+|  |  | standardised | 0.105 / 0.462 | 0.103 / 0.467 | 0.107 / 0.496 |
+| YRI against CEU (300) | XP-EHH | pooled cut | 0.115 / 0.165 | 0.118 / 0.152 | 0.095 / 0.089 |
+|  |  | pooled p | 0.105 / 0.147 | 0.109 / 0.131 | 0.090 / 0.084 |
+|  |  | tenth cut | 0.284 / 0.346 | 0.239 / 0.221 | 0.147 / 0.120 |
+|  |  | tenth p | 0.000 / 0.000 | 0.058 / 0.169 | 0.074 / 0.100 |
+|  |  | neighbours | 0.000 / 0.000 | 0.116 / 0.163 | 0.102 / 0.102 |
+|  |  | standardised | 0.104 / 0.081 | 0.114 / 0.075 | 0.098 / 0.067 |
+|  | XP-EHH, bottom | pooled cut | 0.143 / 0.109 | 0.104 / 0.110 | 0.134 / 0.105 |
+|  |  | pooled p | 0.119 / 0.104 | 0.098 / 0.109 | 0.130 / 0.105 |
+|  |  | tenth cut | 0.302 / 0.221 | 0.195 / 0.198 | 0.190 / 0.166 |
+|  |  | tenth p | 0.000 / 0.000 | 0.046 / 0.107 | 0.099 / 0.103 |
+|  |  | neighbours | 0.000 / 0.000 | 0.099 / 0.124 | 0.130 / 0.120 |
+|  |  | standardised | 0.138 / 0.119 | 0.104 / 0.112 | 0.136 / 0.110 |
+|  | XP-nSL | pooled cut | 0.125 / 0.124 | 0.121 / 0.086 | 0.096 / 0.067 |
+|  |  | pooled p | 0.102 / 0.076 | 0.110 / 0.079 | 0.092 / 0.067 |
+|  |  | tenth cut | 0.285 / 0.355 | 0.235 / 0.228 | 0.143 / 0.115 |
+|  |  | tenth p | 0.000 / 0.000 | 0.054 / 0.154 | 0.069 / 0.093 |
+|  |  | neighbours | 0.000 / 0.000 | 0.105 / 0.152 | 0.095 / 0.100 |
+|  |  | standardised | 0.103 / 0.056 | 0.109 / 0.025 | 0.099 / 0.005 |
+|  | XP-nSL, bottom | pooled cut | 0.154 / 0.069 | 0.104 / 0.075 | 0.123 / 0.066 |
+|  |  | pooled p | 0.131 / 0.068 | 0.096 / 0.075 | 0.119 / 0.066 |
+|  |  | tenth cut | 0.315 / 0.240 | 0.196 / 0.228 | 0.166 / 0.162 |
+|  |  | tenth p | 0.000 / 0.000 | 0.049 / 0.111 | 0.096 / 0.098 |
+|  |  | neighbours | 0.000 / 0.000 | 0.102 / 0.073 | 0.116 / 0.052 |
+|  |  | standardised | 0.138 / 0.083 | 0.103 / 0.074 | 0.126 / 0.071 |
+|  | Rsb | pooled cut | 0.114 / 0.243 | 0.124 / 0.265 | 0.099 / 0.196 |
+|  |  | pooled p | 0.092 / 0.191 | 0.110 / 0.229 | 0.095 / 0.184 |
+|  |  | tenth cut | 0.268 / 0.309 | 0.228 / 0.227 | 0.152 / 0.168 |
+|  |  | tenth p | 0.000 / 0.000 | 0.059 / 0.140 | 0.079 / 0.119 |
+|  |  | neighbours | 0.000 / 0.000 | 0.118 / 0.144 | 0.104 / 0.119 |
+|  |  | standardised | 0.103 / 0.102 | 0.119 / 0.098 | 0.099 / 0.080 |
+|  | Rsb, bottom | pooled cut | 0.144 / 0.110 | 0.108 / 0.107 | 0.139 / 0.107 |
+|  |  | pooled p | 0.121 / 0.103 | 0.097 / 0.100 | 0.134 / 0.107 |
+|  |  | tenth cut | 0.298 / 0.255 | 0.183 / 0.211 | 0.185 / 0.167 |
+|  |  | tenth p | 0.000 / 0.000 | 0.047 / 0.109 | 0.095 / 0.112 |
+|  |  | neighbours | 0.000 / 0.000 | 0.097 / 0.140 | 0.128 / 0.149 |
+|  |  | standardised | 0.124 / 0.134 | 0.102 / 0.122 | 0.136 / 0.129 |
+| YRI, unphased (100) | iHS | pooled cut | 0.150 / 0.049 | – | – |
+|  |  | pooled p | 0.134 / 0.034 | – | – |
+|  |  | tenth cut | 0.342 / 0.344 | – | – |
+|  |  | tenth p | 0.000 / 0.000 | – | – |
+|  |  | neighbours | 0.000 / 0.000 | – | – |
+|  |  | standardised | 0.153 / 0.015 | – | – |
+|  | nSL | pooled cut | 0.160 / 0.125 | – | – |
+|  |  | pooled p | 0.141 / 0.120 | – | – |
+|  |  | tenth cut | 0.314 / 0.298 | – | – |
+|  |  | tenth p | 0.000 / 0.000 | – | – |
+|  |  | neighbours | 0.000 / 0.000 | – | – |
+|  |  | standardised | 0.138 / 0.043 | – | – |
+
+*Table 198. The panels against the whole null as the training set, at a nominal 1%, for
+the mean and the share: the panel's ranked windows, the share of them whose
+locus count lies below the 1st or above the 99th percentile of the null's
+("outside"), the share each rule marks overall and in the panel's own
+sparsest and densest tenth, the windows strictly above the 0.99 quantile of
+their measure inside their own tenth of the panel's locus counts ("rank 1")
+and how many of those the rule marks.*
+
+| null (regions) | statistic | measure | rule | windows | outside, % | marked, % | sparsest, % | densest, % | rank 1 | of those marked |
+|---|---|---|---|---|---|---|---|---|---|---|
+| chicken, 2.1 × 10⁻⁸ (500) | iHS | mean | pooled cut | 1,965 | 81.5 | 17.1 | 14.2 | 17.9 | 20 | 20 |
+|  |  |  | pooled p | 1,965 | 81.5 | 17.1 | 14.2 | 17.9 | 20 | 20 |
+|  |  |  | tenth cut | 1,965 | 81.5 | 17.9 | 12.2 | 22.4 | 20 | 20 |
+|  |  |  | tenth p | 1,965 | 81.5 | 17.9 | 12.2 | 22.4 | 20 | 20 |
+|  |  |  | neighbours | 1,965 | 81.5 | 17.9 | 12.2 | 22.4 | 20 | 20 |
+|  |  |  | standardised | 1,965 | 81.5 | 17.7 | 11.7 | 21.9 | 20 | 20 |
+|  |  | share | pooled cut | 1,965 | 81.5 | 11.2 | 5.1 | 11.7 | 20 | 20 |
+|  |  |  | pooled p | 1,965 | 81.5 | 11.2 | 5.1 | 11.7 | 20 | 20 |
+|  |  |  | tenth cut | 1,965 | 81.5 | 12.4 | 4.6 | 16.8 | 20 | 20 |
+|  |  |  | tenth p | 1,965 | 81.5 | 12.4 | 4.6 | 16.8 | 20 | 20 |
+|  |  |  | neighbours | 1,965 | 81.5 | 12.4 | 4.6 | 16.8 | 20 | 20 |
+|  |  |  | standardised | 1,965 | 81.5 | 12.1 | 4.1 | 15.3 | 20 | 20 |
+|  | nSL | mean | pooled cut | 1,967 | 81.2 | 15.5 | 19.2 | 14.8 | 20 | 20 |
+|  |  |  | pooled p | 1,967 | 81.2 | 15.5 | 19.2 | 14.8 | 20 | 20 |
+|  |  |  | tenth cut | 1,967 | 81.2 | 17.0 | 16.7 | 23.0 | 20 | 20 |
+|  |  |  | tenth p | 1,967 | 81.2 | 17.0 | 16.7 | 23.0 | 20 | 20 |
+|  |  |  | neighbours | 1,967 | 81.2 | 16.9 | 16.7 | 23.0 | 20 | 20 |
+|  |  |  | standardised | 1,967 | 81.2 | 17.1 | 16.7 | 23.0 | 20 | 20 |
+|  |  | share | pooled cut | 1,967 | 81.2 | 10.1 | 11.1 | 5.6 | 20 | 20 |
+|  |  |  | pooled p | 1,967 | 81.2 | 10.1 | 11.1 | 5.6 | 20 | 20 |
+|  |  |  | tenth cut | 1,967 | 81.2 | 10.2 | 9.6 | 6.1 | 20 | 20 |
+|  |  |  | tenth p | 1,967 | 81.2 | 10.1 | 9.6 | 6.1 | 20 | 20 |
+|  |  |  | neighbours | 1,967 | 81.2 | 10.1 | 9.6 | 6.1 | 20 | 20 |
+|  |  |  | standardised | 1,967 | 81.2 | 10.1 | 9.6 | 6.1 | 20 | 20 |
+|  | iHH12 | mean | pooled cut | 1,964 | 83.1 | 23.0 | 53.8 | 3.6 | 20 | 20 |
+|  |  |  | pooled p | 1,964 | 83.1 | 23.0 | 53.8 | 3.6 | 20 | 20 |
+|  |  |  | tenth cut | 1,964 | 83.1 | 26.4 | 48.2 | 5.6 | 20 | 20 |
+|  |  |  | tenth p | 1,964 | 83.1 | 26.3 | 48.2 | 5.6 | 20 | 20 |
+|  |  |  | neighbours | 1,964 | 83.1 | 26.3 | 48.2 | 5.6 | 20 | 20 |
+|  |  |  | standardised | 1,964 | 83.1 | 26.0 | 46.2 | 6.1 | 20 | 20 |
+|  |  | share | pooled cut | 1,964 | 83.1 | 9.5 | 34.0 | 1.0 | 6 | 6 |
+|  |  |  | pooled p | 1,964 | 83.1 | 9.5 | 34.0 | 1.0 | 6 | 6 |
+|  |  |  | tenth cut | 1,964 | 83.1 | 9.4 | 33.0 | 1.5 | 6 | 6 |
+|  |  |  | tenth p | 1,964 | 83.1 | 9.4 | 33.0 | 1.5 | 6 | 6 |
+|  |  |  | neighbours | 1,964 | 83.1 | 9.4 | 33.0 | 1.5 | 6 | 6 |
+|  |  |  | standardised | 1,964 | 83.1 | 9.3 | 32.5 | 1.5 | 6 | 6 |
+|  | iHH12, density | mean | pooled cut | 1,964 | 83.1 | 21.2 | 24.9 | 4.6 | 20 | 20 |
+|  |  |  | pooled p | 1,964 | 83.1 | 21.2 | 24.9 | 4.6 | 20 | 20 |
+|  |  |  | tenth cut | 1,964 | 83.1 | 24.4 | 21.8 | 7.7 | 20 | 20 |
+|  |  |  | tenth p | 1,964 | 83.1 | 24.4 | 21.8 | 7.7 | 20 | 20 |
+|  |  |  | neighbours | 1,964 | 83.1 | 24.3 | 21.8 | 7.7 | 20 | 20 |
+|  |  |  | standardised | 1,964 | 83.1 | 24.6 | 20.8 | 9.2 | 20 | 20 |
+|  |  | share | pooled cut | 1,964 | 83.1 | 6.7 | 8.1 | 2.0 | 2 | 2 |
+|  |  |  | pooled p | 1,964 | 83.1 | 6.7 | 8.1 | 2.0 | 2 | 2 |
+|  |  |  | tenth cut | 1,964 | 83.1 | 6.7 | 7.6 | 2.0 | 2 | 2 |
+|  |  |  | tenth p | 1,964 | 83.1 | 6.7 | 7.6 | 2.0 | 2 | 2 |
+|  |  |  | neighbours | 1,964 | 83.1 | 6.7 | 7.6 | 2.0 | 2 | 2 |
+|  |  |  | standardised | 1,964 | 83.1 | 6.6 | 7.6 | 2.0 | 2 | 2 |
+| chicken, 2.1 × 10⁻⁸, thinned (500) | iHS | mean | pooled cut | 1,965 | 7.1 | 10.6 | 8.1 | 7.1 | 20 | 20 |
+|  |  |  | pooled p | 1,965 | 7.1 | 10.6 | 8.1 | 7.1 | 20 | 20 |
+|  |  |  | tenth cut | 1,965 | 7.1 | 15.4 | 0.0 | 15.3 | 20 | 18 |
+|  |  |  | tenth p | 1,965 | 7.1 | 15.3 | 0.0 | 15.3 | 20 | 18 |
+|  |  |  | neighbours | 1,965 | 7.1 | 16.0 | 2.0 | 15.3 | 20 | 20 |
+|  |  |  | standardised | 1,965 | 7.1 | 15.7 | 2.0 | 13.8 | 20 | 20 |
+|  |  | share | pooled cut | 1,965 | 7.1 | 7.9 | 3.0 | 6.1 | 20 | 20 |
+|  |  |  | pooled p | 1,965 | 7.1 | 7.9 | 3.0 | 6.1 | 20 | 20 |
+|  |  |  | tenth cut | 1,965 | 7.1 | 10.4 | 0.0 | 10.7 | 20 | 18 |
+|  |  |  | tenth p | 1,965 | 7.1 | 10.4 | 0.0 | 10.7 | 20 | 18 |
+|  |  |  | neighbours | 1,965 | 7.1 | 10.9 | 1.0 | 10.7 | 20 | 19 |
+|  |  |  | standardised | 1,965 | 7.1 | 10.4 | 1.0 | 9.2 | 20 | 19 |
+|  | nSL | mean | pooled cut | 1,967 | 7.0 | 11.0 | 15.7 | 7.1 | 20 | 20 |
+|  |  |  | pooled p | 1,967 | 7.0 | 11.0 | 15.7 | 7.1 | 20 | 20 |
+|  |  |  | tenth cut | 1,967 | 7.0 | 13.6 | 0.5 | 13.8 | 20 | 19 |
+|  |  |  | tenth p | 1,967 | 7.0 | 13.5 | 0.5 | 13.8 | 20 | 19 |
+|  |  |  | neighbours | 1,967 | 7.0 | 14.2 | 3.5 | 13.8 | 20 | 19 |
+|  |  |  | standardised | 1,967 | 7.0 | 13.9 | 6.6 | 11.7 | 20 | 20 |
+|  |  | share | pooled cut | 1,967 | 7.0 | 7.9 | 9.6 | 3.1 | 20 | 20 |
+|  |  |  | pooled p | 1,967 | 7.0 | 7.9 | 9.6 | 3.1 | 20 | 20 |
+|  |  |  | tenth cut | 1,967 | 7.0 | 8.8 | 0.5 | 5.6 | 20 | 19 |
+|  |  |  | tenth p | 1,967 | 7.0 | 8.7 | 0.5 | 5.1 | 20 | 19 |
+|  |  |  | neighbours | 1,967 | 7.0 | 9.4 | 2.5 | 5.1 | 20 | 19 |
+|  |  |  | standardised | 1,967 | 7.0 | 9.2 | 4.5 | 3.1 | 20 | 20 |
+|  | iHH12 | mean | pooled cut | 1,964 | 7.1 | 1.7 | 9.6 | 0.0 | 20 | 10 |
+|  |  |  | pooled p | 1,964 | 7.1 | 1.7 | 9.6 | 0.0 | 20 | 10 |
+|  |  |  | tenth cut | 1,964 | 7.1 | 27.1 | 0.0 | 11.2 | 20 | 18 |
+|  |  |  | tenth p | 1,964 | 7.1 | 27.0 | 0.0 | 11.2 | 20 | 18 |
+|  |  |  | neighbours | 1,964 | 7.1 | 28.1 | 1.5 | 11.2 | 20 | 18 |
+|  |  |  | standardised | 1,964 | 7.1 | 28.4 | 1.5 | 11.2 | 20 | 18 |
+|  |  | share | pooled cut | 1,964 | 7.1 | 6.9 | 26.4 | 0.5 | 6 | 5 |
+|  |  |  | pooled p | 1,964 | 7.1 | 6.9 | 26.4 | 0.5 | 6 | 5 |
+|  |  |  | tenth cut | 1,964 | 7.1 | 5.8 | 0.0 | 1.5 | 6 | 6 |
+|  |  |  | tenth p | 1,964 | 7.1 | 5.8 | 0.0 | 1.5 | 6 | 6 |
+|  |  |  | neighbours | 1,964 | 7.1 | 6.9 | 3.0 | 1.5 | 6 | 6 |
+|  |  |  | standardised | 1,964 | 7.1 | 6.9 | 26.4 | 0.5 | 6 | 5 |
+|  | iHH12, density | mean | pooled cut | 1,964 | 7.1 | 3.5 | 3.6 | 2.0 | 20 | 20 |
+|  |  |  | pooled p | 1,964 | 7.1 | 3.5 | 3.6 | 2.0 | 20 | 20 |
+|  |  |  | tenth cut | 1,964 | 7.1 | 20.6 | 0.0 | 9.7 | 20 | 18 |
+|  |  |  | tenth p | 1,964 | 7.1 | 20.5 | 0.0 | 9.7 | 20 | 18 |
+|  |  |  | neighbours | 1,964 | 7.1 | 20.8 | 0.5 | 9.7 | 20 | 18 |
+|  |  |  | standardised | 1,964 | 7.1 | 20.2 | 2.0 | 9.2 | 20 | 19 |
+|  |  | share | pooled cut | 1,964 | 7.1 | 5.9 | 7.1 | 2.0 | 2 | 2 |
+|  |  |  | pooled p | 1,964 | 7.1 | 5.9 | 7.1 | 2.0 | 2 | 2 |
+|  |  |  | tenth cut | 1,964 | 7.1 | 6.1 | 0.0 | 2.0 | 2 | 2 |
+|  |  |  | tenth p | 1,964 | 7.1 | 6.1 | 0.0 | 2.0 | 2 | 2 |
+|  |  |  | neighbours | 1,964 | 7.1 | 6.3 | 1.5 | 2.0 | 2 | 2 |
+|  |  |  | standardised | 1,964 | 7.1 | 6.5 | 3.6 | 2.0 | 2 | 2 |
+| YRI, base pairs, thinned (500) | iHS | mean | pooled cut | 240 | 17.9 | 1.7 | 4.2 | 0.0 | 10 | 4 |
+|  |  |  | pooled p | 240 | 17.9 | 1.7 | 4.2 | 0.0 | 10 | 4 |
+|  |  |  | tenth cut | 240 | 17.9 | 1.7 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | tenth p | 240 | 17.9 | 1.7 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | neighbours | 240 | 17.9 | 1.7 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | standardised | 240 | 17.9 | 1.7 | 0.0 | 0.0 | 10 | 3 |
+|  |  | share | pooled cut | 240 | 17.9 | 1.7 | 4.2 | 0.0 | 10 | 3 |
+|  |  |  | pooled p | 240 | 17.9 | 1.7 | 4.2 | 0.0 | 10 | 3 |
+|  |  |  | tenth cut | 240 | 17.9 | 1.7 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | tenth p | 240 | 17.9 | 1.7 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | neighbours | 240 | 17.9 | 1.7 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | standardised | 240 | 17.9 | 2.1 | 0.0 | 0.0 | 10 | 3 |
+|  | nSL | mean | pooled cut | 240 | 16.7 | 1.7 | 4.2 | 0.0 | 10 | 3 |
+|  |  |  | pooled p | 240 | 16.7 | 1.7 | 4.2 | 0.0 | 10 | 3 |
+|  |  |  | tenth cut | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | tenth p | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | neighbours | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | standardised | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  | share | pooled cut | 240 | 16.7 | 1.7 | 4.2 | 0.0 | 10 | 3 |
+|  |  |  | pooled p | 240 | 16.7 | 1.7 | 4.2 | 0.0 | 10 | 3 |
+|  |  |  | tenth cut | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | tenth p | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | neighbours | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | standardised | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  | iHH12 | mean | pooled cut | 240 | 16.7 | 1.7 | 16.7 | 0.0 | 10 | 1 |
+|  |  |  | pooled p | 240 | 16.7 | 1.7 | 16.7 | 0.0 | 10 | 1 |
+|  |  |  | tenth cut | 240 | 16.7 | 0.8 | 8.3 | 0.0 | 10 | 1 |
+|  |  |  | tenth p | 240 | 16.7 | 0.8 | 8.3 | 0.0 | 10 | 1 |
+|  |  |  | neighbours | 240 | 16.7 | 0.8 | 8.3 | 0.0 | 10 | 1 |
+|  |  |  | standardised | 240 | 16.7 | 0.4 | 4.2 | 0.0 | 10 | 1 |
+|  |  | share | pooled cut | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 4 | 0 |
+|  |  |  | pooled p | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 4 | 0 |
+|  |  |  | tenth cut | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 4 | 0 |
+|  |  |  | tenth p | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 4 | 0 |
+|  |  |  | neighbours | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 4 | 0 |
+|  |  |  | standardised | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 4 | 0 |
+|  | iHH12, density | mean | pooled cut | 240 | 16.7 | 1.2 | 12.5 | 0.0 | 10 | 1 |
+|  |  |  | pooled p | 240 | 16.7 | 1.2 | 12.5 | 0.0 | 10 | 1 |
+|  |  |  | tenth cut | 240 | 16.7 | 0.8 | 8.3 | 0.0 | 10 | 1 |
+|  |  |  | tenth p | 240 | 16.7 | 0.8 | 8.3 | 0.0 | 10 | 1 |
+|  |  |  | neighbours | 240 | 16.7 | 0.8 | 8.3 | 0.0 | 10 | 1 |
+|  |  |  | standardised | 240 | 16.7 | 0.8 | 8.3 | 0.0 | 10 | 1 |
+|  |  | share | pooled cut | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 6 | 0 |
+|  |  |  | pooled p | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 6 | 0 |
+|  |  |  | tenth cut | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 6 | 0 |
+|  |  |  | tenth p | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 6 | 0 |
+|  |  |  | neighbours | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 6 | 0 |
+|  |  |  | standardised | 240 | 16.7 | 0.0 | 0.0 | 0.0 | 6 | 0 |
+| YRI, map, thinned (500) | iHS | mean | pooled cut | 238 | 18.1 | 1.3 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | pooled p | 238 | 18.1 | 1.3 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | tenth cut | 238 | 18.1 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | tenth p | 238 | 18.1 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | neighbours | 238 | 18.1 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | standardised | 238 | 18.1 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  | share | pooled cut | 238 | 18.1 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | pooled p | 238 | 18.1 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | tenth cut | 238 | 18.1 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | tenth p | 238 | 18.1 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | neighbours | 238 | 18.1 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | standardised | 238 | 18.1 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  | nSL | mean | pooled cut | 240 | 16.7 | 1.7 | 4.2 | 0.0 | 10 | 3 |
+|  |  |  | pooled p | 240 | 16.7 | 1.7 | 4.2 | 0.0 | 10 | 3 |
+|  |  |  | tenth cut | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | tenth p | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | neighbours | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | standardised | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  | share | pooled cut | 240 | 16.7 | 1.7 | 4.2 | 0.0 | 10 | 3 |
+|  |  |  | pooled p | 240 | 16.7 | 1.7 | 4.2 | 0.0 | 10 | 3 |
+|  |  |  | tenth cut | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | tenth p | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | neighbours | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | standardised | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  | iHH12 | mean | pooled cut | 240 | 16.7 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | pooled p | 240 | 16.7 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | tenth cut | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | tenth p | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | neighbours | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | standardised | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 3 |
+|  |  | share | pooled cut | 240 | 16.7 | 0.8 | 4.2 | 0.0 | 10 | 2 |
+|  |  |  | pooled p | 240 | 16.7 | 0.8 | 4.2 | 0.0 | 10 | 2 |
+|  |  |  | tenth cut | 240 | 16.7 | 2.1 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | tenth p | 240 | 16.7 | 2.1 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | neighbours | 240 | 16.7 | 2.1 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | standardised | 240 | 16.7 | 2.9 | 0.0 | 0.0 | 10 | 3 |
+|  | iHH12, density | mean | pooled cut | 240 | 16.7 | 0.8 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | pooled p | 240 | 16.7 | 0.8 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | tenth cut | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | tenth p | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | neighbours | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 3 |
+|  |  |  | standardised | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 3 |
+|  |  | share | pooled cut | 240 | 16.7 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | pooled p | 240 | 16.7 | 0.4 | 0.0 | 0.0 | 10 | 1 |
+|  |  |  | tenth cut | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | tenth p | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | neighbours | 240 | 16.7 | 1.2 | 0.0 | 0.0 | 10 | 2 |
+|  |  |  | standardised | 240 | 16.7 | 1.7 | 0.0 | 0.0 | 10 | 3 |
+
+*Table 199. The chicken panel at 2.1 × 10⁻⁸ per bp beside its thinned and its unthinned
+null, both of 500 regions of 10 Mb: the number of ranked windows, the 10th,
+50th and 90th percentile of their locus count, and the 99th percentile of the
+window mean overall, in the sparsest tenth of that set's windows (houki's
+first group of locus count) and in its denser half. The last two columns hold
+the panel against each null: how many of the panel's windows are beyond that
+null's 1% cutoff of the mean, and how many of those lie in the panel's own
+sparsest tenth.*
+
+| statistic | set | windows | loci (10th, 50th, 90th) | mean 99th | sparsest tenth | denser half | panel beyond 1% | of those sparsest |
+|---|---|---|---|---|---|---|---|---|
+| iHS | chicken panel | 1,965 | 430, 1,022, 1,467 | 1.939 | 1.697 | 1.915 | – | – |
+|  | thinned null | 49,996 | 481, 981, 1,342 | 1.093 | 2.329 | 0.963 | 209 of 1,965 | 16 |
+|  | unthinned null | 50,000 | 926, 975, 1,024 | 0.963 | 0.994 | 0.947 | 336 of 1,965 | 28 |
+| nSL | chicken panel | 1,967 | 428, 1,021, 1,467 | 1.741 | 1.774 | 1.570 | – | – |
+|  | thinned null | 49,988 | 480, 981, 1,342 | 1.032 | 2.250 | 0.971 | 217 of 1,967 | 31 |
+|  | unthinned null | 50,000 | 925, 975, 1,024 | 0.970 | 1.002 | 0.948 | 304 of 1,967 | 38 |
+| iHH12 | chicken panel | 1,964 | 431, 1,022, 1,467 | 4.263 | 4.771 | 2.459 | – | – |
+|  | thinned null | 49,996 | 482, 982, 1,343 | 3.966 | 91.351 | 0.135 | 33 of 1,964 | 19 |
+|  | unthinned null | 50,000 | 928, 976, 1,024 | 0.693 | 0.932 | 0.454 | 452 of 1,964 | 106 |
+
+*Table 200. The two-population null's two tails: the share of held-out windows marked by
+the pooled cutoff taken from ten of the 300 regions at the two nominal rates,
+overall and in the sparsest and the densest tenth, for each measure of each
+statistic and tail, the mean over 40 splits.*
+
+| statistic | nominal | measure | overall, % | sparsest tenth, % | densest tenth, % |
+|---|---|---|---|---|---|
+| XP-EHH | 1.0% | share | 1.07 | 1.59 | 0.90 |
+|  |  | largest | 1.08 | 0.90 | 0.99 |
+|  |  | mean | 1.13 | 1.90 | 1.25 |
+|  | 0.1% | share | 0.24 | 0.34 | 0.29 |
+|  |  | largest | 0.19 | 0.16 | 0.15 |
+|  |  | mean | 0.25 | 0.42 | 0.33 |
+| XP-EHH, bottom | 1.0% | share | 1.19 | 0.78 | 2.47 |
+|  |  | largest | 1.07 | 0.76 | 1.13 |
+|  |  | mean | 1.17 | 0.88 | 2.32 |
+|  | 0.1% | share | 0.24 | 0.16 | 0.59 |
+|  |  | largest | 0.18 | 0.19 | 0.15 |
+|  |  | mean | 0.21 | 0.14 | 0.52 |
+| XP-nSL | 1.0% | share | 1.12 | 1.61 | 1.30 |
+|  |  | largest | 1.13 | 1.05 | 1.13 |
+|  |  | mean | 1.12 | 1.84 | 1.51 |
+|  | 0.1% | share | 0.23 | 0.28 | 0.36 |
+|  |  | largest | 0.20 | 0.20 | 0.17 |
+|  |  | mean | 0.25 | 0.37 | 0.41 |
+| XP-nSL, bottom | 1.0% | share | 1.16 | 0.86 | 2.17 |
+|  |  | largest | 1.00 | 0.52 | 0.91 |
+|  |  | mean | 1.15 | 0.90 | 2.23 |
+|  | 0.1% | share | 0.24 | 0.11 | 0.56 |
+|  |  | largest | 0.17 | 0.13 | 0.12 |
+|  |  | mean | 0.21 | 0.10 | 0.47 |
+| Rsb | 1.0% | share | 1.10 | 1.70 | 0.87 |
+|  |  | largest | 1.16 | 1.35 | 1.01 |
+|  |  | mean | 1.05 | 2.00 | 0.82 |
+|  | 0.1% | share | 0.23 | 0.40 | 0.18 |
+|  |  | largest | 0.21 | 0.24 | 0.20 |
+|  |  | mean | 0.23 | 0.49 | 0.17 |
+| Rsb, bottom | 1.0% | share | 1.19 | 0.78 | 2.67 |
+|  |  | largest | 1.19 | 0.63 | 2.89 |
+|  |  | mean | 1.21 | 0.89 | 2.57 |
+|  | 0.1% | share | 0.26 | 0.18 | 0.61 |
+|  |  | largest | 0.23 | 0.15 | 0.59 |
+|  |  | mean | 0.24 | 0.18 | 0.60 |
+
+*Table 201. The unphased case: the median raw measure of the panel and of the null
+(the quantity the script's comparison reads) and their ratio, the 1% cutoff of
+each measure with its jackknife error, the share of the panel's ranked windows
+beyond it, and the rates the pooled cutoff taken from ten of the 100 regions
+realises in held-out windows at a nominal 1%, overall and in the sparsest and
+densest tenth.*
+
+| statistic | measure | median, panel | median, null | ratio | 1% | panel beyond 1% | held out, % | sparsest, % | densest, % |
+|---|---|---|---|---|---|---|---|---|---|
+| unphased iHS | share | 0.45256 | 0.51608 | 0.9 | 0.232 ± 0.015 | 2.5% | 1.29 | 1.61 | 3.79 |
+|  | largest |  |  |  | 8.09 ± 0.16 | 1.7% | 1.39 | 0.43 | 3.38 |
+|  | mean |  |  |  | 1.342 ± 0.046 | 0.8% | 1.11 | 0.86 | 3.73 |
+| unphased nSL | share | 0.48871 | 0.57656 | 0.8 | 0.215 ± 0.008 | 2.1% | 1.20 | 1.55 | 3.31 |
+|  | largest |  |  |  | 5.62 ± 0.02 | 0.8% | 1.21 | 1.26 | 1.25 |
+|  | mean |  |  |  | 1.226 ± 0.023 | 0.8% | 1.15 | 1.41 | 3.51 |
+
+*Table 202. What a threshold that follows the locus count costs or gains in detection,
+per set, statistic, score and level: the mean over every scenario of the set,
+each weighted equally, of the share of replicates in which the window at the
+selected site is above the threshold taken inside ten groups of locus count
+("grouped") and over all windows ("pooled"), their difference (pooled less
+grouped, in percentage points), the false positive rate of each (FPR) over the
+family's neutral windows, and the share of the site's windows in the sparsest
+tenth of the neutral windows' locus counts. `mean_abs` is the window's mean,
+of \|*z*\| or of *z* for a one-sided statistic. The same per group of sweeps
+is in `detection_groups.md` beside the module's other output.*
+
+| set | statistic | score | level | scenarios | replicates | detection grouped, % | pooled, % | difference | FPR grouped, % | FPR pooled, % | site sparsest, % |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| unif | iHS | share | 1% | 16 | 300 | 45.1 | 46.8 | +1.7 | 1.01 | 1.00 | 27.6 |
+| unif | iHS | share | 5% | 16 | 300 | 55.6 | 57.6 | +1.9 | 4.98 | 5.00 | 27.6 |
+| unif | iHS | mean_abs | 1% | 16 | 300 | 45.9 | 48.2 | +2.3 | 1.02 | 1.00 | 27.6 |
+| unif | iHS | mean_abs | 5% | 16 | 300 | 57.4 | 59.7 | +2.3 | 5.01 | 5.00 | 27.6 |
+| unif | nSL | share | 1% | 16 | 300 | 50.4 | 52.8 | +2.5 | 1.00 | 1.00 | 63.9 |
+| unif | nSL | share | 5% | 16 | 300 | 59.8 | 62.2 | +2.4 | 5.00 | 4.99 | 63.9 |
+| unif | nSL | mean_abs | 1% | 16 | 300 | 51.3 | 54.0 | +2.6 | 1.01 | 1.00 | 63.9 |
+| unif | nSL | mean_abs | 5% | 16 | 300 | 60.9 | 63.7 | +2.7 | 5.01 | 5.00 | 63.9 |
+| unif | iHH12 | share | 1% | 16 | 300 | 78.4 | 82.1 | +3.8 | 1.01 | 1.00 | 64.8 |
+| unif | iHH12 | share | 5% | 16 | 300 | 87.6 | 90.2 | +2.5 | 5.00 | 5.00 | 64.8 |
+| unif | iHH12 | mean_abs | 1% | 16 | 300 | 82.3 | 84.2 | +1.9 | 1.01 | 1.00 | 64.8 |
+| unif | iHH12 | mean_abs | 5% | 16 | 300 | 89.0 | 90.4 | +1.4 | 5.01 | 5.00 | 64.8 |
+| unif | unphased iHS | share | 1% | 16 | 300 | 30.6 | 30.4 | -0.2 | 0.99 | 1.00 | 68.2 |
+| unif | unphased iHS | share | 5% | 16 | 300 | 39.5 | 39.4 | -0.1 | 4.97 | 4.98 | 68.2 |
+| unif | unphased iHS | mean_abs | 1% | 16 | 300 | 35.7 | 35.1 | -0.6 | 1.01 | 1.00 | 68.2 |
+| unif | unphased iHS | mean_abs | 5% | 16 | 300 | 48.4 | 47.3 | -1.1 | 5.01 | 5.00 | 68.2 |
+| unif | unphased nSL | share | 1% | 16 | 300 | 27.4 | 28.9 | +1.4 | 1.00 | 1.00 | 63.9 |
+| unif | unphased nSL | share | 5% | 16 | 300 | 35.5 | 36.2 | +0.8 | 4.97 | 4.86 | 63.9 |
+| unif | unphased nSL | mean_abs | 1% | 16 | 300 | 32.9 | 35.4 | +2.5 | 1.01 | 1.00 | 63.9 |
+| unif | unphased nSL | mean_abs | 5% | 16 | 300 | 44.4 | 45.5 | +1.2 | 5.01 | 5.00 | 63.9 |
+| maps | iHS | share | 1% | 8 | 300 | 42.2 | 41.2 | -1.0 | 1.00 | 1.00 | 63.6 |
+| maps | iHS | share | 5% | 8 | 300 | 51.0 | 49.1 | -1.9 | 5.00 | 5.00 | 63.6 |
+| maps | iHS | mean_abs | 1% | 8 | 300 | 44.5 | 43.8 | -0.7 | 1.01 | 1.00 | 63.6 |
+| maps | iHS | mean_abs | 5% | 8 | 300 | 56.0 | 53.7 | -2.3 | 5.01 | 5.00 | 63.6 |
+| maps | nSL | share | 1% | 8 | 300 | 39.1 | 38.3 | -0.8 | 1.01 | 1.00 | 63.6 |
+| maps | nSL | share | 5% | 8 | 300 | 48.3 | 47.0 | -1.3 | 4.99 | 5.00 | 63.6 |
+| maps | nSL | mean_abs | 1% | 8 | 300 | 41.3 | 39.1 | -2.2 | 1.01 | 1.00 | 63.6 |
+| maps | nSL | mean_abs | 5% | 8 | 300 | 49.6 | 47.8 | -1.8 | 5.01 | 5.00 | 63.6 |
+| maps | iHH12 | share | 1% | 8 | 300 | 2.7 | 0.0 | -2.7 | 0.20 | 0.00 | 63.6 |
+| maps | iHH12 | share | 5% | 8 | 300 | 20.8 | 62.0 | +41.2 | 4.51 | 5.00 | 63.6 |
+| maps | iHH12 | mean_abs | 1% | 8 | 300 | 41.3 | 47.8 | +6.5 | 1.01 | 1.00 | 63.6 |
+| maps | iHH12 | mean_abs | 5% | 8 | 300 | 54.9 | 60.7 | +5.8 | 5.01 | 5.00 | 63.6 |
+| big | iHS | share | 1% | 16 | 100 | 59.7 | 59.9 | +0.2 | 1.05 | 0.99 | 24.4 |
+| big | iHS | share | 5% | 16 | 100 | 69.8 | 71.2 | +1.4 | 5.05 | 5.01 | 24.4 |
+| big | iHS | mean_abs | 1% | 16 | 100 | 59.7 | 60.4 | +0.7 | 1.06 | 1.00 | 24.4 |
+| big | iHS | mean_abs | 5% | 16 | 100 | 69.9 | 71.3 | +1.4 | 5.05 | 5.01 | 24.4 |
+| big | nSL | share | 1% | 16 | 100 | 54.6 | 57.1 | +2.6 | 1.01 | 1.00 | 65.8 |
+| big | nSL | share | 5% | 16 | 100 | 63.8 | 65.9 | +2.1 | 5.03 | 5.00 | 65.8 |
+| big | nSL | mean_abs | 1% | 16 | 100 | 56.3 | 58.4 | +2.1 | 1.04 | 1.00 | 65.8 |
+| big | nSL | mean_abs | 5% | 16 | 100 | 65.7 | 67.0 | +1.3 | 5.04 | 5.00 | 65.8 |
+| big | iHH12 | share | 1% | 16 | 100 | 81.3 | 83.2 | +1.9 | 1.04 | 1.00 | 65.8 |
+| big | iHH12 | share | 5% | 16 | 100 | 88.6 | 90.2 | +1.6 | 5.05 | 5.01 | 65.8 |
+| big | iHH12 | mean_abs | 1% | 16 | 100 | 84.0 | 85.1 | +1.1 | 1.04 | 1.00 | 65.8 |
+| big | iHH12 | mean_abs | 5% | 16 | 100 | 90.2 | 90.8 | +0.6 | 5.06 | 5.01 | 65.8 |
+| xp | XP-EHH | share | 1% | 13 | 300 | 74.3 | 74.9 | +0.6 | 1.03 | 1.00 | 53.7 |
+| xp | XP-EHH | share | 5% | 13 | 300 | 80.2 | 80.4 | +0.2 | 5.02 | 5.00 | 53.7 |
+| xp | XP-EHH | mean_abs | 1% | 13 | 300 | 76.3 | 76.3 | +0.0 | 1.03 | 1.00 | 53.7 |
+| xp | XP-EHH | mean_abs | 5% | 13 | 300 | 83.2 | 83.3 | +0.1 | 5.02 | 5.00 | 53.7 |
+| xp | iHS | share | 1% | 13 | 300 | 47.3 | 50.8 | +3.5 | 1.03 | 1.00 | 83.5 |
+| xp | iHS | share | 5% | 13 | 300 | 59.3 | 62.4 | +3.1 | 4.99 | 5.00 | 83.5 |
+| xp | iHS | mean_abs | 1% | 13 | 300 | 51.0 | 55.6 | +4.6 | 1.03 | 1.00 | 83.5 |
+| xp | iHS | mean_abs | 5% | 13 | 300 | 63.8 | 66.7 | +3.0 | 5.02 | 5.00 | 83.5 |
+| chick | iHS | share | 1% | 66 | 200 | 76.1 | 73.9 | -2.2 | 2.44 | 1.08 | 61.1 |
+| chick | iHS | share | 5% | 66 | 200 | 80.5 | 80.0 | -0.5 | 5.85 | 5.05 | 61.1 |
+| chick | iHS | mean_abs | 1% | 66 | 200 | 75.9 | 74.2 | -1.7 | 2.48 | 1.08 | 61.1 |
+| chick | iHS | mean_abs | 5% | 66 | 200 | 80.6 | 80.0 | -0.6 | 5.89 | 5.05 | 61.1 |
+| chick | nSL | share | 1% | 66 | 200 | 70.3 | 68.5 | -1.7 | 2.47 | 1.08 | 59.9 |
+| chick | nSL | share | 5% | 66 | 200 | 73.3 | 73.0 | -0.4 | 5.89 | 5.05 | 59.9 |
+| chick | nSL | mean_abs | 1% | 66 | 200 | 70.7 | 69.1 | -1.5 | 2.47 | 1.08 | 59.9 |
+| chick | nSL | mean_abs | 5% | 66 | 200 | 73.9 | 73.7 | -0.2 | 5.92 | 5.05 | 59.9 |
+| chick | iHH12 | share | 1% | 66 | 200 | 76.3 | 74.7 | -1.6 | 2.47 | 1.08 | 64.3 |
+| chick | iHH12 | share | 5% | 66 | 200 | 79.9 | 79.1 | -0.8 | 5.98 | 5.05 | 64.3 |
+| chick | iHH12 | mean_abs | 1% | 66 | 200 | 79.5 | 76.6 | -3.0 | 2.47 | 1.08 | 64.3 |
+| chick | iHH12 | mean_abs | 5% | 66 | 200 | 83.3 | 82.1 | -1.3 | 6.00 | 5.05 | 64.3 |
+| chick | unphased iHS | share | 1% | 66 | 200 | 68.3 | 66.5 | -1.7 | 2.39 | 1.08 | 64.3 |
+| chick | unphased iHS | share | 5% | 66 | 200 | 72.3 | 70.8 | -1.5 | 5.94 | 5.05 | 64.3 |
+| chick | unphased iHS | mean_abs | 1% | 66 | 200 | 69.6 | 67.7 | -1.9 | 2.49 | 1.08 | 64.3 |
+| chick | unphased iHS | mean_abs | 5% | 66 | 200 | 74.6 | 73.3 | -1.3 | 6.01 | 5.05 | 64.3 |
+| chick | unphased nSL | share | 1% | 66 | 200 | 69.3 | 67.5 | -1.8 | 2.41 | 1.08 | 62.7 |
+| chick | unphased nSL | share | 5% | 66 | 200 | 73.2 | 72.1 | -1.1 | 5.92 | 5.05 | 62.7 |
+| chick | unphased nSL | mean_abs | 1% | 66 | 200 | 72.0 | 69.8 | -2.2 | 2.48 | 1.08 | 62.7 |
+| chick | unphased nSL | mean_abs | 5% | 66 | 200 | 77.0 | 75.8 | -1.2 | 5.98 | 5.05 | 62.7 |
+| chickxp | XP-EHH | share | 1% | 60 | 200 | 67.3 | 66.1 | -1.2 | 2.89 | 1.09 | 74.6 |
+| chickxp | XP-EHH | share | 5% | 60 | 200 | 71.1 | 70.5 | -0.6 | 5.94 | 5.07 | 74.6 |
+| chickxp | XP-EHH | mean_abs | 1% | 60 | 200 | 60.1 | 58.1 | -2.0 | 2.89 | 1.09 | 74.6 |
+| chickxp | XP-EHH | mean_abs | 5% | 60 | 200 | 63.9 | 63.2 | -0.7 | 5.94 | 5.07 | 74.6 |
+| chickxp | XP-nSL | share | 1% | 60 | 200 | 66.6 | 65.1 | -1.5 | 2.89 | 1.09 | 74.6 |
+| chickxp | XP-nSL | share | 5% | 60 | 200 | 70.7 | 70.3 | -0.4 | 5.91 | 5.07 | 74.6 |
+| chickxp | XP-nSL | mean_abs | 1% | 60 | 200 | 59.7 | 57.7 | -1.9 | 2.89 | 1.09 | 74.6 |
+| chickxp | XP-nSL | mean_abs | 5% | 60 | 200 | 63.9 | 63.2 | -0.7 | 5.94 | 5.07 | 74.6 |
+| chickxp | Rsb | share | 1% | 60 | 200 | 69.8 | 67.4 | -2.5 | 2.91 | 1.09 | 74.3 |
+| chickxp | Rsb | share | 5% | 60 | 200 | 74.0 | 73.0 | -0.9 | 5.91 | 5.07 | 74.3 |
+| chickxp | Rsb | mean_abs | 1% | 60 | 200 | 58.7 | 56.7 | -2.0 | 2.91 | 1.09 | 74.3 |
+| chickxp | Rsb | mean_abs | 5% | 60 | 200 | 63.1 | 62.2 | -0.9 | 5.91 | 5.07 | 74.3 |
+
+*Table 203. The whole YRI genome against the null of chromosome 22 (500 regions, base
+pairs, thinned), by the window's mean at a nominal 1%: the genome's ranked
+windows, the share of them whose locus count is below the 1st and above the
+99th percentile of the null's, the share each rule marks overall and in each
+of the genome's own ten groups of locus count (`t0` the sparsest, `t9` the
+densest), and how many of the windows strictly above the 0.99 quantile of the
+mean inside their own group ("rank 1") the rule marks.*
+
+| statistic | windows | below, % | above, % | rule | marked, % | t0 | t1 | t2 | t3 | t4 | t5 | t6 | t7 | t8 | t9 | rank 1 marked |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| iHS | 27,160 | 0.4 | 11.8 | pooled cut | 2.81 | 16.70 | 2.61 | 1.56 | 1.13 | 1.28 | 0.86 | 0.73 | 0.60 | 0.66 | 1.85 | 244 of 277 |
+|  |  |  |  | pooled p | 2.81 | 16.70 | 2.61 | 1.56 | 1.13 | 1.28 | 0.86 | 0.73 | 0.60 | 0.66 | 1.85 | 244 of 277 |
+|  |  |  |  | tenth cut | 2.34 | 10.01 | 2.32 | 2.19 | 1.65 | 1.50 | 1.24 | 0.98 | 0.82 | 0.66 | 1.96 | 259 of 277 |
+|  |  |  |  | tenth p | 2.32 | 9.90 | 2.25 | 2.19 | 1.61 | 1.50 | 1.20 | 0.98 | 0.82 | 0.66 | 1.96 | 259 of 277 |
+|  |  |  |  | neighbours | 2.46 | 11.22 | 2.72 | 1.97 | 1.43 | 1.50 | 1.16 | 1.02 | 0.82 | 0.66 | 1.96 | 262 of 277 |
+|  |  |  |  | standardised | 2.48 | 11.00 | 2.86 | 1.93 | 1.65 | 1.46 | 1.24 | 1.02 | 0.82 | 0.77 | 1.96 | 263 of 277 |
+| nSL | 27,112 | 0.6 | 10.0 | pooled cut | 3.67 | 17.21 | 4.85 | 2.79 | 2.19 | 1.76 | 1.64 | 1.58 | 1.21 | 1.43 | 1.92 | 277 of 277 |
+|  |  |  |  | pooled p | 3.66 | 17.21 | 4.85 | 2.79 | 2.19 | 1.76 | 1.60 | 1.58 | 1.21 | 1.43 | 1.92 | 277 of 277 |
+|  |  |  |  | tenth cut | 3.32 | 13.94 | 3.33 | 2.54 | 2.46 | 1.76 | 2.00 | 1.99 | 1.57 | 1.50 | 2.07 | 277 of 277 |
+|  |  |  |  | tenth p | 3.26 | 13.91 | 3.29 | 2.39 | 2.38 | 1.76 | 1.96 | 1.99 | 1.43 | 1.43 | 2.03 | 277 of 277 |
+|  |  |  |  | neighbours | 3.33 | 13.91 | 3.52 | 2.86 | 2.38 | 1.80 | 1.93 | 1.73 | 1.68 | 1.43 | 2.03 | 277 of 277 |
+|  |  |  |  | standardised | 3.20 | 11.63 | 3.96 | 2.79 | 2.38 | 1.76 | 2.15 | 1.88 | 1.50 | 1.65 | 2.22 | 277 of 277 |
+| iHH12 | 27,167 | 0.7 | 10.0 | pooled cut | 2.04 | 14.65 | 3.02 | 1.04 | 0.55 | 0.15 | 0.30 | 0.29 | 0.04 | 0.11 | 0.00 | 123 of 278 |
+|  |  |  |  | pooled p | 2.03 | 14.58 | 3.02 | 1.04 | 0.55 | 0.15 | 0.30 | 0.29 | 0.04 | 0.11 | 0.00 | 123 of 278 |
+|  |  |  |  | tenth cut | 1.02 | 6.98 | 0.63 | 0.52 | 0.47 | 0.18 | 0.53 | 0.51 | 0.07 | 0.18 | 0.04 | 113 of 278 |
+|  |  |  |  | tenth p | 0.98 | 6.62 | 0.55 | 0.52 | 0.44 | 0.18 | 0.53 | 0.51 | 0.07 | 0.18 | 0.04 | 110 of 278 |
+|  |  |  |  | neighbours | 1.02 | 6.62 | 0.74 | 0.78 | 0.44 | 0.18 | 0.53 | 0.51 | 0.07 | 0.18 | 0.04 | 121 of 278 |
+|  |  |  |  | standardised | 0.97 | 5.42 | 1.47 | 0.74 | 0.44 | 0.18 | 0.60 | 0.51 | 0.07 | 0.15 | 0.04 | 130 of 278 |
+| iHH12, density | 27,167 | 0.7 | 10.0 | pooled cut | 1.31 | 7.16 | 2.36 | 1.04 | 0.55 | 0.40 | 0.49 | 0.40 | 0.15 | 0.26 | 0.15 | 149 of 278 |
+|  |  |  |  | pooled p | 1.30 | 7.09 | 2.36 | 1.04 | 0.55 | 0.40 | 0.49 | 0.40 | 0.15 | 0.26 | 0.15 | 149 of 278 |
+|  |  |  |  | tenth cut | 1.14 | 6.18 | 1.66 | 0.85 | 0.51 | 0.44 | 0.64 | 0.47 | 0.19 | 0.18 | 0.15 | 149 of 278 |
+|  |  |  |  | tenth p | 1.12 | 6.18 | 1.62 | 0.85 | 0.51 | 0.40 | 0.60 | 0.44 | 0.19 | 0.18 | 0.15 | 146 of 278 |
+|  |  |  |  | neighbours | 1.12 | 6.18 | 1.66 | 0.92 | 0.47 | 0.40 | 0.53 | 0.47 | 0.15 | 0.18 | 0.15 | 145 of 278 |
+|  |  |  |  | standardised | 1.23 | 6.40 | 2.21 | 1.04 | 0.51 | 0.37 | 0.68 | 0.51 | 0.15 | 0.18 | 0.11 | 152 of 278 |
+
+**Findings.**
+
+- **One pooled cutoff holds the level and never both ends.** For the mean
+  its overall rate is within 0.8 to 1.25% from 10, 20 or 50 regions on in
+  every single-population condition, and it holds both ends at no K in
+  fifteen of the sixteen, and for the share in none (Tables 193 to 195).
+  From 200
+  regions the sparsest tenth of the held-out windows exceeds the mean's
+  cutoff at 1.97% (iHS) and 2.32% (nSL) on the unthinned chicken null, at
+  5.85% for its iHH12, at 2.20 to 5.77% for iHS and nSL of the two YRI
+  nulls and up to 8.09% for their iHH12, and at 8.54 to 10.16% on the thinned
+  chicken null, where 10% is every exceedance there is. The densest tenth
+  exceeds it at 0.00 to 0.85%. The exception is iHH12 with `--density-norm`
+  on the YRI null in base pairs (1.29% and 1.22%). The pooled `p` realises
+  the pooled cutoff's overall rate to within 0.26 points at ten regions and
+  0.01 at 200.
+- **A `p` inside the window's own tenth of locus count works for the mean
+  from 20 to 50 regions on three of the four nulls and from 100 on the
+  thinned chicken null.** From 200 regions it realises 0.97 to 1.02% overall,
+  0.95 to 1.24% in the sparsest tenth and 0.91 to 1.07% in the densest, on
+  all sixteen conditions. It cannot mark a window before a tenth holds 99
+  training windows, since its smallest value is one over the group's size
+  plus one: at ten regions it marks 0.03 to 0.15% on the YRI nulls, whose
+  regions give about 86 ranked windows each, and 0.62 to 0.64% on the
+  unthinned chicken null, whose regions give 100.
+- **On the thinned chicken null the sparse windows of a region go
+  together.** There the `p` inside a tenth realises 3.62 to 5.73% in the
+  sparsest tenth from ten regions and 1.93 to 2.51% from fifty, and 1.23 to
+  1.35% overall from ten. A `p` of this form cannot exceed its nominal rate
+  on average over windows that could be exchanged between the training and
+  the test regions, so the sparse windows of one region are more alike than
+  those of two. The thinning carries the panel's stretches without markers
+  into every region (Section 3.40), and how extreme the windows over such a
+  stretch are differs from region to region.
+- **A cutoff inside each tenth needs 50 to 100 regions,** more than the `p`
+  inside it. At ten regions it realises 1.88 to 2.67% overall, as Section
+  3.50 found, and that excess is the quantile's: at a hundred windows the 99%
+  quantile lies just under the largest, where the `p` asks a window to exceed
+  all of them.
+- **The tenth centred on the window ("neighbours") gains ten regions where
+  the pool holds exactly a thousand windows** and nothing else. It works
+  from 10 regions on the unthinned chicken null and from 50 on the YRI
+  nulls, as the `p` inside a fixed tenth, and from 50 to 200 on the thinned
+  chicken null, where its overall rate for plain iHH12 is 0.82% at 200.
+- **Standardising the measure by its locus count works from 10 to 50 regions
+  where the dependence is smooth and at no K on the thinned chicken null.**
+  For the mean it works from 10 or 20 regions for iHS and nSL on three nulls
+  and from 20 to 50 for iHH12 on two of them. For iHH12 on the YRI null
+  scored on the map it works from 50 with `--density-norm` and only from 200
+  without (1.95% in the sparsest tenth), and on the thinned chicken null it leaves 2.60 to 3.83% in the
+  sparsest tenth from 200 regions for all four conditions. It is the only
+  rule following the locus count that realises a rate near 0.1% from 50
+  regions (0.101 to 0.154% overall on the three other nulls, Table 197), and
+  on the thinned chicken null its sparsest tenth is then at 1.38 to 2.06%.
+- **No rule works for iHH12's share where it saturates.** The share's 1%
+  cutoff is 1.000 on the YRI null in base pairs and 0.704 on the thinned
+  chicken null (Table 192), and on five conditions (iHH12 in both
+  normalisations on those two nulls, and plain iHH12 on the YRI null scored
+  on the map) no rule holds the level and both ends at any K. For iHS and
+  nSL the share behaves as the mean does.
+- **By the rule fixed beforehand no rule works,** because of those five
+  conditions of the share. For the mean alone, the `p` inside a tenth and
+  the cutoff inside a tenth work on all sixteen conditions from 100 regions,
+  which is 1 Gb of simulated sequence, the neighbours from 200, and the
+  standardised measure on twelve of the sixteen. Without the thinned chicken
+  null the `p` inside a tenth works from 50 regions.
+- **Following the locus count costs no stability from 50 regions on.** Over
+  the splits, the overall rate of the `p` inside a tenth has a standard
+  deviation of 0.20 points at 50 regions and 0.10 at 200, against 0.23 and
+  0.13 for the pooled cutoff (medians over the sixteen conditions, Table
+  196). Its 0.28 at ten regions is that of a rule that marks almost nothing
+  on half of the nulls.
+- **At 0.1% a `p` inside a tenth needs 999 windows a tenth.** It marks
+  nothing before 100 chicken regions or 200 human ones, and from 200 regions
+  it realises 0.052 to 0.087% overall on the sixteen conditions (Table 197).
+  The pooled cutoff realises 0.106 to 0.122% overall from 200 regions and
+  0.19 to 1.20% in the sparsest tenth.
+- **An unthinned null does not hold the panel's locus counts, and a thinned
+  one holds most of them.** Of the chicken panel's ranked windows 81.2 to
+  83.1% have a locus count outside the 1st to 99th percentile of the
+  unthinned null's, 7.0 to 7.1% outside the thinned null's, and of the YRI
+  panel's 16.7 to 18.1% outside its thinned nulls' (Table 198). Outside
+  that range a rule that follows the locus count holds a window against the
+  null's nearest group, not against windows of its own count.
+- **Against the thinned chicken null, following the locus count moves the
+  marks from the panel's sparse windows to its dense ones and raises their
+  number.** By the mean the pooled `p` marks 10.6% of the panel's windows
+  for iHS, 11.0% for nSL, 1.7% for iHH12 and 3.5% for iHH12 with
+  `--density-norm`, and the `p` inside a tenth 15.3%, 13.5%, 27.0% and
+  20.5%. In the panel's sparsest tenth the pooled `p` marks 3.6 to 15.7% and
+  the `p` inside a tenth 0.0 to 0.5%, in its densest 0.0 to 7.1% against 9.7
+  to 15.3%. The null's sparse windows are far more extreme than its dense
+  ones and the panel's are not (Table 199: the 99th percentile of iHS's mean
+  is 2.329 in the null's sparsest tenth and 0.963 in its denser half, 1.697
+  and 1.915 in the panel, and for iHH12 91.351 and 0.135 against 4.771 and
+  2.459). So the pooled cutoff is set by windows the panel has no like of,
+  and held against null windows of their own count the panel's dense windows
+  are beyond the null in a tenth of the cases and more. Neither count is a
+  calibrated one: this null does not fit this panel (Section 3.40).
+- **On the YRI panel the rules cannot be told apart.** It has 240 ranked
+  windows, and every rule marks one to four of them by the mean (0.4 to
+  1.7%).
+- **On the whole YRI genome a rule that follows the locus count marks fewer
+  windows than the pooled cutoff, and the sparsest tenth still about four
+  times as often as any other tenth, or more.** By the mean the pooled `p` marks 2.81% of
+  the genome's windows for iHS, 3.66% for nSL, 2.03% for iHH12 and 1.30% for
+  iHH12 with `--density-norm`, and the `p` inside a tenth 2.32%, 3.26%, 0.98%
+  and 1.12% (Table 203). In the genome's sparsest tenth the pooled `p` marks
+  16.70%, 17.21%, 14.65% and 7.16% and the `p` inside a tenth 9.90%, 13.91%,
+  6.62% and 6.18%, where the other nine tenths are at 0.66 to 2.25% (iHS),
+  1.43 to 3.29% (nSL), 0.04 to 0.55% (iHH12) and 0.15 to 1.62%. That tenth
+  is not beyond what the null holds: 0.4 to 0.7% of the genome's windows are
+  below the 1st percentile of the null's locus counts, and the 10.0 to 11.8%
+  outside its range are above the 99th, in the densest tenth. So the
+  genome's sparse windows are more extreme than neutral windows of the same
+  locus count under this null, by every rule. Whether they are swept, lie
+  where the genome recombines less than chromosome 22's map lets the null,
+  or are sparse for a reason the thinning does not carry, is not told apart
+  here. Of the windows houki ranks 1 by the mean, the pooled `p` marks 244 of
+  277 (iHS), all 277 (nSL), 123 of 278 (iHH12) and 149 of 278, and the `p`
+  inside a tenth 259, 277, 110 and 146.
+- **Table 183 holds on 500 regions, and its count of marked windows was
+  within the noise of ten.** The thinned null has the panel's locus counts
+  (10th, 50th and 90th percentile 481, 981 and 1,342 against 430, 1,022 and
+  1,467, unthinned 926, 975 and 1,024). The mean's 1% cutoff of iHS is
+  1.093 ± 0.026 from the 500 thinned regions, where Table 175 has 1.437 ±
+  0.463 from ten, and it marks 209 of the panel's 1,965 windows where the
+  ten regions' marked 97. The unthinned null marks 336.
+- **The two tails of a two-population statistic hold the level from ten
+  regions and overshoot at opposite ends of the locus count.** Held out
+  from ten of 300 regions, the pooled cutoff of the mean and of the share
+  realises 1.05 to 1.13% in the top tail of XP-EHH, XP-nSL and Rsb and 1.15
+  to 1.21% in the bottom tail, and that of the largest score 1.00 to 1.19%
+  (Table 200). The top tail's sparsest tenth exceeds it at 1.59 to 2.00% and
+  the bottom tail's densest at 2.17 to 2.67%. At a nominal 0.1% the rates
+  are 0.17 to 0.26%. The `p` inside a tenth works for all six conditions
+  from 10 to 50 regions, and the pooled cutoff for the three top tails and
+  for no bottom tail (Table 195).
+- **The unphased null fits its panel, and there the densest tenth
+  overshoots.** The panel's median raw measure is 0.9 (iHS) and 0.8 (nSL)
+  times the null's (Table 201). Held out from ten of 100 regions the pooled
+  cutoff realises 1.11 to 1.39%, with 3.31 to 3.79% in the densest tenth for
+  the share and the mean and 0.86 to 1.61% in the sparsest. The panel has
+  0.8 to 2.5% of its 240 windows beyond the cutoffs. The `p` inside a tenth
+  works from 10 (iHS) and 20 (nSL) regions.
+- **In detection a threshold inside ten groups of locus count costs up to 3
+  points against a pooled one where the rate is uniform, up to 6.5 for single
+  statistics elsewhere, gains up to 2 for others, and costs nothing that can
+  be measured on the chicken history.** By the mean at the top 1%, where
+  both thresholds realise 1.00 to 1.06%, the pooled one detects more for
+  iHS, nSL and iHH12 on the uniform-rate sets (+0.7 to +2.6 points), for
+  iHH12 where the rate varies (+6.5) and for iHS within the swept population
+  of the two-population models (+4.6). It detects as much for XP-EHH (+0.0)
+  and less for iHS and nSL where the rate varies (−0.7 and −2.2) and for
+  unphased iHS (−0.6) (Table 202). The window at the selected site is in
+  the sparsest tenth of the neutral windows in 24 to 28% of the replicates
+  for iHS on the single-population sets and in 54 to 84% for every other
+  row, so most of these windows are held against the sparse neutral windows
+  under one threshold and against all of them under the other. On the
+  chicken sets a family has about 500 to 1,000 neutral windows, the grouped
+  threshold realises 2.47 to 2.91% at a nominal 1% and 5.89 to 6.01% at 5%
+  against 1.08 to 1.09% and 5.05 to 5.07%, and it detects 0.2 to 1.3 points more at
+  the 5% level, which that excess of its rate can account for.
+- **What was not run.** No rule was held against windows that are known to
+  be neutral on a real genome, since none are known, so nothing here says
+  that a rule which works on a null also works on its panel. The genome was
+  held against a null of one chromosome's map and marker spacing, not
+  against one drawn from every chromosome's. The groups of
+  locus count were ten throughout, and the neighbours a tenth of the pool.
+  The standardised measure was tried with one form, medians and upper
+  spreads in twenty groups. The nulls are of two profiles, one rate class of
+  the chicken and one human chromosome. The detection sets have an even
+  marker density, so what a density that varies for other reasons than
+  ancestry does to either threshold is not in them. A `p` inside a tenth
+  was not built into `scripts/simnull.py`. The two chicken nulls cannot be
+  rebuilt to the digit: msprime's SMCK model, the script's `fast` one,
+  follows the order in which a split's demes are listed, and for a model
+  loaded from demes that order came from Python's hash order when they were
+  made. A rebuild is another draw of the same null. The human profile has
+  no such split.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.** In most
@@ -8490,6 +9693,23 @@ and its run time at 64 parallel jobs unless stated.*
   `ibd25_distribution.tsv` and `sim_ibd25.tsv` (189), `cost.tsv` and
   `rows.tsv` (190) and `loci_*.tsv` with `top_slide*.tsv` (191). The other
   files there hold the numbers of the text.
+- **3.52.** `python3 -I prototype/evaluation/count_cutoff.py COMMAND`, from
+  the repository root in `nix develop`. `null NAME <houki>` makes one of the
+  six nulls end to end (`chicken_plain`, `chicken_thin`, `yri_bp`, `yri_map`,
+  `twopop`, `unphased_yri`: the panel's scan, then `scripts/simnull.py`
+  against its settings record), and `density NAME <houki>` normalises iHH12
+  of a single-population null and its panel again with `--density-norm`.
+  Then `heldout --jobs N` (every rule, split and rate: Tables 193 to 197 and
+  200 rest on it), `works` (Table 195), `tables` (193, 194, 196, 197, 200),
+  `nulls` (192), `panels` (198), `thin` (199), `unphased` (201), `detection
+  --jobs N` (202, from the stored replicates of Section 3.46), `genome
+  <houki>` and `genome-table` (203: the YRI panel on the 22 autosomes, then
+  its windows against the `yri_bp` null) and `check` for what the tables
+  rest on. Each writes its table as Markdown and its
+  numbers as CSV into `bench/results/count_cutoff/`. The four nulls of 500
+  regions take about 70 GB together, most of it the regions' scans. It
+  needs the chicken panel and the 1000 Genomes panel of Section 2.4 and the
+  deCODE map of Section 3.26.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
@@ -8621,27 +9841,36 @@ every power value with its confidence interval, AUC and localisation, at
   power on the flock's sweep from the breed falls from 0.67 to 0.14 while
   its threshold falls too (Table 102, Section 3.41). Which part of the
   score changes, the flock's integral or the village's, was not measured.
-- **A window cutoff by locus count.** One cutoff for every window is not a
-  1% cutoff for a window of a given locus count: held out, the sparsest tenth
-  of neutral windows exceeds it 1.9 to 5.3 times as often as the nominal rate
-  and the densest tenth almost never, for a window's mean normalised score as
-  for its share of extreme loci (Section 3.50). A cutoff inside each of the
-  ten groups of locus count evens the two ends out, 1.6 to 2.2% against 2.0
-  to 2.1%, and leaves the overall rate at about twice the nominal one,
-  because ten regions of 10 Mb give a group about a hundred windows. How much
-  sequence it would need to hold both ends and the level, and whether a
-  window's measure can be standardised by its locus count instead, is not
-  known.
+- **A window cutoff by locus count on a real genome.** One cutoff for every
+  window is not a 1% cutoff for a window of a given locus count (Section
+  3.50). On simulated nulls a `p` taken inside the window's own tenth of
+  locus count holds the level and both ends for a window's mean from 20 to
+  100 regions of 10 Mb, the most where the null is thinned to a panel with
+  stretches without markers, and no rule does for iHH12's share where it
+  saturates (Section 3.52). Whether such a rule holds on a real genome is not
+  known. Against the chicken panel it marks more windows than the pooled
+  cutoff and marks them among the dense windows, because the null's sparse
+  windows are unlike the panel's. On the whole YRI genome it marks fewer
+  windows than the pooled cutoff, and its sparsest tenth of windows still at
+  6 to 14% against 0.04 to 3.3% in the others, inside the null's range of
+  locus counts: whether those windows are swept, recombine less than the
+  null's one chromosome, or are sparse for a reason the thinning does not
+  carry is open, and a null drawn from every chromosome's map was not made.
+  Not tried either: another number of groups than ten, and what
+  would give a `p` of 0.1% before a group holds a thousand windows, for which
+  the standardised measure is the only candidate and fails on the thinned
+  chicken null.
 - **Which null a window cutoff of iHS and nSL should come from in a run that
   holds iHH12.** The thinning such a run applies for iHH12's sake reaches
   every statistic. The thinned null reproduces the chicken panel's locus
   counts, which the unthinned one does not, and in it the sparsest tenth of
   the neutral windows is far more extreme than the denser half, which the
-  panel's own windows are not. The two mark 97 and 366 of the panel's 1,965
-  windows by the mean (Section 3.50, Table 183). Which of the two realises 1%
-  on the panel's own neutral windows was not measured, since the panel's
-  neutral windows are not known, and a null without iHH12 was not run beside
-  one with it on the same regions.
+  panel's own windows are not. From 500 regions each the two mark 209 and 336
+  of the panel's 1,965 windows by the mean (Section 3.52, Table 199; 97 and
+  366 from ten regions, Section 3.50). Which of the two realises 1% on the
+  panel's own neutral windows was not measured, since the panel's neutral
+  windows are not known. What makes the sparse windows of the thinned null
+  extreme, and differently so from region to region, was not taken apart.
 - **Unphased scores that rest on two or three individuals.** The heavy
   neutral tail of unphased iHS and nSL sits at rare alleles for which two
   or three individuals are homozygous, about 8% of the scored loci
