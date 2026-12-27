@@ -4477,7 +4477,7 @@ fn recommended_ranks_windows_per_statistic() {
     assert!(log.contains("by their mean score"), "{log}");
     let rec = record(&d.join("rec.settings.json"));
     let rank = |r: &Value, stat: &str| {
-        r.at(&["statistics", stat, "windows", "rank"])
+        r.at(&["statistics", stat, "windows", "win_rank"])
             .and_then(Value::as_str)
             .map(String::from)
     };
@@ -4621,7 +4621,7 @@ fn the_record_of_houki_norm_repeats_the_ranking() {
             let own = record(&d.join(format!("{run_prefix}.settings.json")));
             let entry = own.at(&["statistics", stat]).unwrap();
             assert_eq!(
-                entry.at(&["windows", "rank"]).and_then(Value::as_str),
+                entry.at(&["windows", "win_rank"]).and_then(Value::as_str),
                 Some(measure)
             );
             let repeat = strings(entry.get("norm_args"));
@@ -4659,7 +4659,7 @@ fn the_record_of_houki_norm_repeats_the_ranking() {
             let again = record(&d.join(format!("{raw}.{norm}.settings.json")));
             assert_eq!(
                 again
-                    .at(&["statistics", stat, "windows", "rank"])
+                    .at(&["statistics", stat, "windows", "win_rank"])
                     .and_then(Value::as_str),
                 Some(measure),
                 "{stat}"
@@ -4731,7 +4731,7 @@ fn pops_rank_each_population_by_the_measure() {
         let r = record(&d.join(format!("multi.{p}.settings.json")));
         for (stat, want) in [("ihs", "share"), ("ihh12", "mean")] {
             assert_eq!(
-                r.at(&["statistics", stat, "windows", "rank"])
+                r.at(&["statistics", stat, "windows", "win_rank"])
                     .and_then(Value::as_str),
                 Some(want),
                 "{p} {stat}"

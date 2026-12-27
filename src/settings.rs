@@ -476,7 +476,7 @@ impl Normalisation<'_> {
                 ("min_snps", w.min_snps.into()),
                 ("qbins", w.qbins.into()),
                 ("win_crit", w.crit.into()),
-                ("rank", w.rank.name().into()),
+                ("win_rank", w.rank.name().into()),
             ]),
         }
     }
@@ -918,14 +918,14 @@ mod tests {
         );
         // The measure is in the settings, and in the options when it is not
         // the default.
-        assert_eq!(n.windows().get("rank"), Some(&"share".into()));
+        assert_eq!(n.windows().get("win_rank"), Some(&"share".into()));
         for (rank, name) in [(Measure::Mean, "mean"), (Measure::Top, "top")] {
             let ranked = WindowSpec { rank, ..windows };
             let n = Normalisation {
                 windows: Some(&ranked),
                 ..n
             };
-            assert_eq!(n.windows().get("rank"), Some(&name.into()));
+            assert_eq!(n.windows().get("win_rank"), Some(&name.into()));
             let args = n.args().join(" ");
             assert!(
                 args.contains(&format!("--qbins 10 --win-rank {name} --win-crit 3")),

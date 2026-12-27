@@ -80,7 +80,9 @@ def the_stages_run_a_small_case_and_resume(binary):
         cut = E.read_cutoffs(root / "small/cutoffs.tsv")
         assert cut[("ihs", "locus", "score", 0.01)][0] > 1.5
         wins = E.read_windows(root / "small/windows.tsv")
-        assert ("ihs", "max_score") in wins and all(0 < p <= 1 for p in wins[("ihs", "max_score")])
+        for measure in ("extreme_share", "max_score", "mean_score"):
+            assert ("ihs", measure) in wins, sorted(wins)
+            assert all(0 < p <= 1 for p in wins[("ihs", measure)]), measure
         E.evaluate(root, "a test")
         report = (root / "report.md").read_text()
         assert report.startswith("# a test") and "## small" in report

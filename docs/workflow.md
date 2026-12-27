@@ -74,8 +74,8 @@ the command above.
 ## 5. Cutoffs from a simulated null
 
 Normalisation ranks your loci against each other, so the top 1% is always
-1% of them, whatever the data holds. To see how often neutral data fills a
-window with extreme loci, simulate neutral data and scan it the way you
+1% of them, whatever the data holds. To see how often neutral data gives a
+window as extreme as yours, simulate neutral data and scan it the way you
 scanned your own. The simulation needs a demography, a mutation rate and a
 recombination rate or map.
 
@@ -104,6 +104,9 @@ Start with the report the run printed, then the files.
   the mean or the largest of their scores ([usage.md](usage.md#windows)).
 - The **null's cutoffs** from step 5 say which of those windows stand out
   against the simulated neutral data and not only against their neighbours.
+  Its `windows.tsv` gives each window a `p`. Read the rows whose `ranked` is
+  `yes`, which hold the measure your windows were ranked by
+  ([null.md](null.md#step-4-the-output)).
 
 A candidate that stays at the top across reasonable settings deserves more
 trust than one that appears under a single setting, and houki is fast

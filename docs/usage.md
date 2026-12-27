@@ -601,13 +601,14 @@ The columns of the window file do not change, only which number `perc`
 ranks, and the file name does not either, so two runs that differ only in
 `--win-rank` overwrite each other's files. `--layout detail` has the values in the
 same row: `mean_abs_norm`, `mean_norm`, `max_norm`, `min_norm`, and
-`score`. The settings record names the measure (`windows.rank`), and so does
+`score`. The settings record names the measure (`windows.win_rank`), and so does
 the report. A window with fewer than `--min-snps` loci is not ranked under
 any measure, and the ranking within `--qbins` groups of locus count is the
 same. `--win-rank` is one setting for the run, applied to every statistic in
 it, and `--recommended` sets it for some of them
 ([setup.md](setup.md#window-rank---win-rank)). It cannot be combined with
-`--no-windows`.
+`--no-windows`. [null.md](null.md#step-4-the-output) gives a cutoff from
+simulated neutral data for each of the three measures.
 
 ### Splitting a run with `houki norm`
 
@@ -744,7 +745,7 @@ written to be read by people.
       "scan": { "maf": 0.01, "cutoff": 0.1, "max_extend": 1000000 },
       "scan_args": ["--maf", "0.01", "--recommended"],
       "norm": { "bins": 100, "crit_val": 2, "norm_center": "mean" },
-      "windows": { "winsize": 100000, "min_snps": 10, "qbins": 10, "rank": "share" },
+      "windows": { "winsize": 100000, "min_snps": 10, "qbins": 10, "win_rank": "share" },
       "norm_args": ["--bins", "100", "--crit-val", "2"],
       "files": [{ "out": "scan/flock.ihs.out", "norm": "...", "windows": "..." }]
     }

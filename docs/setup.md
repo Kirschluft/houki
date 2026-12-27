@@ -589,10 +589,10 @@ same, and `--layout detail` has the values (`mean_abs_norm`, `mean_norm`,
   measure (iHS 0.45 at 10 loci, 0.35 at 50) and does not make the top 1%
   more exact, so keep the default.
 
-*What to do.* Rank iHH12 windows by `top`, and unphased iHS and nSL windows by
-`mean` when the panel has a few hundred haplotypes or fewer, or use
-`--recommended`. If you want a top list close to the share's, `mean` is the
-conservative choice for iHH12. State the measure with the windows you report.
+*What to do.* Use `--recommended`, or rank iHH12 windows by `mean`, and
+unphased iHS and nSL windows too when the panel has a few hundred haplotypes
+or fewer. State the measure with the windows you report.
+[null.md](null.md#step-4-the-output) gives a cutoff for each of the three.
 
 ### Other options (`--alt`, `--keep-low-freq`, `--wagh`, `--trunc-ok`)
 

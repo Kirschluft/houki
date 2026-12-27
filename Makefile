@@ -107,6 +107,7 @@ test-eval:
 	$(PY) -I prototype/evaluation/test_merge.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_simnull.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_simnull_eval.py $(CURDIR)/target/release/houki
+	$(PY) -I prototype/evaluation/test_winmean_null.py
 	$(PY) -I prototype/evaluation/test_mapfloor.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_mapscore.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_density.py

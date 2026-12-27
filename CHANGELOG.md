@@ -13,7 +13,7 @@ follow [Semantic Versioning](https://semver.org/).
   largest score. The window file keeps its columns and only `perc`, `perc_pos`
   and `perc_neg` (`perc_top` and `perc_bottom` for XP-EHH, XP-nSL and Rsb)
   change. `houki norm` takes the option too, and the settings record names
-  the measure under `windows.rank` and in `norm_args`.
+  the measure under `windows.win_rank` and in `norm_args`.
 - `--recommended` ranks the windows of iHH12 and of unphased iHS and nSL by
   `--win-rank mean`. The report lists them with the other entries of the
   preset.
@@ -21,8 +21,17 @@ follow [Semantic Versioning](https://semver.org/).
   of the top 1%, the report says how many windows are ranked 1 and points to
   `--win-rank mean`. It does not appear with `--recommended` or when the
   option is given.
-- `scripts/simnull.py` says when a scan ranks its windows by their mean,
-  for which it has no cutoff, and when a settings record names a statistic
+- `scripts/simnull.py` gives a cutoff and a `p` for a window's mean score
+  (`mean_score`), the measure of `--win-rank mean`. `windows.tsv` has a new
+  last column, `ranked`, which is `yes` in the rows of the measure that
+  ranked the windows of the scan.
+- `scripts/simnull.py` gives the bottom tail of XP-EHH, XP-nSL and Rsb three
+  window measures of its own, `extreme_share_bottom`, `max_score_bottom` and
+  `mean_score_bottom`, each with its cutoffs and its `p`, the two scores with
+  their sign turned so that a larger value is the more extreme one.
+- `scripts/simnull.py` warns when nearly every neutral window beyond a 1%
+  window cutoff is among the tenth with the fewest loci, and `params.json`
+  holds the counts. It also says when a settings record names a statistic
   it has no null for.
 
 ### Speed
@@ -103,6 +112,13 @@ every benchmark, measured again after the changes below.
 - `houki norm` starts the windows of a scan made with `--region` at the
   region, as the scan does, when the settings record lies beside the input.
   Before, they began with empty windows from position 1.
+- `scripts/simnull.py` read the largest score of a window as a size for
+  iHH12, XP-EHH, XP-nSL and Rsb, so in `windows.tsv` a window whose scores
+  are all below zero got the `p` of a window that far above it. It now takes
+  the score with its sign.
+- `--recommended` in `--houki-args` of `scripts/simnull.py`, given without a
+  settings record, now reaches the normalisation of the simulated regions.
+  Before, only their scans had it.
 
 ## [1.3.0] - 2026-12-26
 

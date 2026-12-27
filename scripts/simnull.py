@@ -5,7 +5,7 @@ houki normalises a genome's scores against the genome itself, which always
 leaves about 1% of windows in the top 1%. This script simulates neutral data
 under a demography you give it, scans the simulations with houki exactly as
 you scanned your own data, and reports the score a neutral locus or window
-exceeds with probability 1% or 0.1%. Given the directory of your own scan, it
+reaches with probability 1% or 0.1%. Given the directory of your own scan, it
 takes the statistics and their options from the settings records houki left
 there, and it also reports, for every window, the share of neutral windows
 that score as high.
@@ -188,10 +188,21 @@ OLD_MODELS = {"smck": "fast", "hudson": "exact"}
 BIN = 10_000  # the bin for the marker density read from the VCF
 DEFAULT_MAF = 0.05  # houki's own --maf, which --houki-args may change
 LEVELS = (0.01, 0.001)  # the tail probabilities reported
+# When a 1% window cutoff counts as set by the windows with the fewest loci:
+# this many windows beyond it, this share of them in the sparsest tenth
+# (docs/research.md 3.50, Table 179). The tenth takes in every window that
+# ties with its last one, and where that makes it more than SPARSE_MOST of
+# the windows it is no tenth, so nothing is said.
+SPARSE_LEAST, SPARSE_SHARE, SPARSE_MOST = 5, 0.9, 0.25
 
 
 def eprint(*a) -> None:
     print(*a, file=sys.stderr, flush=True)
+
+
+def listed(names: list[str]) -> str:
+    """Names in a sentence: `a`, `a and b`, `a, b and c`."""
+    return ", ".join(names[:-1]) + (" and " if names[:-1] else "") + names[-1]
 
 
 class Fail(Exception):
@@ -263,18 +274,25 @@ the output
   cutoffs.tsv holds one row per statistic, level and measure: the score a
   neutral locus or window reaches with probability `rate`, with `se`, the
   jackknife error of that cutoff over the regions, and `n`, the values behind
-  it. A locus of your own scan counts as extreme when its |z| exceeds the
-  locus cutoff, and a window when its measure exceeds the window cutoff;
-  `extreme_share` is a window's share of loci beyond houki's --crit-val and
-  `max_score` its largest score.
+  it. A locus of your own scan counts as extreme when its |z| reaches the
+  locus cutoff, and a window when its measure reaches the window cutoff;
+  `extreme_share` is a window's share of loci beyond houki's --crit-val,
+  `max_score` its largest score and `mean_score` the mean of its scores.
+  XP-EHH, XP-nSL and Rsb rank a window in each tail, so they have the same
+  three of the bottom tail as `extreme_share_bottom`, `max_score_bottom` and
+  `mean_score_bottom`, the two scores with their sign turned, so that a
+  larger value is the more extreme one in every measure.
 
   windows.tsv, written with --scan-output, places every window of your own
   scan against the null: `p` is the share of neutral windows that reach its
-  value, as (1 + as high) / (1 + null windows). Windows overlap and are
+  value, as (1 + as high) / (1 + null windows), and `ranked` is yes in the
+  rows of the measure houki ranked your windows by. Windows overlap and are
   correlated, so p is not corrected for multiple testing.
 
-  params.json holds every setting, so `--params` repeats the run, and
-  simnull.log holds what the run printed.
+  params.json holds every setting, so `--params` repeats the run. Under
+  `beyond_cutoff` it counts the neutral windows beyond each 1% window cutoff
+  and how many of those are among the tenth with the fewest loci. simnull.log
+  holds what the run printed.
 
 references
   msprime            Baumdicker et al. 2022, Genetics 220:iyab229
@@ -1338,7 +1356,9 @@ def split_args(houki: str, raw: str) -> tuple[list[str], list[str]]:
             if takes and i + 1 < len(args):
                 keep.append(args[i + 1])
         i += 1 + (1 if takes and i + 1 < len(args) else 0)
-    return args, keep
+    # This script reads the window columns of the detail layout, so the
+    # regions are always normalised in it. The scans still get --layout.
+    return args, drop_args(keep, {"--layout"}, norm)
 
 
 # Options of the normalisation that belong to some statistics only, and
@@ -1365,19 +1385,87 @@ def norm_args(args: list[str], stat: str) -> list[str]:
     return out
 
 
-def ranked_by_mean(cfg: dict, stat: str) -> bool:
-    """Whether the settings of one statistic rank its windows by their mean:
-    as the scan's record says, or else the options given here."""
-    if not STATS[stat]["norm"]:
-        return False
+# What --recommended sets for a statistic's normalisation, which `houki
+# norm` has no option of its own for: the entries of RECOMMENDED in
+# src/main.rs that belong to the normalisation, keyed as houki keys them
+# (iHS and nSL by whether the scan is unphased). Keep the two in step; the
+# self-test derives this table from houki itself.
+RECOMMENDED_NORM = {
+    "ihh12": ["--density-norm", "--win-rank", "mean"],
+    "unphased_ihs": ["--win-rank", "mean"],
+    "unphased_nsl": ["--win-rank", "mean"],
+}
+
+
+def recommended_norm_args(stat: str, unphased: bool) -> list[str]:
+    """The normalisation options --recommended sets for one statistic."""
+    key = f"unphased_{stat}" if unphased and stat in ("ihs", "nsl") else stat
+    return list(RECOMMENDED_NORM.get(key, []))
+
+
+def stat_norm_args(cfg: dict, stat: str) -> list[str]:
+    """The options `houki norm` gets for one statistic: those of your scan's
+    record, then the ones given here. Where no record speaks for the
+    statistic, --recommended stands for the options houki's preset sets, and
+    an option given beside it wins, as in houki. A record carries the preset
+    already, houki having applied it to the scan."""
+    takes = cfg.get("norm_takes") or {}
     record = (cfg.get("norm_args") or {}).get(stat)
-    args = merge_args(record or [], norm_args(cfg["norm_args_list"], stat),
-                      cfg.get("norm_takes") or {})
+    given = norm_args(cfg.get("norm_args_list") or [], stat)
+    if record is None and "--recommended" in (cfg.get("houki_args_list") or []):
+        unphased = "--unphased" in cfg["houki_args_list"]
+        given = merge_args(recommended_norm_args(stat, unphased), given, takes)
+    args = merge_args(record or [], given, takes)
     if "--no-windows" in args:
-        return False
+        # houki refuses the two together, and without windows there is
+        # nothing to rank.
+        args = drop_args(args, {"--win-rank"}, takes)
+    return args
+
+
+# The measure of each --win-rank, under the name both files give it.
+RANKED_BY = {"share": "extreme_share", "mean": "mean_score", "top": "max_score"}
+# How the run names each measure, the default last.
+RANK_SAID = (("mean", "by their mean score"), ("top", "by their largest score"),
+             ("share", "by their share of extreme loci"))
+
+
+def window_rank(cfg: dict, stat: str) -> str | None:
+    """Which measure the windows of one statistic are ranked by, `share`,
+    `mean` or `top`, as the scan's record says or else the options given
+    here. None where there are no ranked windows: H12, whose windows are its
+    own, and a normalisation without them."""
+    if not STATS[stat]["norm"]:
+        return None
+    args = stat_norm_args(cfg, stat)
+    if "--no-windows" in args:
+        return None
     words = " ".join(args).replace("=", " ").split()
-    return ("--win-rank" in words
-            and words[len(words) - words[::-1].index("--win-rank")] == "mean")
+    if "--win-rank" not in words:
+        return "share"
+    return words[len(words) - words[::-1].index("--win-rank")]
+
+
+def ranked_measure(cfg: dict, stat: str) -> str | None:
+    """The measure the windows of your own scan are ranked by for one
+    statistic, by the name cutoffs.tsv and windows.tsv give it. The scan's
+    record decides where there is one: an option given here ranks the
+    simulated regions another way, not the scan."""
+    if not STATS[stat]["norm"]:
+        return "h12"  # H12's windows have one measure and no other rank
+    rank = window_rank(cfg, stat)
+    if cfg.get("scan_output"):
+        entry = record_entry(cfg["scan_output"], stat, cfg.get("population")) or {}
+        if entry.get("windows"):
+            rank = part_settings(entry, "windows")["win_rank"]
+    return RANKED_BY.get(rank) if rank else None
+
+
+def ranks_them(ranked: str | None, measure: str) -> bool:
+    """Whether a row of `measure` is of the measure that ranks the windows of
+    your own scan. houki ranks both tails of a two-population statistic by the
+    same one, so both of its rows are."""
+    return measure in (ranked, BOTTOM.get(ranked))
 
 
 def table(path: pathlib.Path) -> tuple[list[str], list[list[str]]]:
@@ -1407,39 +1495,82 @@ def locus_scores(path: pathlib.Path, stat: str):
     return x if STATS[stat]["sided"] == 1 else np.abs(x)
 
 
+def window_class(stat: str) -> str:
+    """Which columns of a window file a statistic is ranked by, as
+    `Window::measure` in src/post/windows.rs ranks it: two populations have a
+    top tail of their own, a one-sided statistic is read as it is scored, and
+    the others by the sizes of their scores."""
+    if stat in TWO_POP:
+        return "two_populations"
+    return "one_sided" if STATS[stat]["sided"] == 1 else "two_tailed"
+
+
 # What a window is scored by: the column of the .windows file (or of H12's
-# own output), and whether the tail is one- or two-sided.
+# own output) per class of statistic. XP-EHH, XP-nSL and Rsb rank a window in
+# each of its two tails, so they have the three measures of the bottom tail
+# besides. Larger is more extreme in every measure, as `Window::measure` has
+# it, so no size is ever taken here.
 MEASURES = {
-    "extreme_share": (("frac_extreme", "frac_top"), 1),
-    "max_score": (("score", "top_score"), 2),
-    "h12": (("h12",), 1),
+    "extreme_share": {"two_tailed": "frac_extreme", "one_sided": "frac_extreme",
+                      "two_populations": "frac_top"},
+    "max_score": {"two_tailed": "score", "one_sided": "score",
+                  "two_populations": "top_score"},
+    "mean_score": {"two_tailed": "mean_abs_norm", "one_sided": "mean_norm",
+                   "two_populations": "mean_norm"},
+    "extreme_share_bottom": {"two_populations": "frac_bottom"},
+    "max_score_bottom": {"two_populations": "bottom_score"},
+    "mean_score_bottom": {"two_populations": "mean_norm"},
+    "h12": {"one_sided": "h12"},
 }
+# The measures read as the negative of their column: the bottom tail's
+# smallest score and its mean, which are the more extreme the lower they are.
+NEGATED = ("max_score_bottom", "mean_score_bottom")
+# The bottom tail's name of a measure, for the two-population statistics.
+BOTTOM = {"extreme_share": "extreme_share_bottom", "max_score": "max_score_bottom",
+          "mean_score": "mean_score_bottom"}
 # The column that says whether a window was ranked, which is negative where
-# it holds too few loci. The XP statistics name theirs after the panel.
-RANK = ("perc", "perc_top")
+# it holds too few loci. The XP statistics name theirs after the tail, and
+# houki ranks both tails of a window together (`write_xp_window` in
+# src/post/windows.rs), so a window is either in both or in neither.
+RANK = ("perc", "perc_top", "perc_bottom")
+
+
+def window_measures(stat: str) -> tuple:
+    """The measures of a statistic's windows, by the name both files give
+    them: H12's own value, or the three of a window and, for two populations,
+    the three of its bottom tail after them."""
+    if STATS[stat]["norm"] is None:
+        return ("h12",)
+    cls = window_class(stat)
+    return tuple(m for m, where in MEASURES.items() if m != "h12" and cls in where)
 
 
 def window_values(path: pathlib.Path, stat: str) -> dict:
     """A window file's measures, over the windows with enough loci to be
-    ranked: the share of extreme loci and the largest score for a normalised
-    statistic, the h12 value for H12."""
+    ranked: the share of extreme loci, the largest score and the mean for a
+    normalised statistic, each tail's own for two populations, the h12 value
+    for H12. `missing` names the measures whose column the file does not
+    have, which the plain layout leaves out. `n_snps` holds the windows'
+    locus counts, which H12's have not."""
     np = need("numpy")
 
     head, rows = table(path)
     idx = {n: i for i, n in enumerate(head)}
-    want = ("h12",) if STATS[stat]["norm"] is None else ("extreme_share", "max_score")
+    want = window_measures(stat)
     # A window with too few loci carries no score and is left out, as
     # `houki norm --min-snps` leaves it out of the ranking.
-    rank = next((n for n in RANK if n in idx), None)
-    ranked = [r for r in rows if rank is None or float(r[idx[rank]]) >= 0]
-    out: dict = {"rows": ranked, "index": idx, "n": len(ranked)}
+    ranks = [idx[n] for n in RANK if n in idx]
+    ranked = [r for r in rows if all(float(r[k]) >= 0 for k in ranks)]
+    out: dict = {"rows": ranked, "index": idx, "n": len(ranked), "missing": []}
+    if "n_snps" in idx:
+        out["n_snps"] = np.array([int(r[idx["n_snps"]]) for r in ranked], dtype=int)
     for measure in want:
-        names, sided = MEASURES[measure]
-        name = next((n for n in names if n in idx), None)
-        if name is None:
+        name = MEASURES[measure].get(window_class(stat))
+        if name is None or name not in idx:
+            out["missing"].append(measure)
             continue
-        x = np.array([float(r[idx[name]]) for r in ranked], dtype=float)
-        out[measure] = x if sided == 1 else np.abs(x)
+        values = np.array([float(r[idx[name]]) for r in ranked], dtype=float)
+        out[measure] = -values if measure in NEGATED else values
     return out
 
 
@@ -1462,6 +1593,83 @@ def cutoff(parts: list, rate: float) -> tuple[float, float, int]:
     return q, se, len(x)
 
 
+def sparsest_tenth(counts):
+    """Which of these windows are among the tenth with the fewest loci: the
+    first of the ten groups of locus count houki ranks windows in (`rank` in
+    src/post/windows.rs), with every window that ties with the last of them."""
+    np = need("numpy")
+
+    n = np.asarray(counts, dtype=float)
+    if not len(n):
+        return np.zeros(0, dtype=bool)
+    # houki's own quantile (src/post/norm.rs), step for step.
+    x = np.sort(n)
+    at = 0.1 * (len(x) - 1)
+    k = int(at)
+    bound = x[-1] if k >= len(x) - 1 else (1 - (at - k)) * x[k] + (at - k) * x[k + 1]
+    return n <= bound
+
+
+def beyond_cutoff(counts: list, values: list, rate: float) -> dict:
+    """Of a null's windows, given per region by their locus counts and one
+    measure: how many are strictly beyond the measure's cutoff, and how many
+    of those are among the tenth with the fewest loci. `tenth` is the number
+    of windows in that tenth, of `windows` in all."""
+    np = need("numpy")
+
+    if not sum(map(len, values)):
+        return {"beyond": 0, "sparsest": 0, "tenth": 0, "windows": 0}
+    beyond = np.concatenate(values) > cutoff(values, rate)[0]
+    few = sparsest_tenth(np.concatenate(counts))
+    return {"beyond": int(beyond.sum()), "sparsest": int((beyond & few).sum()),
+            "tenth": int(few.sum()), "windows": len(few)}
+
+
+def windows_beyond(cfg: dict, scores: dict) -> dict:
+    """`beyond_cutoff` of the 1% cutoffs, per statistic and window measure.
+    H12's windows span a number of sites and have no locus count, so H12 is
+    left out."""
+    out: dict = {}
+    for st in cfg["stats"]:
+        wins = [w for w in scores[st]["window"] if "n_snps" in w]
+        for measure in MEASURES:
+            having = [w for w in wins if measure in w]
+            if having:
+                out.setdefault(st, {})[measure] = beyond_cutoff(
+                    [w["n_snps"] for w in having], [w[measure] for w in having], 0.01)
+    return out
+
+
+def thinning_advice(cfg: dict, st: str) -> str:
+    """What to do about the thinning, for one statistic. Where the regions
+    were thinned for the sake of another statistic of the run, this one is
+    thinned with it and a run of its own gives it an unthinned null."""
+    if not cfg["thin"]:
+        return 'See docs/null.md, "Limits".'
+    reason = [s for s in cfg.get("stats") or [] if s in DENSITY_STATS]
+    if reason and st not in DENSITY_STATS:
+        return (f"The regions were thinned because {listed(reason)} depends on the marker "
+                f"density, and {st} is thinned with it. A null of {st} without it, which "
+                '--stats and another --out give, is not thinned (docs/null.md, "Limits").')
+    return ("The regions were thinned, which carries the panel's stretches without markers into "
+            "every one of them. --no-thin with another --out leaves them out "
+            '(docs/null.md, "Limits").')
+
+
+def set_by_the_sparsest(cfg: dict, st: str, counts: dict) -> str | None:
+    """What to say where the windows with the fewest loci set a statistic's 1%
+    window cutoffs, or None."""
+    found = [f"{measure} ({c['sparsest']} of {c['beyond']})" for measure, c in counts.items()
+             if c["beyond"] >= SPARSE_LEAST and c["sparsest"] >= SPARSE_SHARE * c["beyond"]
+             and c["tenth"] <= SPARSE_MOST * c["windows"]]
+    if not found:
+        return None
+    return (f"  ! {st}: nearly every neutral window beyond the 1% cutoff of {listed(found)} is "
+            "among the tenth with the fewest loci. Those windows set the cutoff, so a window with "
+            "many loci almost never reaches it whatever its scores, and its p says little.\n      "
+            + thinning_advice(cfg, st))
+
+
 def normalise(cfg: dict, prefixes: list[str], log) -> dict:
     """`houki norm` over every replicate together, as a genome is normalised:
     per statistic the locus scores and window values of each replicate."""
@@ -1481,9 +1689,7 @@ def normalise(cfg: dict, prefixes: list[str], log) -> dict:
                 for old in pathlib.Path(f).parent.glob(pathlib.Path(f).name + ".*"):
                     old.unlink()
             args = [cfg["houki"], "norm", spec["norm"], "--files", *files,
-                    "--threads", str(cfg["threads"]),
-                    *merge_args((cfg.get("norm_args") or {}).get(st) or [],
-                                norm_args(cfg["norm_args_list"], st), cfg.get("norm_takes") or {})]
+                    "--threads", str(cfg["threads"]), *stat_norm_args(cfg, st)]
             r = subprocess.run(args, capture_output=True, text=True)
             if r.returncode != 0:
                 raise Fail(f"houki norm failed for {st}:\n{r.stderr.strip()}")
@@ -1521,9 +1727,29 @@ def cutoff_rows(cfg: dict, scores: dict) -> list[tuple]:
     return rows
 
 
+def noisy(rows: list[tuple]) -> list[str]:
+    """What to say of the cutoffs with too few values beyond them, once per
+    statistic, level and rate: the measures of a window share their pool."""
+    groups: dict = {}
+    for st, level, measure, rate, _, _, n in rows:
+        if n * rate < 6:
+            groups.setdefault((st, level, rate, n), []).append(measure)
+    out = []
+    for (st, level, rate, n), measures in groups.items():
+        named = listed(measures) if len(measures) <= 3 else f"all {len(measures)} measures"
+        few = (f"  ! {st} {level}{',' if len(measures) > 3 else ''} {named}: {n} values put only "
+               f"{n * rate:.1f} beyond")
+        need_n = f"About {math.ceil(6 / rate)} are needed (research.md 3.34)"
+        out.append(f"{few} the {rate:g} cutoff, so it is noisy. {need_n}, so raise --replicates "
+                   "or --length" if len(measures) == 1 else
+                   f"{few} each {rate:g} cutoff, so they are noisy. {need_n}, so raise "
+                   "--replicates or --length")
+    return out
+
+
 def write_cutoffs(path: pathlib.Path, rows: list[tuple]) -> None:
     with open(path, "w") as fh:
-        fh.write("# the score a neutral locus or window exceeds with probability `rate`,\n"
+        fh.write("# the score a neutral locus or window reaches with probability `rate`,\n"
                  "# from this script's simulations; se is the jackknife error over replicates\n")
         fh.write("statistic\tlevel\tmeasure\trate\tcutoff\tse\tn\n")
         for st, level, measure, rate, q, se, n in rows:
@@ -1847,10 +2073,33 @@ def shown(value) -> str:
     return f"{value:g}" if isinstance(value, float) else str(value)
 
 
+# What an older houki did where its record has no such key: 1.3.0 ranked a
+# window by the share and wrote no `win_rank`.
+WINDOW_DEFAULTS = {"win_rank": "share"}
+
+
+def key_option(key: str) -> str:
+    """The option a setting of the record is given by, which is named after
+    it. `distance` is no option at all: it says how the scan measured
+    distance."""
+    return "--" + key.replace("_", "-")
+
+
+def part_settings(entry: dict, part: str) -> dict:
+    """One part of a statistic's entry, with the settings an older houki left
+    out filled in as it behaved, so that two records of the same settings
+    agree."""
+    said = dict(entry.get(part) or {})
+    if part == "windows" and said:
+        for key, value in WINDOW_DEFAULTS.items():
+            said.setdefault(key, value)
+    return said
+
+
 def remedy(key: str, mine) -> str:
     """What to give this script so that the simulated regions are read as
     your scan was, for one setting."""
-    option = "--" + key.replace("_", "-")
+    option = key_option(key)
     if key == "distance":
         return ("give --map FILE and --scans-use-map" if mine == "genetic"
                 else "leave --scans-use-map out")
@@ -1889,6 +2138,46 @@ def normalised_apart(cfg: dict, st: str):
             f"comparable with your scores.\n      Read both sides alike: {how}")
 
 
+def no_mean_column(cfg: dict, st: str) -> bool:
+    """Whether a window file of your own scan lacks the column a window's
+    mean is read from, as `houki norm --layout plain` writes them."""
+    if not cfg.get("scan_output") or not STATS[st]["norm"]:
+        return False
+    wins = [w for _, w in scan_files(cfg["scan_output"], st, cfg.get("population"))
+            if w is not None]
+    return any("mean_score" in window_values(w, st)["missing"] for w in wins)
+
+
+def without_the_mean(cfg: dict, st: str) -> str | None:
+    """What to say where your scan ranks its windows by their mean and its
+    window file holds no mean, or None. The windows then get no p for the
+    measure they are ranked by, so it is a warning, and the command that
+    writes the file again carries every option of your own normalisation."""
+    if ranked_measure(cfg, st) != "mean_score" or not no_mean_column(cfg, st):
+        return None
+    found = scan_parts(cfg["scan_output"], st, cfg.get("population"))
+    outs = [pathlib.Path(cfg["scan_output"]) / name for name in found["outs"]]
+    entry = record_entry(cfg["scan_output"], st, cfg.get("population")) or {}
+    houki = cfg.get("houki") or "houki"
+    takes = cfg.get("norm_takes") or {}
+    said = (f"  ! {st}: your scan ranks its windows by their mean, and its window file holds "
+            "no mean, which `houki norm --layout plain` leaves out, so those windows get no p "
+            "for the measure that ranks them.")
+    if not outs or entry.get("norm_args") is None:
+        how = ("Normalise its output again in the detail layout, which is the default, with "
+               "the options of your own normalisation, which no settings record here gives.\n"
+               f"      {houki} norm {STATS[st]['norm']} --files ...")
+    elif all(f.exists() for f in outs):
+        how = ("This command writes the file again with it.\n      "
+               + shlex.join([houki, "norm", STATS[st]["norm"], "--files", *map(str, outs),
+                             *without_defaults(drop_args(entry["norm_args"], {"--layout"},
+                                                         takes), houki)]))
+    else:
+        how = (f"The scores the windows are made from are not in {cfg['scan_output']} either, "
+               "so scan again without --layout plain.")
+    return said + f" {how}\n      Then run this script again. It keeps its regions."
+
+
 def compare_settings(cfg: dict, prefixes: list, log) -> None:
     """The settings of your own scan against those of the simulated regions,
     statistic by statistic, from the records of both. A difference is a
@@ -1918,7 +2207,7 @@ def compare_settings(cfg: dict, prefixes: list, log) -> None:
                     "normalisation is compared")
                 quiet = False
                 continue
-            a, b = a or {}, b or {}
+            a, b = part_settings(mine, part), part_settings(theirs, part)
             for key in list(a) + [k for k in b if k not in a]:
                 if key in NOT_COMPARED:
                     continue
@@ -1926,7 +2215,7 @@ def compare_settings(cfg: dict, prefixes: list, log) -> None:
                     agree += 1
                     continue
                 quiet = False
-                option = key if key == "distance" else "--" + key.replace("_", "-")
+                option = key if key == "distance" else key_option(key)
                 log(f"  ! {st}: your scan has {option} {shown(a.get(key))} and the simulated "
                     f"regions {shown(b.get(key))}. The cutoffs are then not comparable with "
                     f"your scores.\n      Read both sides alike: {remedy(key, a.get(key))}")
@@ -2021,14 +2310,23 @@ def write_windows(path: pathlib.Path, cfg: dict, scores: dict, log) -> None:
     with open(path, "w") as fh:
         fh.write("# p is the share of the null's windows that reach this window's value,\n"
                  "# as (1 + as high) / (1 + null windows). Windows overlap and are\n"
-                 "# correlated, so p is not corrected for multiple testing.\n")
-        fh.write("statistic\tchr\tstart\tend\tn_snps\tmeasure\tvalue\tp\n")
+                 "# correlated, so p is not corrected for multiple testing.\n"
+                 "# ranked is yes in the rows of the measure that ranks the windows of\n"
+                 "# your own scan.\n")
+        fh.write("statistic\tchr\tstart\tend\tn_snps\tmeasure\tvalue\tp\tranked\n")
         for st in cfg["stats"]:
             files_read = scan_files(cfg["scan_output"], st, cfg.get("population"))
             wins = [w for _, w in files_read if w is not None]
             if not wins:
                 log(f"  {st}: no window file in --scan-output, skipped")
                 continue
+            reals = [window_values(part, st) for part in wins]
+            ranked = ranked_measure(cfg, st)
+            # A file without the mean's column is spoken of here unless the
+            # windows are ranked by the mean, which `describe` warns about.
+            if ranked != "mean_score" and any("mean_score" in real["missing"] for real in reals):
+                log(f"  {st}: no mean_score rows, because your window file holds no mean "
+                    "(`houki norm --layout plain` leaves it out)")
             pools = {}
             for measure in MEASURES:
                 null = [w[measure] for w in scores[st]["window"] if measure in w]
@@ -2036,8 +2334,7 @@ def write_windows(path: pathlib.Path, cfg: dict, scores: dict, log) -> None:
                     pools[measure] = np.sort(np.concatenate(null))
             # A scan in parts has one window file per part, and each window
             # is placed against the same null.
-            for part in wins:
-                real = window_values(part, st)
+            for real in reals:
                 idx = real["index"]
                 for measure, pool in pools.items():
                     if measure not in real:
@@ -2050,7 +2347,8 @@ def write_windows(path: pathlib.Path, cfg: dict, scores: dict, log) -> None:
                         end = row[idx["end"]] if "end" in idx else "."
                         n = row[idx["n_snps"]] if "n_snps" in idx else "."
                         fh.write(f"{st}\t{chrom}\t{start}\t{end}\t{n}\t{measure}\t"
-                                 f"{value:.6f}\t{p:.6g}\n")
+                                 f"{value:.6f}\t{p:.6g}\t"
+                                 + ("yes" if ranks_them(ranked, measure) else "no") + "\n")
 
 
 # --- putting the settings together --------------------------------------------
@@ -2320,6 +2618,11 @@ def describe(cfg: dict, chosen: dict) -> list[str]:
         f"{cfg['facts']['common_loci']} loci at MAF >= {cfg.get('maf', DEFAULT_MAF):g} over "
         f"{cfg['facts']['span_bp'] / 1e6:.1f} Mb of bins",
     ]
+    ranks = [(said, [st for st in cfg["stats"] if window_rank(cfg, st) == rank])
+             for rank, said in RANK_SAID]
+    groups = [f"{said} for {', '.join(names)}" for said, names in ranks if names]
+    if groups:
+        lines.append("  windows        ranked " + ", ".join(groups))
     total = cfg["facts"].get("rows_total") or 0
     if cfg["facts"]["stretches"] == 1 and total > cfg["facts"]["rows_read"]:
         lines.append(
@@ -2345,16 +2648,12 @@ def describe(cfg: dict, chosen: dict) -> list[str]:
               "set of settings a directory of its own.")
     if cfg.get("unknown_stats"):
         names = cfg["unknown_stats"]
-        listed = ", ".join(names[:-1]) + (" and " if names[:-1] else "") + names[-1]
-        lines.append(f"  ! your scan's settings records name {listed}, which this script "
+        lines.append(f"  ! your scan's settings records name {listed(names)}, which this script "
                      f"has no null for, so {'it is' if len(names) == 1 else 'they are'} left out.")
     for st in cfg["stats"]:
-        if ranked_by_mean(cfg, st):
-            lines.append(
-                f"  ! {st}: the windows of your scan are ranked by their mean, while the cutoffs "
-                "here are for a window's share of extreme loci and its largest score. A window's "
-                "p therefore does not follow that order. Run `houki norm` on your scan with "
-                "--win-rank share or top for an order the cutoffs match.")
+        said = without_the_mean(cfg, st)
+        if said:
+            lines.append(said)
     empty = cfg["facts"].get("empty_bins") or 0.0
     if cfg["thin"] and empty > 0.05:
         lines.append(
@@ -2607,11 +2906,13 @@ def main(argv: list[str]) -> int:
     for st, level, measure, rate, q, se, n in rows:
         if rate == 0.01:
             log(f"  {st} {level} {measure}: 1% cutoff {q:.3f} +- {se:.3f} over {n}")
-    for st, level, measure, rate, q, se, n in rows:
-        if n * rate < 6:
-            log(f"  ! {st} {level} {measure}: {n} values put only {n * rate:.1f} beyond the "
-                f"{rate:g} cutoff, so it is noisy. About {math.ceil(6 / rate)} are needed "
-                "(research.md 3.34); raise --replicates or --length")
+    for line in noisy(rows):
+        log(line)
+    beyond = windows_beyond(cfg, scores)
+    for st, counts in beyond.items():
+        said = set_by_the_sparsest(cfg, st, counts)
+        if said:
+            log(said)
     if cfg.get("scan_output"):
         log("comparing your own windows with the null")
         compare_settings(cfg, prefixes, log)
@@ -2620,6 +2921,7 @@ def main(argv: list[str]) -> int:
     (out / "params.json").write_text(json.dumps(
         {"simnull": VERSION, "settings": written_settings(cfg), "inputs": cfg["inputs"],
          "chosen": chosen, "panel": {k: v for k, v in cfg["facts"].items() if k != "density"},
+         "beyond_cutoff": beyond,
          "seconds": round(time.time() - t0, 1)}, indent=1) + "\n")
     (out / "settings.json").write_text(json.dumps(
         {"simnull": VERSION, "settings": written_settings(cfg), "inputs": cfg["inputs"],

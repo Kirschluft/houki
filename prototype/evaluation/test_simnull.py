@@ -320,10 +320,314 @@ def windows_without_a_score_are_left_out(binary):
         assert w["n"] == 1 and list(w["max_score"]) == [2.4], w
 
 
+# The columns of a window file in the detail layout, as src/post/windows.rs
+# writes them, and in the plain one.
+PLAIN = "chr start end n_snps frac_extreme perc score"
+DETAIL = (PLAIN + " n_extreme frac_pos perc_pos frac_neg perc_neg mean_norm sd_norm "
+          "mean_abs_norm min_norm max_norm peak_pos")
+XP_DETAIL = ("chr start end n_snps frac_top frac_bottom perc_top perc_bottom top_score "
+             "bottom_score n_top n_bottom mean_norm sd_norm mean_abs_norm peak_pos")
+
+
+def the_measures_of_a_window_follow_its_statistic():
+    """Which column a measure reads depends on the statistic, as in
+    `Window::measure` of src/post/windows.rs: sizes for iHS and nSL, the
+    scores as they are for iHH12 and for the top tail of two populations,
+    and for their bottom tail the share below the cutoff with the smallest
+    score and the mean, both with their sign turned. A window that is not
+    ranked is left out of every measure."""
+    with tempfile.TemporaryDirectory() as d:
+        path = pathlib.Path(d) / "x.windows"
+
+        def read(stat, head, *rows):
+            path.write_text("\n".join("\t".join(line.split()) for line in (head, *rows)) + "\n")
+            w = S.window_values(path, stat)
+            return {m: list(w[m]) for m in S.MEASURES if m in w}, w["missing"]
+
+        # Two ranked windows, the second with low scores only, and one with
+        # too few loci, whose mean houki writes all the same.
+        rows = ("1 1 100 50 0.10 1 3.5 5 0.06 100 0.04 100 -0.3 1.1 0.9 -3.5 3.1 7",
+                "1 101 200 40 0 100 -0.2 0 0 100 0 100 -1.2 0.5 1.2 -2.4 -0.2 150",
+                "1 201 300 3 0.5 -1 NA 1 0.5 -1 0 -1 4.0 0.1 4.0 3.9 4.1 250")
+        for stat in ("ihs", "nsl"):
+            assert read(stat, DETAIL, *rows) == ({
+                "extreme_share": [0.10, 0.0], "max_score": [3.5, -0.2],
+                "mean_score": [0.9, 1.2]}, []), stat
+        assert read("ihh12", DETAIL, *rows) == ({
+            "extreme_share": [0.10, 0.0], "max_score": [3.5, -0.2],
+            "mean_score": [-0.3, -1.2]}, [])
+        # Two populations: the last row is ranked in the top tail and not in
+        # the bottom one, which houki does not write, since it ranks both
+        # tails of a window together. It is left out of either tail here.
+        xp = ("1 1 100 50 0.02 0.30 5 1 2.4 -6.0 1 15 -1.5 1.2 1.7 60",
+              "1 101 200 40 0 0.1 100 5 -0.4 -2.5 0 4 0.7 0.4 0.8 150",
+              "1 201 300 3 -1 -1 -1 -1 NA NA 1 0 4.0 0.1 4.0 250",
+              "1 301 400 40 0.02 0.30 5 -1 2.4 -6.0 1 15 -1.5 1.2 1.7 350")
+        for stat in ("xpehh", "xpnsl", "rsb"):
+            assert read(stat, XP_DETAIL, *xp) == ({
+                "extreme_share": [0.02, 0.0], "max_score": [2.4, -0.4],
+                "mean_score": [-1.5, 0.7], "extreme_share_bottom": [0.30, 0.1],
+                "max_score_bottom": [6.0, 2.5], "mean_score_bottom": [1.5, -0.7]}, []), stat
+        # A statistic of one population has three measures and two have six.
+        assert S.window_measures("ihs") == ("extreme_share", "max_score", "mean_score")
+        assert S.window_measures("ihh12") == ("extreme_share", "max_score", "mean_score")
+        assert S.window_measures("h12") == ("h12",)
+        for stat in ("xpehh", "xpnsl", "rsb"):
+            assert S.window_measures(stat) == (
+                "extreme_share", "max_score", "mean_score", "extreme_share_bottom",
+                "max_score_bottom", "mean_score_bottom"), stat
+        # The plain layout has no column for the mean, which is said. For two
+        # populations neither tail's mean is there.
+        plain = [" ".join(r.split()[:7]) for r in rows]
+        for stat in ("ihs", "ihh12"):
+            assert read(stat, PLAIN, *plain) == ({
+                "extreme_share": [0.10, 0.0], "max_score": [3.5, -0.2]}, ["mean_score"]), stat
+        xp_plain = [" ".join(r.split()[:10]) for r in xp]
+        assert read("xpehh", " ".join(XP_DETAIL.split()[:10]), *xp_plain) == ({
+            "extreme_share": [0.02, 0.0], "max_score": [2.4, -0.4],
+            "extreme_share_bottom": [0.30, 0.1], "max_score_bottom": [6.0, 2.5]},
+            ["mean_score", "mean_score_bottom"])
+        # H12 has one measure and misses none.
+        assert read("h12", "chr start end haplotypes h1 h12 h123 h2_h1",
+                    "1 1 100 98 0.01 0.25 0.3 0.9") == ({"h12": [0.25]}, [])
+
+
+def the_windows_beyond_a_cutoff_are_placed_by_their_locus_count():
+    """Of the null's windows strictly beyond a cutoff, those in the tenth with
+    the fewest loci: houki's first group of locus count, which takes in every
+    window that ties with its last one."""
+    # 100 windows of 10 to 109 loci in two regions. The tenth ends at 19.
+    n = np.arange(10, 110)
+    v = np.zeros(100)
+    v[[3, 9, 10, 50]] = 5.0, 4.0, 3.0, 2.0
+    parts = ([n[:50], n[50:]], [v[:50], v[50:]])
+    assert list(np.flatnonzero(S.sparsest_tenth(n))) == list(range(10))
+    # The 5% cutoff is 0 and the 2.5% one lies between 2 and 3.
+    assert S.beyond_cutoff(*parts, 0.05) == {"beyond": 4, "sparsest": 2, "tenth": 10,
+                                             "windows": 100}
+    assert S.beyond_cutoff(*parts, 0.025) == {"beyond": 3, "sparsest": 2, "tenth": 10,
+                                              "windows": 100}
+    # The order of the windows does not matter.
+    back = ([n[::-1]], [v[::-1]])
+    assert S.beyond_cutoff(*back, 0.05) == {"beyond": 4, "sparsest": 2, "tenth": 10,
+                                            "windows": 100}
+    # 20 windows, a tenth of which is two, but four tie at 11 loci: the group
+    # takes in all of them, as houki's own groups do.
+    n = np.array([50, 11, 11, 10, 11, 11] + [60] * 14)
+    assert list(np.flatnonzero(S.sparsest_tenth(n))) == [1, 2, 3, 4, 5]
+    v = np.zeros(20)
+    v[[0, 4]] = 1.0, 2.0
+    assert S.beyond_cutoff([n], [v], 0.2) == {"beyond": 2, "sparsest": 1, "tenth": 5,
+                                              "windows": 20}
+    # A window at the cutoff is not beyond it, so a share that saturates has
+    # none, and neither has an empty pool.
+    assert S.beyond_cutoff([n], [np.ones(20)], 0.01) == {"beyond": 0, "sparsest": 0, "tenth": 5,
+                                                         "windows": 20}
+    assert S.beyond_cutoff([], [], 0.01) == {"beyond": 0, "sparsest": 0, "tenth": 0,
+                                             "windows": 0}
+
+    # Per statistic and measure, over every region. H12's windows are a number
+    # of sites each and have no locus count, so it has no entry.
+    def region(n, **measures):
+        return {"n_snps": np.array(n), **{m: np.array(x, float) for m, x in measures.items()}}
+
+    n = np.arange(10, 110)
+    rising, falling = np.arange(100.0), -np.arange(100.0)
+    scores = {"ihs": {"locus": [], "window": [
+                  region(n[:50], extreme_share=rising[:50], mean_score=falling[:50]),
+                  region(n[50:], extreme_share=rising[50:], mean_score=falling[50:])]},
+              "h12": {"locus": [], "window": [{"h12": np.arange(100.0)}]}}
+    assert S.windows_beyond({"stats": ["ihs", "h12"]}, scores) == {
+        "ihs": {"extreme_share": {"beyond": 1, "sparsest": 0, "tenth": 10, "windows": 100},
+                "mean_score": {"beyond": 1, "sparsest": 1, "tenth": 10, "windows": 100}}}
+
+
+def a_cutoff_set_by_the_sparsest_windows_is_named():
+    """At least five windows beyond a cutoff and nine in ten of them among the
+    sparsest: one warning per statistic, which names the measures."""
+    def said(thin=True, tenth=100, stat="ihh12", stats=("ihs", "ihh12"), **counts):
+        return S.set_by_the_sparsest({"thin": thin, "stats": list(stats)}, stat, {
+            m: {"beyond": k, "sparsest": s, "tenth": tenth, "windows": 1000}
+            for m, (s, k) in counts.items()})
+
+    assert said(extreme_share=(8, 10)) is None
+    assert said(extreme_share=(4, 4)) is None   # too few to tell
+    assert said(extreme_share=(0, 0)) is None
+    assert said(extreme_share=(5, 6)) is None
+    assert said() is None
+    one = said(extreme_share=(9, 10), max_score=(8, 10))
+    assert one.startswith("  ! ihh12: ") and "extreme_share (9 of 10)" in one, one
+    assert "max_score" not in one, one
+    assert said(max_score=(5, 5)) is not None
+    both = said(extreme_share=(45, 50), max_score=(1, 50), mean_score=(50, 50))
+    assert "extreme_share (45 of 50) and mean_score (50 of 50)" in both, both
+    assert "max_score" not in both and both.count("  ! ") == 1, both
+    for text in (one, both):
+        assert "fewest loci" in text and "--no-thin" in text, text
+        assert 'docs/null.md, "Limits"' in text and ";" not in text, text
+    # The advice follows the statistic. iHH12 is the reason the regions are
+    # thinned, so it is told to leave the thinning out.
+    for text in (one, both):
+        assert "--no-thin with another --out" in text, text
+    # Another statistic of the same run is thinned with iHH12 and gets an
+    # unthinned null from a run of its own.
+    with_it = said(stat="ihs", mean_score=(10, 10))
+    assert with_it.startswith("  ! ihs: ") and "--no-thin" not in with_it, with_it
+    assert "thinned because ihh12 depends on the marker density" in with_it, with_it
+    assert "--stats" in with_it and "--out" in with_it, with_it
+    assert 'docs/null.md, "Limits"' in with_it and ";" not in with_it, with_it
+    # Where no statistic of the run depends on the density, the thinning was
+    # asked for, and leaving it out is the advice again.
+    asked = said(stat="ihs", stats=("ihs", "nsl"), mean_score=(10, 10))
+    assert "--no-thin with another --out" in asked, asked
+    # Where many windows tie at the fewest loci, the group that takes them all
+    # in is no tenth, and most windows beyond a cutoff lie in it by chance.
+    assert said(tenth=250, mean_score=(10, 10)) is not None
+    assert said(tenth=251, mean_score=(10, 10)) is None
+    # Regions that were not thinned have no thinning to leave out.
+    whole = said(thin=False, mean_score=(10, 10))
+    assert "thin" not in whole and 'docs/null.md, "Limits"' in whole, whole
+
+
+def too_few_values_are_named_once_per_level():
+    """One line per statistic, level and rate says that too few values lie
+    beyond a cutoff, whichever number of measures the level has."""
+    rows = [("ihs", "locus", "score", 0.01, 2.6, 0.1, 5000),
+            *(("ihs", "window", m, 0.01, 1.0, 0.1, 500)
+              for m in ("extreme_share", "max_score", "mean_score")),
+            ("ihs", "locus", "score", 0.001, 3.3, 0.1, 5000),
+            *(("ihs", "window", m, 0.001, 1.0, 0.1, 500)
+              for m in ("extreme_share", "max_score", "mean_score")),
+            ("h12", "window", "h12", 0.01, 0.2, 0.1, 6000),
+            ("h12", "window", "h12", 0.001, 0.2, 0.1, 5999)]
+    assert S.noisy(rows) == [
+        "  ! ihs window extreme_share, max_score and mean_score: 500 values put only 5.0 beyond "
+        "each 0.01 cutoff, so they are noisy. About 600 are needed (research.md 3.34), so raise "
+        "--replicates or --length",
+        "  ! ihs locus score: 5000 values put only 5.0 beyond the 0.001 cutoff, so it is noisy. "
+        "About 6000 are needed (research.md 3.34), so raise --replicates or --length",
+        "  ! ihs window extreme_share, max_score and mean_score: 500 values put only 0.5 beyond "
+        "each 0.001 cutoff, so they are noisy. About 6000 are needed (research.md 3.34), so raise "
+        "--replicates or --length",
+        "  ! h12 window h12: 5999 values put only 6.0 beyond the 0.001 cutoff, so it is noisy. "
+        "About 6000 are needed (research.md 3.34), so raise --replicates or --length"]
+    # Both tails of a two-population statistic share the pool, so its six
+    # measures are one line, and they are counted, not listed.
+    six = [("xpehh", "window", m, 0.001, 1.0, 0.1, 1000) for m in S.window_measures("xpehh")]
+    assert S.noisy(six) == [
+        "  ! xpehh window, all 6 measures: 1000 values put only 1.0 beyond each 0.001 cutoff, so "
+        "they are noisy. About 6000 are needed (research.md 3.34), so raise --replicates or "
+        "--length"]
+
+
+def ranking_scores(stat: str) -> np.ndarray:
+    """The normalised scores of 12 windows of 50 loci, as a score file whose
+    own mean is 0 and sd 1 gets them back from `houki norm`: one window with
+    many extreme loci, one with a single very large score, one with a high
+    mean and one whose mean is as large but negative. Each measure therefore
+    ranks a window of its own first, and the mean of the sizes a different
+    one from the signed mean."""
+    x = np.zeros((12, 50))
+    x[2, :15] = 2.5      # many extreme loci, the rest below
+    x[2, 15:] = -0.5
+    x[5, 0] = 8.0        # one very large score
+    x[8] = 1.3           # a high mean with no extreme locus
+    x[10] = -1.5         # the largest mean of the sizes, the smallest mean
+    z = (x - x.mean()) / x.std(ddof=1)
+    # What the three measures are to separate, at houki's own --crit-val 2.
+    assert (z[2, :15] > 2).all() and (z[2, 15:] > -2).all()
+    assert abs(z[[8, 10]]).max() < 2 and z[5, 0] > z.max(initial=0, where=z < z[5, 0])
+    assert abs(z[10]).mean() > abs(z[8]).mean() > abs(z[2]).mean()
+    assert z[8].mean() > z[2].mean() > z[10].mean()
+    return z
+
+
+def the_measures_follow_houkis_own_ranking(binary):
+    """Normalised once per --win-rank, the window houki ranks first is the one
+    with the largest value the script reads for that measure. A wrong column,
+    or a size taken of a signed one, picks another window."""
+    z = ranking_scores("ihs")
+    heads = {"ihs": "chr id pos freq ihh1 ihh0 ihs", "ihh12": "chr id pos freq ihh12"}
+    fill = {"ihs": "0.300000 1 1", "ihh12": "0.300000"}
+    # iHS reads the sizes of the scores and iHH12 the scores, so the window
+    # of the largest mean differs between them.
+    for stat, mean_first in (("ihs", 10), ("ihh12", 8)):
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d) / f"a.{stat}.out"
+            rows = [f"1 {i} {1 + 2000 * i} {fill[stat]} {v:.6f}" for i, v in enumerate(z.flat)]
+            out.write_text("".join("\t".join(ln.split()) + "\n"
+                                   for ln in (heads[stat], *rows)))
+            first = {}
+            for rank, measure in (("share", "extreme_share"), ("mean", "mean_score"),
+                                  ("top", "max_score")):
+                houki_run(binary, "norm", f"--{stat}", "--files", str(out), "--qbins", "1",
+                          "--min-snps", "2", "--win-rank", rank)
+                wins = next(pathlib.Path(d).glob("*.windows"))
+                w = S.window_values(wins, stat)
+                perc = w["index"]["perc"]
+                top = [i for i, row in enumerate(w["rows"]) if row[perc] == "1"]
+                assert len(w["rows"]) == 12, len(w["rows"])
+                assert top == [int(np.argmax(w[measure]))], (stat, rank, top, list(w[measure]))
+                first[rank] = top[0]
+            assert first == {"share": 2, "mean": mean_first, "top": 5}, (stat, first)
+
+
+def the_preset_is_houkis_own(binary):
+    """`houki norm` has no --recommended, so the script holds what the preset
+    sets for a normalisation. Two scans' records, with and without the
+    preset, say the same."""
+    vcf = ROOT / "tests/fixtures/tiny.vcf"
+    norm_takes = S.houki_options(binary, ["norm"])
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        names = next(ln for ln in vcf.read_text().splitlines()
+                     if ln.startswith("#CHROM")).split("\t")[9:]
+        (d / "a.txt").write_text("\n".join(names[:10]) + "\n")
+        (d / "b.txt").write_text("\n".join(names[10:]) + "\n")
+        two = ["--pop", str(d / "a.txt"), "--ref-pop", str(d / "b.txt")]
+
+        def norm_of(name, *args):
+            houki_run(binary, str(vcf), *args, "--out", str(d / name))
+            rec = json.loads((d / f"{name}.settings.json").read_text())
+            return {st: S.without_defaults(e["norm_args"], binary)
+                    for st, e in rec["statistics"].items()}
+
+        def mine(raw, st):
+            args, norm = S.split_args(binary, raw)
+            return S.stat_norm_args({"houki_args_list": args, "norm_args_list": norm,
+                                     "norm_args": {}, "norm_takes": norm_takes}, st)
+
+        for flags, raw in ((["--ihs", "--nsl", "--ihh12"], ""),
+                           (["--ihs", "--nsl"], "--unphased"),
+                           (["--xpehh", "--xpnsl", "--rsb", *two], "")):
+            assert not any(norm_of("without", *flags, *raw.split()).values())
+            want = norm_of("with", *flags, *raw.split(), "--recommended")
+            for st, args in want.items():
+                assert mine(f"{raw} --recommended", st) == args, (st, raw, args)
+                assert mine(raw, st) == [], (st, raw)
+        # An option given beside the preset wins over its entry, in houki too.
+        for more in ("--win-rank share", "--win-rank top", "--density-norm", "--winsize 50000",
+                     "--no-windows"):
+            args = norm_of("beside", "--ihs", "--ihh12", "--recommended", *more.split())
+            for st in ("ihs", "ihh12"):
+                got = S.without_defaults(mine(f"--recommended {more}", st), binary)
+                assert sorted(got) == sorted(args[st]), (st, more, got, args[st])
+        # The record of your scan has the preset in it already, so an option
+        # that replaced it there is not undone.
+        cfg = {"houki_args_list": ["--recommended"], "norm_args_list": [],
+               "norm_args": {"ihh12": ["--density-norm"]}, "norm_takes": norm_takes}
+        assert S.stat_norm_args(cfg, "ihh12") == ["--density-norm"]
+
+
 def the_options_of_the_real_scan_are_split(binary):
     scan, norm = S.split_args(binary, "--cutoff 0.05 --unphased --winsize 200000 --qbins 5")
     assert scan == ["--cutoff", "0.05", "--unphased", "--winsize", "200000", "--qbins", "5"]
     assert norm == ["--winsize", "200000", "--qbins", "5"], norm
+    # The script reads the columns of the detail layout, so the layout of a
+    # scan does not reach its own `houki norm`.
+    for raw in ("--layout plain --qbins 5", "--qbins 5 --layout=plain"):
+        scan, norm = S.split_args(binary, raw)
+        assert scan == raw.split() and norm == ["--qbins", "5"], (scan, norm)
     for bad, says in (("--pop x.txt", "--pop"), ("--out x", "the script names"),
                       ("--threads 4", "--threads")):
         try:
@@ -422,6 +726,15 @@ def the_panel_is_read_from_stretches_along_the_chromosome(binary):
         assert spread["last_bp"] > 9_000_000, spread["last_bp"]
 
 
+def forget_the_rank(path: pathlib.Path) -> None:
+    """A settings record as houki wrote it before --win-rank."""
+    rec = json.loads(path.read_text())
+    for entry in rec["statistics"].values():
+        if entry.get("windows"):
+            del entry["windows"]["win_rank"]
+    path.write_text(json.dumps(rec))
+
+
 def houki_run(binary, *args):
     r = subprocess.run([binary, *args, "--threads", "1"], capture_output=True, text=True)
     assert r.returncode == 0, (args, r.stderr)
@@ -490,6 +803,22 @@ def the_settings_of_both_sides_are_compared_from_their_records(binary):
         assert any("ihs: your scan has --cutoff 0.1 and the simulated regions 0.05" in s
                    for s in said), said
         assert not any("ihh12: your scan has --cutoff" in s for s in said), said
+        # What ranks the windows is named by its option.
+        scan("--win-rank", "top")
+        compare()
+        assert len(said) == 2, said
+        for st in ("ihs", "ihh12"):
+            assert any(f"{st}: your scan has --win-rank top and the simulated regions share" in s
+                       and '--houki-args "--win-rank top"' in s for s in said), (st, said)
+        # A houki without --win-rank ranked by the share and did not say so,
+        # on either side.
+        scan()
+        for path in (mine / "panel.settings.json",
+                     *(theirs / f"r0000.{st}.settings.json" for st in
+                       ("ihs.out.100bins.norm", "ihh12.out.norm"))):
+            forget_the_rank(path)
+            compare()
+            assert len(said) == 1 and "agree on" in said[0], (path, said)
         # A statistic you scanned but did not ask this null for is left alone.
         scan("--h12-window", "200")
         compare()
@@ -582,9 +911,10 @@ def the_scans_record_gives_the_statistics_and_the_options(binary):
         assert r.returncode == 0 and "houki --maf 0.01\n" in r.stderr, r.stderr
 
 
-def windows_ranked_by_their_mean_are_named(binary):
-    """The cutoffs cover a window's share and largest score, not its mean, so
-    a statistic whose windows are ranked by mean is named, once, and no other."""
+def the_measure_that_ranks_the_windows_is_named(binary):
+    """One line of the settings says which statistics have their windows
+    ranked by which measure, from the scan's record and the options given
+    here."""
     with tempfile.TemporaryDirectory() as d:
         d = pathlib.Path(d)
         vcf = d / "panel.vcf"
@@ -597,29 +927,53 @@ def windows_ranked_by_their_mean_are_named(binary):
                      "--length", "1000000", "--replicates", "2", "--dry-run",
                      *(["--scan-output", str(scan)] if scan else []), *args])
             assert r.returncode == 0, r.stderr
-            said = [s for s in r.stderr.splitlines() if "by their mean" in s]
-            assert all(s.startswith("  ! ") for s in said), said
-            return [s[4:].split(":")[0] for s in said]
+            assert "  ! " not in r.stderr, r.stderr
+            said = [s for s in r.stderr.splitlines() if "ranked by" in s]
+            assert all(s.startswith("  windows        ranked by ") for s in said), said
+            assert len(said) < 2, said
+            return said[0].split("ranked ")[1] if said else None
 
         scan = d / "scan"
         scan.mkdir()
-        houki_run(binary, str(vcf), "--ihs", "--ihh12", "--recommended", "--out",
-                  str(scan / "panel"))
-        assert named(scan) == ["ihh12"]
-        assert named(scan, "--houki-args", "--win-rank share") == []
-        assert named(scan, "--houki-args", "--win-rank=mean") == ["ihs", "ihh12"]
+        houki_run(binary, str(vcf), "--ihs", "--nsl", "--ihh12", "--h12", "--recommended",
+                  "--out", str(scan / "panel"))
+        thin = ("--no-thin",)
+        assert named(scan, *thin) == (
+            "by their mean score for ihh12, by their share of extreme loci for ihs, nsl")
+        assert named(scan, *thin, "--houki-args", "--win-rank share") == (
+            "by their share of extreme loci for ihs, nsl, ihh12")
+        assert named(scan, *thin, "--houki-args", "--win-rank=mean") == (
+            "by their mean score for ihs, nsl, ihh12")
+        # The `ranked` column of windows.tsv speaks of your own scan. An
+        # option given here ranks the simulated regions another way, and the
+        # scan's windows stay ranked as its record says.
+        cfg = {"scan_output": str(scan), "houki_args_list": [],
+               "norm_args": {"ihh12": S.record_entry(str(scan), "ihh12")["norm_args"]},
+               "norm_args_list": ["--win-rank", "share"],
+               "norm_takes": S.houki_options(binary, ["norm"])}
+        assert S.window_rank(cfg, "ihh12") == "share"
+        assert S.ranked_measure(cfg, "ihh12") == "mean_score"
+        assert S.ranked_measure({**cfg, "scan_output": None}, "ihh12") == "extreme_share"
+        # H12 has one measure, so there is nothing to say, and without
+        # windows there is nothing to rank.
+        assert named(scan, "--stats", "h12") is None
         # Without a record the options are the ones given here.
-        every = "ihs,nsl,ihh12"
-        assert named(None, "--stats", every) == []
-        assert named(None, "--stats", every, "--houki-args",
-                     "--win-rank mean") == ["ihs", "nsl", "ihh12"]
+        every = ("--stats", "ihs,nsl,ihh12", *thin)
+        assert named(None, *every) == "by their share of extreme loci for ihs, nsl, ihh12"
+        assert named(None, *every, "--houki-args", "--win-rank top") == (
+            "by their largest score for ihs, nsl, ihh12")
+        assert named(None, *every, "--houki-args", "--recommended") == (
+            "by their mean score for ihh12, by their share of extreme loci for ihs, nsl")
+        assert named(None, "--stats", "ihs,nsl", "--houki-args", "--unphased --recommended") == (
+            "by their mean score for ihs, nsl")
+        assert named(None, *every, "--houki-args", "--recommended --no-windows") is None
         # The record of an unphased scan with --recommended names the mean for
         # both of its scores.
         unphased = d / "unphased"
         unphased.mkdir()
         houki_run(binary, str(vcf), "--ihs", "--nsl", "--unphased", "--recommended", "--out",
                   str(unphased / "panel"))
-        assert len(named(unphased)) == 2
+        assert named(unphased) == "by their mean score for ihs, nsl"
 
 
 def a_statistic_without_a_null_is_named(binary):
@@ -655,6 +1009,60 @@ def a_statistic_without_a_null_is_named(binary):
         assert r.returncode == 2 and "--stats is missing" in r.stderr, r.stderr
 
 
+def window_columns(stat: str) -> tuple:
+    """Each measure of a statistic with the column of the scan's own window
+    file it is read from and the sign it is read with."""
+    if stat in S.TWO_POP:
+        return (("extreme_share", "frac_top", 1), ("max_score", "top_score", 1),
+                ("mean_score", "mean_norm", 1), ("extreme_share_bottom", "frac_bottom", 1),
+                ("max_score_bottom", "bottom_score", -1),
+                ("mean_score_bottom", "mean_norm", -1))
+    mean = "mean_norm" if stat == "ihh12" else "mean_abs_norm"
+    return (("extreme_share", "frac_extreme", 1), ("max_score", "score", 1),
+            ("mean_score", mean, 1))
+
+
+def windows_table_is_right(out: pathlib.Path, scan: pathlib.Path, ranked: dict) -> None:
+    """cutoffs.tsv and windows.tsv of a run hold every measure of a
+    statistic's windows, with the values of the scan's own columns, and
+    `ranked` marks the measure given for each, in both tails where a
+    statistic has two."""
+    head, rows = S.table(out / "cutoffs.tsv")
+    for st in ranked:
+        want = list(S.window_measures(st))
+        for rate in ("0.01", "0.001"):
+            got = [r[2] for r in rows if r[0] == st and r[1] == "window" and r[3] == rate]
+            assert got == want, (st, rate, got)
+    text = (out / "windows.tsv").read_text()
+    assert "# ranked is yes in the rows of the measure" in text, text[:600]
+    head, rows = S.table(out / "windows.tsv")
+    assert head == ["statistic", "chr", "start", "end", "n_snps", "measure", "value", "p",
+                    "ranked"], head
+    assert rows and all(0 < float(r[7]) <= 1 for r in rows), rows[:5]
+    assert {r[0] for r in rows} == set(ranked), {r[0] for r in rows}
+    for st, measure in ranked.items():
+        want = sorted(S.window_measures(st))
+        yes = {measure, measure + "_bottom"} & set(want)
+        mine = [r for r in rows if r[0] == st]
+        assert sorted({r[5] for r in mine}) == want, mine[:5]
+        assert {(r[5], r[8]) for r in mine} == {(m, "yes" if m in yes else "no")
+                                                for m in want}, (st, mine[:5])
+        (_, wins), = S.scan_files(str(scan), st)
+        head, own = S.table(wins)
+        own = [dict(zip(head, r)) for r in own]
+        if st in S.TWO_POP:
+            # houki ranks both tails of a window together, which is what lets
+            # the two tails be read over the same windows.
+            assert all((int(r["perc_top"]) < 0) == (int(r["perc_bottom"]) < 0) for r in own), st
+            own = [r for r in own if int(r["perc_top"]) >= 0]
+        else:
+            own = [r for r in own if int(r["perc"]) >= 0]
+        for m, col, sign in window_columns(st):
+            assert ([(r[1], r[2], r[3], r[4], float(r[6])) for r in mine if r[5] == m]
+                    == [(r["chr"], r["start"], r["end"], r["n_snps"], sign * float(r[col]))
+                        for r in own]), (st, m)
+
+
 def a_run_from_the_record_normalises_as_the_scan_did(binary):
     """The whole way: a scan with --recommended, whose iHH12 is standardised
     with the marker density, and a null made from its record alone. The
@@ -685,6 +1093,9 @@ def a_run_from_the_record_normalises_as_the_scan_did(binary):
         assert saved["stats"] == ["ihs", "ihh12"], saved["stats"]
         assert saved["houki_args"] == "--recommended", saved["houki_args"]
         assert "--density-norm" in saved["norm_args"]["ihh12"], saved["norm_args"]
+        # Both files hold the three measures, and the one that ranks the
+        # windows is each statistic's own.
+        windows_table_is_right(out, scan, {"ihs": "extreme_share", "ihh12": "mean_score"})
         # The second call, from the saved settings, simulates nothing.
         r = run(["--params", str(out / "params.json"), "--out", str(out), "--houki", binary,
                  "--scan-output", str(scan)])
@@ -709,6 +1120,103 @@ def a_run_from_the_record_normalises_as_the_scan_did(binary):
         r = run(["--params", str(out / "params.json"), "--out", str(out), "--houki", binary])
         assert r.returncode == 0 and "reusing the 2 regions" in r.stderr, r.stderr
         assert (out / "sim" / "r0000.ihh12.out.density.norm").exists()
+
+
+def the_regions_are_normalised_by_the_preset_and_in_detail(binary):
+    """Without a settings record, --recommended in --houki-args reaches the
+    normalisation of the regions, as it would in a scan, and --layout plain
+    leaves them the columns the script reads."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=20, rows=3000, missing=0.0, gq=(99,))
+        (d / "const.yaml").write_text(CONST)
+        out = d / "null"
+        r = run(["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                 "--rec", "1e-8", "--out", str(out), "--houki", binary, "--length", "1000000",
+                 "--replicates", "2", "--seed", "3", "--threads", "2", "--no-thin",
+                 "--stats", "ihs,ihh12", "--houki-args", "--recommended --layout plain"])
+        assert r.returncode == 0, r.stderr
+        entry = S.sim_entry([str(out / "sim/r0000")], "ihh12")
+        assert entry["norm"]["density_norm"] and entry["windows"]["win_rank"] == "mean", entry
+        entry = S.sim_entry([str(out / "sim/r0000")], "ihs")
+        assert entry["windows"]["win_rank"] == "share", entry
+        # The scan's own output is plain, as asked.
+        assert S.table(out / "sim/r0000.ihs.out")[0] == [
+            "chr", "id", "pos", "freq", "ihh1", "ihh0", "ihs"]
+        for st in ("ihs", "ihh12"):
+            wins = list((out / "sim").glob(f"r*.{st}.out.*windows"))
+            assert len(wins) == 2, wins
+            for f in wins:
+                assert {"mean_norm", "mean_abs_norm"} <= set(S.table(f)[0]), f
+        _, rows = S.table(out / "cutoffs.tsv")
+        assert {(r[0], r[3]) for r in rows if r[2] == "mean_score"} == {
+            (st, rate) for st in ("ihs", "ihh12") for rate in ("0.01", "0.001")}, rows
+
+
+def a_scan_without_the_mean_is_told_how_to_write_it(binary):
+    """A window file of --layout plain has no column for the mean. Where the
+    mean ranks the windows the run warns before it simulates, with the
+    command that writes the file again as the scan did, and the next call
+    keeps the regions. Where another measure ranks them it is a remark."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=20, rows=3000, missing=0.0, gq=(99,))
+        (d / "const.yaml").write_text(CONST)
+        scan = d / "scan"
+        scan.mkdir()
+        houki_run(binary, str(vcf), "--ihs", "--ihh12", "--recommended", "--winsize", "50000",
+                  "--layout", "plain", "--out", str(scan / "panel"))
+        args = ["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                "--rec", "1e-8", "--out", str(d / "null"), "--houki", binary, "--length",
+                "1000000", "--replicates", "2", "--seed", "3", "--threads", "2", "--no-thin",
+                "--scan-output", str(scan)]
+
+        def means():
+            _, rows = S.table(d / "null/windows.tsv")
+            assert {r[0] for r in rows} == {"ihs", "ihh12"}
+            return {r[0] for r in rows if r[5] == "mean_score"}
+
+        r = run(args)
+        assert r.returncode == 0, r.stderr
+        said = r.stderr.splitlines()
+        at = next(i for i, s in enumerate(said) if s.startswith("  ! ihh12: "))
+        assert at < said.index("timing"), r.stderr
+        assert "mean" in said[at] and "--layout plain" in said[at], said[at]
+        command = said[at + 1].strip()
+        assert command == (f"{binary} norm --ihh12 --files {scan / 'panel.ihh12.out'} "
+                           "--density-norm --winsize 50000 --win-rank mean"), command
+        assert "keeps its regions" in said[at + 2], said[at + 2]
+        assert not any(s.startswith("  ! ihs: your") for s in said), r.stderr
+        # Each statistic is spoken of once.
+        note = [i for i, s in enumerate(said) if "no mean_score rows" in s]
+        assert len(note) == 1 and said[note[0]].startswith("  ihs: "), r.stderr
+        assert note[0] > said.index("comparing your own windows with the null"), r.stderr
+        assert means() == set()
+
+        done = subprocess.run(shlex.split(command), capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        r = run(args)
+        assert r.returncode == 0 and "reusing the 2 regions" in r.stderr, r.stderr
+        assert "  ! ihh12: your" not in r.stderr and "agree on" in r.stderr, r.stderr
+        assert means() == {"ihh12"}
+
+        # Without the output there is no command to give, and without a record
+        # the script does not know the scan's options. Both are said.
+        houki_run(binary, str(vcf), "--ihs", "--ihh12", "--recommended", "--winsize", "50000",
+                  "--layout", "plain", "--out", str(scan / "panel"))
+        cfg = {"scan_output": str(scan), "stats": ["ihs", "ihh12"], "houki": binary,
+               "houki_args_list": ["--recommended"], "norm_args_list": [], "norm_args": {},
+               "norm_takes": S.houki_options(binary, ["norm"])}
+        assert S.without_the_mean(cfg, "ihs") is None
+        assert command in S.without_the_mean(cfg, "ihh12")
+        (scan / "panel.ihh12.out").unlink()
+        assert "scan again without --layout plain" in S.without_the_mean(cfg, "ihh12").lower()
+        for f in scan.glob("*.settings.json"):
+            f.unlink()
+        told = S.without_the_mean(cfg, "ihh12")
+        assert "houki norm --ihh12 --files ..." in told and "options" in told, told
 
 
 def a_second_call_reuses_the_regions(binary):
@@ -786,10 +1294,13 @@ def there_are_two_help_pages(binary):
     # The short page points at the long one and shows one example.
     assert "--help" in short.stdout and "simnull.py --vcf" in short.stdout
     # The long page explains what the short one only names.
-    for says in ("cutoffs.tsv holds one row", "jackknife error", "references",
+    for says in ("cutoffs.tsv holds one row", "jackknife error", "references", "mean_score",
                  "SMCK(1)", "docs/setup.md", "research.md 3.40"):
         assert says in long.stdout, (says, "missing from the long page")
         assert says not in short.stdout, (says, "on the short page")
+    # A cutoff is reached, as p counts it: a share's can be 1.
+    assert "reaches the window cutoff" in " ".join(long.stdout.split())
+    assert "exceeds" not in long.stdout
     # No arguments: the short page, and not a success, as houki does.
     bare = run([])
     assert bare.returncode == 2, bare.returncode
@@ -1181,6 +1692,8 @@ def a_small_run_gives_cutoffs_and_repeats_itself(binary):
         assert r.returncode == 0, r.stderr
         assert (out / "cutoffs.tsv").exists() and (out / "params.json").exists()
         assert (out / "simnull.log").exists() and not (out / "windows.tsv").exists()
+        assert "# the score a neutral locus or window reaches with probability `rate`," in (
+            out / "cutoffs.tsv").read_text()
         assert not list((out / "sim").glob("*.vcf")), "the simulated VCFs should be deleted"
         rows = {}
         for line in (out / "cutoffs.tsv").read_text().splitlines():
@@ -1202,12 +1715,32 @@ def a_small_run_gives_cutoffs_and_repeats_itself(binary):
         log = (out / "simnull.log").read_text()
         assert "constant" not in log  # no claim the script cannot make
         assert "research.md 3.34" in log and "1% cutoff" in log
+        # One line per statistic and rate for its window measures together.
+        said = [s for s in log.splitlines() if "noisy" in s and " window " in s]
+        assert len(said) == 4, said
+        assert all("extreme_share, max_score and mean_score" in s for s in said), said
         # params.json carries every setting, and a rerun from it repeats the
         # numbers exactly.
         saved = json.loads((out / "params.json").read_text())
         assert saved["settings"]["mu"] == 2.5e-8 and saved["settings"]["seed"] == 11
         assert saved["settings"]["stats"] == ["ihs", "nsl"]
         assert saved["panel"]["samples"] == [f"s{i}" for i in range(20)]
+        # It also counts the null's windows beyond each 1% cutoff and those of
+        # them with the fewest loci, as the window files have them.
+        assert set(saved["beyond_cutoff"]) == {"ihs", "nsl"}, saved["beyond_cutoff"]
+        for st in ("ihs", "nsl"):
+            wins = [w for f in sorted((out / "sim").glob(f"r*.{st}.out.*windows"))
+                    for w in [dict(zip(S.table(f)[0], r)) for r in S.table(f)[1]]
+                    if int(w["perc"]) >= 0]
+            n = [int(w["n_snps"]) for w in wins]
+            few = np.quantile(n, 0.1)
+            for m, col in (("extreme_share", "frac_extreme"), ("max_score", "score"),
+                           ("mean_score", "mean_abs_norm")):
+                x = [float(w[col]) for w in wins]
+                past = [k for k, v in zip(n, x) if v > np.quantile(x, 0.99)]
+                assert saved["beyond_cutoff"][st][m] == {
+                    "beyond": len(past), "sparsest": sum(k <= few for k in past),
+                    "tenth": sum(k <= few for k in n), "windows": len(n)}, (st, m)
         again = d / "null2"
         r = run(["--params", str(out / "params.json"), "--out", str(again),
                  "--houki", binary, "--threads", "3"])
@@ -1401,6 +1934,41 @@ def two_populations_are_sampled_for_the_xp_statistics(binary):
         assert ("xpehh", "window", "max_score") in got, got
 
 
+def both_tails_of_a_window_get_a_cutoff(binary):
+    """A two-population run end to end: houki ranks a window in each tail, and
+    the null gives both tails a cutoff and every window of the scan a p for
+    each of the six measures."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=16, rows=3000, missing=0.0, gq=(99,))
+        (d / "two.yaml").write_text(SPLIT)
+        pop, ref = d / "pop.txt", d / "ref.txt"
+        pop.write_text("\n".join(f"s{i}" for i in range(8)) + "\n")
+        ref.write_text("\n".join(f"s{i}" for i in range(8, 16)) + "\n")
+        scan = d / "scan"
+        scan.mkdir()
+        houki_run(binary, str(vcf), "--xpehh", "--pop", str(pop), "--ref-pop", str(ref),
+                  "--out", str(scan / "panel"))
+        out = d / "null"
+        r = run(["--vcf", str(vcf), "--pop", str(pop), "--ref-pop", str(ref),
+                 "--demes", str(d / "two.yaml"), "--deme", "A,B", "--mu", "2.5e-8",
+                 "--rec", "1e-8", "--stats", "xpehh", "--out", str(out), "--houki", binary,
+                 "--length", "1000000", "--replicates", "2", "--seed", "3", "--threads", "2",
+                 "--scan-output", str(scan)])
+        assert r.returncode == 0, r.stderr
+        windows_table_is_right(out, scan, {"xpehh": "extreme_share"})
+        # The 1% cutoffs of the two tails are of the same pool of windows and
+        # are reported one after the other.
+        _, cut = S.table(out / "cutoffs.tsv")
+        at = {r[2]: (float(r[4]), int(r[6])) for r in cut
+              if r[0] == "xpehh" and r[1] == "window" and r[3] == "0.01"}
+        assert len(at) == 6, at
+        assert len({n for _, n in at.values()}) == 1, at
+        said = [s for s in r.stderr.splitlines() if "mean_score_bottom" in s]
+        assert said, r.stderr
+
+
 def your_own_windows_get_an_empirical_p(binary):
     """With --scan-output, every window of the user's own scan is placed
     against the null's windows."""
@@ -1419,12 +1987,7 @@ def your_own_windows_get_an_empirical_p(binary):
                  "--length", "1000000", "--replicates", "2", "--seed", "3", "--threads", "2",
                  "--scan-output", str(scan)])
         assert r.returncode == 0, r.stderr
-        head, rows = S.table(out / "windows.tsv")
-        assert head == ["statistic", "chr", "start", "end", "n_snps", "measure", "value", "p"]
-        assert rows, "no windows written"
-        ps = [float(r[-1]) for r in rows]
-        assert ps and all(0 < p <= 1 for p in ps), ps[:5]
-        assert {r[5] for r in rows} == {"extreme_share", "max_score"}
+        windows_table_is_right(out, scan, {"ihs": "extreme_share"})
         assert "agree on" in r.stderr or "could not be checked" in r.stderr, r.stderr
         # An empty directory names what is missing.
         r = run(["--params", str(out / "params.json"), "--out", str(d / "n2"), "--houki", binary,
@@ -1970,13 +2533,21 @@ def main():
         lambda: the_default_maf_changes_nothing(binary),
         lambda: rare_sites_kept_in_the_panel_need_no_thinning(binary),
         lambda: windows_without_a_score_are_left_out(binary),
+        the_measures_of_a_window_follow_its_statistic,
+        the_windows_beyond_a_cutoff_are_placed_by_their_locus_count,
+        a_cutoff_set_by_the_sparsest_windows_is_named,
+        too_few_values_are_named_once_per_level,
+        lambda: the_measures_follow_houkis_own_ranking(binary),
+        lambda: the_preset_is_houkis_own(binary),
         lambda: the_options_of_the_real_scan_are_split(binary),
         lambda: the_panel_is_read_from_stretches_along_the_chromosome(binary),
         lambda: the_settings_of_both_sides_are_compared_from_their_records(binary),
         lambda: the_scans_record_gives_the_statistics_and_the_options(binary),
-        lambda: windows_ranked_by_their_mean_are_named(binary),
+        lambda: the_measure_that_ranks_the_windows_is_named(binary),
         lambda: a_statistic_without_a_null_is_named(binary),
         lambda: a_run_from_the_record_normalises_as_the_scan_did(binary),
+        lambda: the_regions_are_normalised_by_the_preset_and_in_detail(binary),
+        lambda: a_scan_without_the_mean_is_told_how_to_write_it(binary),
         lambda: a_second_call_reuses_the_regions(binary),
         lambda: there_are_two_help_pages(binary),
         lambda: the_map_reaches_the_scans_only_when_asked(binary),
@@ -1994,6 +2565,7 @@ def main():
         lambda: a_run_that_phased_its_own_genotypes_is_refused(binary),
         lambda: the_human_profile_is_stdpopsims_out_of_africa(binary),
         lambda: two_populations_are_sampled_for_the_xp_statistics(binary),
+        lambda: both_tails_of_a_window_get_a_cutoff(binary),
         lambda: your_own_windows_get_an_empirical_p(binary),
         lambda: options_at_their_defaults_are_left_out(binary),
         lambda: a_scan_in_parts_is_read_whole(binary),

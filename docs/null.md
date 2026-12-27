@@ -195,19 +195,47 @@ phasing, as the mean 10^(−GQ/10), and pass it as `--error-rate`.
 | `se` | the jackknife error of the cutoff over the regions |
 | `n` | the number of values behind it |
 
-A locus of your own scan counts as extreme when its |z| exceeds the locus
-cutoff, and a window when its measure exceeds the window cutoff.
-`extreme_share` is a window's share of loci beyond houki's `--crit-val` and
-`max_score` its largest score. There is no cutoff for a window's mean score,
-so where your scan ranks windows by it (`--win-rank mean`, which
-`--recommended` sets for iHH12 and unphased iHS and nSL), `p` does not follow
-that order. `--win-rank share` or `top` gives an order the cutoffs match, and
-the run says when this applies.
+A locus of your own scan counts as extreme when its |z| reaches the locus
+cutoff, and a window when its measure reaches the window cutoff. A window has
+three measures, one for each way houki can rank windows, and for a statistic
+of two populations it has them in each of its two tails.
 
-`windows.tsv`, written with `--scan-output`, places every window of your own
-scan against the null: `p` is the share of neutral windows that reach its
-value. Windows overlap and are correlated, so `p` is not corrected for
-multiple testing.
+| `measure` | what it is | `--win-rank` |
+|---|---|---|
+| `extreme_share` | the share of its loci beyond `--crit-val` | `share` |
+| `mean_score` | the mean of its scores | `mean` |
+| `max_score` | its largest score | `top` |
+
+For iHS and nSL the mean and the largest score are taken of the sizes of the
+scores, for iHH12 of the scores with their sign. XP-EHH, XP-nSL and Rsb rank
+a window in each of its two tails, so the three measures above describe the
+top tail and three more the bottom one: `extreme_share_bottom`, the share of
+the window's loci below the lower cutoff, `max_score_bottom`, its smallest
+score, and `mean_score_bottom`, the mean. The two scores are read with their
+sign turned, so that a larger value is the more extreme one in every measure,
+as houki's own ranking has it. H12 has one measure, `h12`. A share's cutoff
+can be 1, and more neutral windows may then reach it than the rate says. A
+window's `p` counts all of them.
+
+`windows.tsv`, written with `--scan-output`, places every ranked window of
+your own scan against the null, in one row per measure. `p` is the share of
+neutral windows that reach its value, and `ranked` is `yes` in the rows of
+the measure your scan ranked its windows by, for a statistic of two
+populations in those of both its tails. Those are the rows to read.
+After `--recommended` they are the `mean_score` rows for iHH12 and for
+unphased iHS and nSL, and the `extreme_share` rows for the other statistics.
+Windows overlap and are correlated, so `p` is not corrected for multiple
+testing.
+
+houki's own rank of a window, `perc`, and this `p` answer different
+questions. `perc` ranks a window among the windows of your genome with a
+similar number of loci, so some windows are always ranked 1. `p` places it
+among all neutral windows, whatever their number of loci. A window ranked 1
+therefore need not have a small `p`.
+
+The mean needs the default `--layout detail` in your own scan. Where the mean
+ranks your windows and their file does not hold it, the run prints the
+`houki norm` command that writes the file again.
 
 A scan that was split into parts, by chromosome or by region, is read
 whole. Every part in the directory that was scanned and normalised with the
@@ -234,7 +262,9 @@ panel and on the null, and their ratio. A ratio above three means the null's
 haplotypes are far shorter than your panel's, so the demography does not
 fit. The run says so, and what that costs each statistic.
 
-`params.json` holds every setting, so `--params` repeats the run, and
+`params.json` holds every setting, so `--params` repeats the run. Under
+`beyond_cutoff` it counts the neutral windows beyond each 1% window cutoff
+and how many of those are among the tenth with the fewest loci.
 `simnull.log` holds what the run printed.
 
 A later call into the same output directory costs no simulation as long as
@@ -271,6 +301,13 @@ which compared the script's cutoffs with two real panels.
   regions of 10 Mb already give a stable 1% locus cutoff. A window cutoff is
   still moving at ten, and 0.1% levels need about ten times as much again.
   The run says when too few values sit beyond a cutoff.
+- **A window cutoff is one number for every locus count.** Among neutral
+  windows the ones with the fewest loci pass it more often than the nominal
+  rate and the ones with the most almost never, for the mean as for the
+  share. The run warns when nearly every neutral window beyond a cutoff is
+  one of the sparsest, as thinning to a panel with long gaps between markers
+  can make them. The `p` of a window with many loci then says little
+  ([Section 3.50](research.md#350-a-cutoff-for-a-windows-mean-score)).
 - **iHH12 and H12 need a demography whose haplotype lengths fit the panel.**
   They are absolute measures, so a null whose haplotypes are far shorter than
   the panel's carries that difference straight into the cutoff. iHS, nSL,
@@ -281,7 +318,9 @@ which compared the script's cutoffs with two real panels.
 - **Thinning reproduces the panel's spacing, gaps without markers
   included.** Where the null's haplotypes are much shorter than the panel's,
   the few loci next to such a gap then set iHH12's cutoff. `--no-thin` turns
-  it off.
+  it off. The other statistics of the run are thinned with iHH12, and a run
+  of their own without it (`--stats`, another `--out`) gives them an
+  unthinned null.
 - **A genetic map with stretches of almost no recombination raises the window
   measures.** The simulated haplotypes always carry this, and the scores
   carry it only when the scan is on the map. `--map-floor` limits what such a
