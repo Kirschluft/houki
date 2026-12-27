@@ -623,10 +623,28 @@ houki norm --ihs --files chr1.ihs.out chr2.ihs.out          # chrN.ihs.out.100bi
 ```
 
 `houki norm` takes one of `--ihs`, `--nsl`, `--xpehh`, `--xpnsl`, `--rsb`
-and `--ihh12`, plus the normalisation and window options above. It reads
-houki's and selscan's `.out` files, plain or gzip-compressed, and writes
-its log to `<first normalised file>.log` unless `--log` names another
-file. The result matches a single run up to the six printed decimals.
+and `--ihh12`, plus the normalisation and window options above and
+`--recommended`. It reads houki's and selscan's `.out` files, plain or
+gzip-compressed, and writes its log to `<first normalised file>.log` unless
+`--log` names another file. It reads scores printed with six decimals, so
+its normalised scores match a single run's up to the sixth decimal, and up
+to the fifth for iHH12 with `--density-norm`.
+
+Part of what `--recommended` sets belongs to the normalisation, so a split
+run of a scan with `--recommended` gives the option to `houki norm` too.
+
+```sh
+houki --ihh12 genome.vcf.gz --chrom 1 --recommended --no-norm --out chr1
+houki --ihh12 genome.vcf.gz --chrom 2 --recommended --no-norm --out chr2
+houki norm --ihh12 --recommended --files chr1.ihh12.out chr2.ihh12.out
+```
+
+`houki norm` then uses `--density-norm` and `--win-rank mean` for iHH12,
+and `--win-rank mean` for unphased iHS and nSL. An option given on the
+command line overrides its entry. The outputs of unphased iHS and nSL look
+like the phased ones, so `houki norm` learns which they are from the
+settings records beside the inputs. Without them it applies nothing to iHS
+and nSL, and says so.
 
 In each file, a chromosome's rows must form one block sorted by position,
 as houki writes them. `--no-windows` reads them in any order. A row whose

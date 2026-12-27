@@ -8,6 +8,12 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `houki norm --recommended` applies the entries of the preset that belong
+  to the normalisation: `--density-norm` and `--win-rank mean` for iHH12,
+  and `--win-rank mean` for unphased iHS and nSL, which it recognises from
+  the settings records beside the inputs. The report lists what was applied.
+  Where the records say the scan had `--recommended` and `houki norm` lacks
+  one of its entries, a hint names it.
 - `--win-rank share|mean|top` sets what ranks a window: the share of its
   loci that are extreme (the default), the mean of their scores, or the
   largest score. The window file keeps its columns and only `perc`, `perc_pos`
@@ -107,6 +113,10 @@ every benchmark, measured again after the changes below.
 
 ### Fixed
 
+- A run split into scans with `--recommended --no-norm` and `houki norm`
+  lost the preset's normalisation without a word. iHH12 was standardised
+  without `--density-norm` into `.norm` in place of `.density.norm`.
+  `houki norm --recommended` keeps it.
 - The report's "nSL reach" no longer wraps around for a huge
   `--max-extend-nsl`.
 - `houki norm` starts the windows of a scan made with `--region` at the

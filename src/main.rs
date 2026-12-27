@@ -416,6 +416,16 @@ impl Setting {
         }
     }
 
+    /// Whether it sets something of the normalisation, where windows are
+    /// written if `windows`.
+    fn of_norm(self, windows: bool) -> bool {
+        match self {
+            Setting::DensityNorm => true,
+            Setting::WinRank(_) => windows,
+            _ => false,
+        }
+    }
+
     /// As typed: "--cutoff 0.1".
     fn flag(self) -> String {
         match self {
@@ -441,6 +451,19 @@ const RECOMMENDED: &[(Key, Setting)] = &[
     (Key::UnphasedIhs, Setting::WinRank(Measure::Mean)),
     (Key::UnphasedNsl, Setting::WinRank(Measure::Mean)),
 ];
+
+/// The report's `recommended` row: the entries applied, by statistic.
+fn applied_row(applied: Vec<(Key, Setting)>) -> String {
+    let applied: Vec<String> = applied
+        .into_iter()
+        .map(|(k, s)| format!("{} {}", k.label(), s.flag()))
+        .collect();
+    if applied.is_empty() {
+        "nothing for these statistics and options".into()
+    } else {
+        applied.join(", ")
+    }
+}
 
 /// Which options the command line gave, and whether --recommended is on.
 #[derive(Clone, Debug, Default)]
@@ -573,6 +596,14 @@ impl Given {
         } else {
             Vec::new()
         }
+    }
+
+    /// The entries of the normalisation --recommended applies to `key`, in
+    /// a run or `houki norm` that ranks windows if `windows`.
+    fn applied_norm(&self, key: Key, windows: bool) -> Vec<Setting> {
+        let mut applied = self.applied(key);
+        applied.retain(|s| s.of_norm(windows));
+        applied
     }
 
     /// The entries left at the default for `key`, for the report's hints.
@@ -1156,6 +1187,15 @@ struct NormCommand {
     /// Files written at once [default: the physical cores]
     #[arg(long, value_name = "N")]
     threads: Option<usize>,
+    /// Use the normalisation settings docs/setup.md recommends
+    ///
+    /// iHH12: --density-norm and --win-rank mean. Unphased iHS and nSL:
+    /// --win-rank mean, where the settings records beside the inputs say the
+    /// scan was unphased. The other statistics keep the defaults. An option
+    /// given on the command line overrides its entry. The report lists what
+    /// was applied. Give it where the scan had --recommended.
+    #[arg(long)]
+    recommended: bool,
     #[command(flatten)]
     norm: NormOptions,
     #[command(flatten)]
@@ -1548,26 +1588,24 @@ impl Args {
 
     /// What --recommended changed, for the report: "iHS --cutoff 0.1, ...".
     fn recommended(&self) -> String {
-        let applied: Vec<String> = self
-            .keys()
-            .into_iter()
-            .flat_map(|k| {
-                self.given
-                    .applied(k)
-                    .into_iter()
-                    .filter(|s| match s {
-                        Setting::DensityNorm => !self.norm.no_norm,
-                        Setting::WinRank(_) => !self.norm.no_norm && !self.norm.windows.no_windows,
-                        _ => true,
-                    })
-                    .map(move |s| format!("{} {}", k.label(), s.flag()))
-            })
-            .collect();
-        if applied.is_empty() {
-            "nothing for these statistics and options".into()
-        } else {
-            applied.join(", ")
-        }
+        let windows = !self.norm.windows.no_windows;
+        applied_row(
+            self.keys()
+                .into_iter()
+                .flat_map(|k| {
+                    self.given
+                        .applied(k)
+                        .into_iter()
+                        .filter(|s| match s {
+                            Setting::DensityNorm | Setting::WinRank(_) => {
+                                !self.norm.no_norm && s.of_norm(windows)
+                            }
+                            _ => true,
+                        })
+                        .map(move |s| (k, s))
+                })
+                .collect(),
+        )
     }
 
     /// The run's spec: its reads, statistics and outputs; an error is a
@@ -2073,8 +2111,14 @@ impl Args {
 /// `main` does before it writes a file. The fuzz target `cli`
 /// (`fuzz/fuzz_targets/cli.rs`) runs it on arbitrary command lines.
 enum Start {
-    Norm(Box<NormFilesSpec>),
+    Norm(Box<NormStart>),
     Scan(Box<ScanStart>),
+}
+
+/// `houki norm`: its spec, and what its command line gave.
+struct NormStart {
+    spec: NormFilesSpec,
+    given: Given,
 }
 
 /// A scan: its options, its spec and the threads it was built for.
@@ -2093,8 +2137,12 @@ fn start(matches: &ArgMatches, found: &Cores) -> Result<Start, StartError> {
     args.given = Given::new(matches);
     if let Some(Command::Norm(cmd)) = args.command {
         let threads = cmd.threads.unwrap_or(found.default_threads()).max(1);
-        return norm_spec(cmd, threads)
-            .map(|s| Start::Norm(Box::new(s)))
+        let given = matches
+            .subcommand_matches("norm")
+            .map(Given::new)
+            .unwrap_or_default();
+        return norm_spec(cmd, &given, threads)
+            .map(|spec| Start::Norm(Box::new(NormStart { spec, given })))
             .map_err(StartError::Usage);
     }
     // Nothing is computed unless a statistic is asked for: the help lists them.
@@ -2154,7 +2202,7 @@ fn main() {
     // The physical cores (src/cores.rs): hyperthreads add little to the scan.
     let found = Cores::detect();
     let s = match start(&matches, &found) {
-        Ok(Start::Norm(spec)) => std::process::exit(norm_files(*spec)),
+        Ok(Start::Norm(s)) => std::process::exit(norm_files(*s)),
         Ok(Start::Scan(s)) => s,
         Err(e) => start_error(e),
     };
@@ -2290,7 +2338,7 @@ fn write_record(path: Option<&str>, record: &Value) {
 }
 
 /// houki norm's command line, checked: the spec of its run.
-fn norm_spec(cmd: NormCommand, threads: usize) -> Result<NormFilesSpec, String> {
+fn norm_spec(cmd: NormCommand, given: &Given, threads: usize) -> Result<NormFilesSpec, String> {
     let (bins, crit) = match cmd.norm.parse()? {
         (_, crit) if cmd.xpehh || cmd.xpnsl || cmd.rsb || cmd.ihh12 => (BinSpec::Single, crit),
         v => v,
@@ -2309,9 +2357,16 @@ fn norm_spec(cmd: NormCommand, threads: usize) -> Result<NormFilesSpec, String> 
     } else {
         "ihh12"
     };
-    let density = cmd.norm.density();
+    let mut density = cmd.norm.density();
     if density.is_some() && !cmd.ihh12 {
         return Err("--density-norm standardises iHH12, so it needs --ihh12".to_string());
+    }
+    // --recommended's --density-norm, here because it names the outputs. Its
+    // --win-rank waits for the records beside the inputs (`norm_files`).
+    if cmd.ihh12 && given.applied(Key::Ihh12).contains(&Setting::DensityNorm) {
+        density = Some(DensitySpec {
+            half_window: cmd.norm.density_window,
+        });
     }
     let windows = cmd.windows.parse()?;
     let norm_file = norm_file(&cmd.files[0], bins, density);
@@ -2435,8 +2490,81 @@ fn norm_record(spec: &NormFilesSpec, carried: &settings::Carried) -> Value {
     Value::Map(record)
 }
 
+/// The statistic of `houki norm`'s files as --recommended keys it. The
+/// outputs of unphased iHS and nSL look like the phased ones, so only the
+/// scan's record says which they are: None where it does not.
+fn norm_key(stat: &str, carried: &settings::Carried) -> Option<Key> {
+    let unphased = || match carried.scan.get("unphased") {
+        Some(&Value::Bool(b)) => Some(b),
+        _ => None,
+    };
+    Some(match stat {
+        "ihs" if unphased()? => Key::UnphasedIhs,
+        "ihs" => Key::Ihs,
+        "nsl" if unphased()? => Key::UnphasedNsl,
+        "nsl" => Key::Nsl,
+        "xpehh" => Key::XpEhh,
+        "xpnsl" => Key::XpNsl,
+        "rsb" => Key::Rsb,
+        _ => Key::Ihh12,
+    })
+}
+
+/// houki norm's hint on --recommended: the preset the scan had and this
+/// normalisation lacks, or one that cannot be told apart for want of a
+/// record.
+fn norm_preset_hint(
+    spec: &NormFilesSpec,
+    given: &Given,
+    carried: &settings::Carried,
+    key: Option<Key>,
+) -> Option<String> {
+    let windows = spec.windows.is_some();
+    let Some(key) = key else {
+        // iHS or nSL without a record: what an unphased scan would get.
+        let unphased = if spec.stat == "nsl" {
+            Key::UnphasedNsl
+        } else {
+            Key::UnphasedIhs
+        };
+        let entries: Vec<String> = given
+            .applied_norm(unphased, windows)
+            .into_iter()
+            .map(Setting::flag)
+            .collect();
+        return (!entries.is_empty()).then(|| {
+            format!(
+                "No settings record says whether these files are of an unphased scan, so \
+                 --recommended set nothing for them.\n\
+                 If they are, give {}.",
+                entries.join(" and ")
+            )
+        });
+    };
+    let preset = carried
+        .scan_args
+        .as_list()
+        .is_some_and(|a| a.iter().any(|v| v.as_str() == Some("--recommended")));
+    let missing: Vec<String> = given
+        .advised(key)
+        .into_iter()
+        .filter(|s| s.of_norm(windows))
+        .map(Setting::flag)
+        .collect();
+    (preset && !missing.is_empty()).then(|| {
+        format!(
+            "The scan was made with --recommended, which also sets {} when {} is normalised.\n\
+             houki norm --recommended applies {}.",
+            missing.join(" and "),
+            key.label(),
+            if missing.len() == 1 { "it" } else { "them" }
+        )
+    })
+}
+
 /// houki norm: normalise outputs jointly. Returns the exit status.
-fn norm_files(spec: NormFilesSpec) -> i32 {
+fn norm_files(start: NormStart) -> i32 {
+    let NormStart { mut spec, given } = start;
     let threads = spec.threads;
     let log_file = spec.log_file.clone();
     let mut log = match RunLog::open(Some(log_file.clone())) {
@@ -2459,8 +2587,22 @@ fn norm_files(spec: NormFilesSpec) -> i32 {
     );
     head.row("log", "", log_file.clone());
     head.row("threads", "", threads.to_string());
-    log.block(&head);
     let carried = settings::carried(&spec.files, spec.stat);
+    let key = norm_key(spec.stat, &carried);
+    if given.recommended {
+        let windows = spec.windows.is_some();
+        let applied = key.map_or_else(Vec::new, |k| given.applied_norm(k, windows));
+        if let Some(w) = &mut spec.windows {
+            for s in &applied {
+                if let Setting::WinRank(m) = *s {
+                    w.rank = m;
+                }
+            }
+        }
+        let applied = applied.into_iter().filter_map(|s| Some((key?, s)));
+        head.row("recommended", "", applied_row(applied.collect()));
+    }
+    log.block(&head);
     let record = norm_record(&spec, &carried);
     let record_file =
         settings::norm_settings_path(&norm_file(&spec.files[0], spec.bins, spec.density));
@@ -2483,6 +2625,9 @@ fn norm_files(spec: NormFilesSpec) -> i32 {
             "{first} was scanned on {a} and {other} on {b}.\n\
              They are normalised together anyway."
         ));
+    }
+    if let Some(hint) = norm_preset_hint(&spec, &given, &carried, key) {
+        log.hint(hint);
     }
     match run::norm_files(&spec, &mut log) {
         Ok(()) => {

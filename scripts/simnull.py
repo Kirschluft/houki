@@ -1358,7 +1358,9 @@ def split_args(houki: str, raw: str) -> tuple[list[str], list[str]]:
         i += 1 + (1 if takes and i + 1 < len(args) else 0)
     # This script reads the window columns of the detail layout, so the
     # regions are always normalised in it. The scans still get --layout.
-    return args, drop_args(keep, {"--layout"}, norm)
+    # --recommended is expanded for each statistic (`stat_norm_args`), and
+    # the scans get it.
+    return args, drop_args(keep, {"--layout", "--recommended"}, norm)
 
 
 # Options of the normalisation that belong to some statistics only, and
@@ -1385,8 +1387,8 @@ def norm_args(args: list[str], stat: str) -> list[str]:
     return out
 
 
-# What --recommended sets for a statistic's normalisation, which `houki
-# norm` has no option of its own for: the entries of RECOMMENDED in
+# What --recommended sets for a statistic's normalisation, which the script
+# gives `houki norm` as options of their own: the entries of RECOMMENDED in
 # src/main.rs that belong to the normalisation, keyed as houki keys them
 # (iHS and nSL by whether the scan is unphased). Keep the two in step; the
 # self-test derives this table from houki itself.

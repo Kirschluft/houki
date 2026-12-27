@@ -4960,3 +4960,227 @@ fn the_peak_of_a_window_is_found_in_the_printed_norm_file() {
         assert!(n >= 5, "{stat}: {n} windows");
     }
 }
+
+/// The same table twice, but for the last printed digits: `houki norm` reads
+/// scores of six decimals, where a whole run normalises them unrounded.
+fn assert_same_table(a: &Path, b: &Path) {
+    let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{p:?}: {e}"));
+    let (x, y) = (read(a), read(b));
+    assert!(x.lines().count() > 10, "{a:?} has no rows");
+    assert_eq!(x.lines().count(), y.lines().count(), "{a:?} {b:?}");
+    for (l, m) in x.lines().zip(y.lines()) {
+        let (f, g): (Vec<&str>, Vec<&str>) = (l.split('\t').collect(), m.split('\t').collect());
+        assert_eq!(f.len(), g.len(), "{a:?}: {l} and {m}");
+        for (u, v) in f.iter().zip(&g) {
+            let near = || matches!((u.parse::<f64>(), v.parse::<f64>()), (Ok(u), Ok(v)) if (u - v).abs() < 2e-5);
+            assert!(u == v || near(), "{a:?}: {l} and {m}");
+        }
+    }
+}
+
+/// A split run of a --recommended scan, normalised with `houki norm
+/// --recommended`, writes what the whole run writes: for iHH12 and unphased
+/// iHS and nSL, whose normalisation the preset sets, and for phased iHS,
+/// whose it does not.
+#[test]
+fn houki_norm_recommended_splits_a_run_as_a_whole_one() {
+    for (name, stat, unphased, applied, by_hand) in [
+        (
+            "ihh12",
+            "ihh12",
+            false,
+            "iHH12 --density-norm, iHH12 --win-rank mean",
+            &["--density-norm", "--win-rank", "mean"][..],
+        ),
+        (
+            "uihs",
+            "ihs",
+            true,
+            "iHS (unphased) --win-rank mean",
+            &["--win-rank", "mean"],
+        ),
+        (
+            "unsl",
+            "nsl",
+            true,
+            "nSL (unphased) --win-rank mean",
+            &["--win-rank", "mean"],
+        ),
+        (
+            "ihs",
+            "ihs",
+            false,
+            "nothing for these statistics and options",
+            &[],
+        ),
+    ] {
+        let d = dir(&format!("norm_rec_{name}"));
+        let (whole, split, hand) = (d.join("whole"), d.join("split"), d.join("hand"));
+        for x in [&whole, &split, &hand] {
+            std::fs::create_dir_all(x).unwrap();
+        }
+        let flag = format!("--{stat}");
+        let mut scan = vec![flag.as_str(), "--recommended", "--out", "p"];
+        if unphased {
+            scan.push("--unphased");
+        }
+        houki(&whole, &scan);
+        let raw = format!("p.{stat}.out");
+        let norm = |x: &Path, extra: &[&str]| {
+            houki(x, &[&scan[..], &["--no-norm"]].concat());
+            let args = [&["norm", &flag, "--files", &raw][..], extra].concat();
+            let (code, err) = run(x, &args);
+            assert_eq!(code, Some(0), "{err}");
+            squash(&err)
+        };
+        let err = norm(&split, &["--recommended"]);
+        assert!(
+            err.contains(&format!("recommended {applied}")),
+            "{name}: {err}"
+        );
+        assert!(!err.contains("The scan was made with"), "{name}: {err}");
+        norm(&hand, by_hand);
+
+        let outputs = |x: &Path| -> Vec<String> {
+            files(x)
+                .into_iter()
+                .filter(|f| f.ends_with(".norm") || f.ends_with(".windows"))
+                .collect()
+        };
+        let written = outputs(&whole);
+        assert_eq!(written.len(), 2, "{name}: {written:?}");
+        assert_eq!(written, outputs(&split), "{name}");
+        for f in &written {
+            assert_same_table(&whole.join(f), &split.join(f));
+            // The preset and its entries given by hand: the same bytes.
+            let read = |x: &Path| std::fs::read(x.join(f)).unwrap();
+            assert_eq!(read(&split), read(&hand), "{name} {f}");
+        }
+        let normed = written.iter().find(|f| f.ends_with(".norm")).unwrap();
+        let a = record(&whole.join("p.settings.json"));
+        let b = record(&split.join(format!("{normed}.settings.json")));
+        for part in ["norm", "windows", "norm_args"] {
+            let at = ["statistics", stat, part];
+            assert!(a.at(&at).is_some(), "{name} {part}");
+            assert_eq!(a.at(&at), b.at(&at), "{name} {part}");
+        }
+    }
+}
+
+#[test]
+fn houki_norm_recommended_yields_to_the_options_given() {
+    let d = dir("norm_rec_given");
+    let scan = ["--ihh12", "--recommended", "--no-norm", "--out", "p"];
+    houki(&d, &scan);
+    let norm = |extra: &[&str]| {
+        let base = ["norm", "--ihh12", "--files", "p.ihh12.out", "--recommended"];
+        let (code, err) = run(&d, &[&base[..], extra].concat());
+        assert_eq!(code, Some(0), "{extra:?}: {err}");
+        squash(&err)
+    };
+    let err = norm(&["--win-rank", "share"]);
+    assert!(err.contains("recommended iHH12 --density-norm "), "{err}");
+    let r = record(&d.join("p.ihh12.out.density.norm.settings.json"));
+    let at = |part: &str, key: &str| r.at(&["statistics", "ihh12", part, key]).cloned();
+    assert_eq!(at("windows", "win_rank"), Some(Value::from("share")));
+    assert_ne!(at("norm", "density_norm"), Some(Value::from(false)));
+
+    // Without windows there is nothing to rank.
+    for f in files(&d) {
+        if f.ends_with(".windows") {
+            std::fs::remove_file(d.join(f)).unwrap();
+        }
+    }
+    let err = norm(&["--no-windows"]);
+    assert!(err.contains("recommended iHH12 --density-norm "), "{err}");
+    assert!(!files(&d).iter().any(|f| f.ends_with(".windows")));
+}
+
+#[test]
+fn houki_norm_says_when_the_scans_preset_is_missing() {
+    let d = dir("norm_rec_hint");
+    houki(
+        &d,
+        &[
+            "--ihh12",
+            "--ihs",
+            "--recommended",
+            "--no-norm",
+            "--out",
+            "p",
+        ],
+    );
+    houki(
+        &d,
+        &[
+            "--ihs",
+            "--nsl",
+            "--unphased",
+            "--recommended",
+            "--no-norm",
+            "--out",
+            "u",
+        ],
+    );
+    houki(&d, &["--ihh12", "--no-norm", "--out", "plain"]);
+    let norm = |stat: &str, file: &str, extra: &[&str]| {
+        let flag = format!("--{stat}");
+        let (code, err) = run(&d, &[&["norm", &flag, "--files", file][..], extra].concat());
+        assert_eq!(code, Some(0), "{err}");
+        squash(&err)
+    };
+    let said = "The scan was made with --recommended, which also sets";
+    let apply = "houki norm --recommended applies";
+    let err = norm("ihh12", "p.ihh12.out", &[]);
+    let want = format!(
+        "{said} --density-norm and --win-rank mean when iHH12 is normalised. {apply} them."
+    );
+    assert!(err.contains(&want), "{err}");
+    let want = format!("{said} --win-rank mean when iHS (unphased) is normalised. {apply} it.");
+    let err = norm("ihs", "u.ihs.out", &[]);
+    assert!(err.contains(&want), "{err}");
+    let err = norm("nsl", "u.nsl.out", &[]);
+    assert!(err.contains("when nSL (unphased) is normalised."), "{err}");
+    // What is missing only.
+    let err = norm("ihh12", "p.ihh12.out", &["--density-norm"]);
+    let want = format!("{said} --win-rank mean when iHH12 is normalised.");
+    assert!(err.contains(&want), "{err}");
+    let err = norm("ihh12", "p.ihh12.out", &["--no-windows"]);
+    let want = format!("{said} --density-norm when iHH12 is normalised.");
+    assert!(err.contains(&want), "{err}");
+
+    for (stat, file, extra) in [
+        ("ihh12", "p.ihh12.out", &["--recommended"][..]),
+        (
+            "ihh12",
+            "p.ihh12.out",
+            &["--density-norm", "--win-rank", "mean"],
+        ),
+        (
+            "ihh12",
+            "p.ihh12.out",
+            &["--density-norm", "--win-rank", "share"],
+        ),
+        ("ihs", "p.ihs.out", &[]),
+        ("ihs", "u.ihs.out", &["--win-rank", "mean"]),
+        ("ihh12", "plain.ihh12.out", &[]),
+    ] {
+        let err = norm(stat, file, extra);
+        assert!(!err.contains(said), "{file} {extra:?}: {err}");
+    }
+
+    // Without a record nothing says whether iHS files are of an unphased
+    // scan, so the preset cannot set their ranking, and the report says so.
+    let unknown = "No settings record says whether these files are of an unphased scan";
+    let err = norm("ihs", "u.ihs.out", &["--recommended"]);
+    assert!(!err.contains(unknown), "{err}");
+    std::fs::remove_file(d.join("u.settings.json")).unwrap();
+    let err = norm("ihs", "u.ihs.out", &["--recommended"]);
+    assert!(err.contains(unknown), "{err}");
+    assert!(
+        err.contains("recommended nothing for these statistics"),
+        "{err}"
+    );
+    let err = norm("ihs", "u.ihs.out", &["--recommended", "--win-rank", "mean"]);
+    assert!(!err.contains(unknown), "{err}");
+}

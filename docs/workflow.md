@@ -67,6 +67,9 @@ unless you split the run, in which case normalise the parts together.
 houki norm --ihs --files scan/chr1.ihs.out scan/chr2.ihs.out
 ```
 
+If the parts were scanned with `--recommended`, give `houki norm` the option
+too.
+
 [usage.md](usage.md#normalisation) covers the frequency bins and the window
 summary, and [Splitting a run](usage.md#splitting-a-run-with-houki-norm)
 the command above.

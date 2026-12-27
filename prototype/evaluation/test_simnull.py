@@ -573,8 +573,8 @@ def the_measures_follow_houkis_own_ranking(binary):
 
 
 def the_preset_is_houkis_own(binary):
-    """`houki norm` has no --recommended, so the script holds what the preset
-    sets for a normalisation. Two scans' records, with and without the
+    """The script holds what the preset sets for a normalisation and gives
+    `houki norm` those options. Two scans' records, with and without the
     preset, say the same."""
     vcf = ROOT / "tests/fixtures/tiny.vcf"
     norm_takes = S.houki_options(binary, ["norm"])
@@ -620,6 +620,10 @@ def the_preset_is_houkis_own(binary):
 
 
 def the_options_of_the_real_scan_are_split(binary):
+    # The preset reaches the script's `houki norm` as the options it stands
+    # for, never as itself.
+    scan, norm = S.split_args(binary, "--recommended --qbins 5")
+    assert scan == ["--recommended", "--qbins", "5"] and norm == ["--qbins", "5"], (scan, norm)
     scan, norm = S.split_args(binary, "--cutoff 0.05 --unphased --winsize 200000 --qbins 5")
     assert scan == ["--cutoff", "0.05", "--unphased", "--winsize", "200000", "--qbins", "5"]
     assert norm == ["--winsize", "200000", "--qbins", "5"], norm

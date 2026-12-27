@@ -83,6 +83,10 @@ same run.
 houki --ihs --nsl --ihh12 --recommended data.vcf.gz --out scan
 ```
 
+Some rows set the normalisation. When a run is split and normalised with
+`houki norm`, give `--recommended` to both
+([usage.md](usage.md#splitting-a-run-with-houki-norm)).
+
 An option given on the command line overrides the preset for every
 statistic, so `--recommended --cutoff 0.05` keeps 0.05 for iHS too. The
 report lists what the preset changed.
