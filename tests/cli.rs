@@ -4049,3 +4049,729 @@ fn pops_report_has_one_table_per_statistic() {
         assert!(check.iter().any(|l| l.starts_with(&hint)), "{p}: {err}");
     }
 }
+
+/// A windows file as header and rows of fields.
+fn table(path: &Path) -> (Vec<String>, Vec<Vec<String>>) {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut lines = text.lines();
+    let head = lines
+        .next()
+        .unwrap()
+        .split('\t')
+        .map(String::from)
+        .collect();
+    (
+        head,
+        lines
+            .map(|l| l.split('\t').map(String::from).collect())
+            .collect(),
+    )
+}
+
+/// Two populations of the fixture's 40 haplotypes, as sample lists.
+fn xp_lists(d: &Path) -> [&'static str; 4] {
+    let a: String = (0..10).map(|i| format!("tsk_{i}\n")).collect();
+    let b: String = (10..20).map(|i| format!("tsk_{i}\n")).collect();
+    std::fs::write(d.join("a.txt"), a).unwrap();
+    std::fs::write(d.join("b.txt"), b).unwrap();
+    ["--pop", "a.txt", "--ref-pop", "b.txt"]
+}
+
+/// The statistics of `--win-rank`'s tests, with their windows file (the
+/// norm file's name), the options they need, and their rank columns.
+fn rank_cases(
+    d: &Path,
+) -> Vec<(
+    &'static str,
+    Vec<&'static str>,
+    &'static str,
+    [&'static str; 3],
+)> {
+    let xp = xp_lists(d);
+    vec![
+        (
+            "ihs",
+            vec!["--ihs"],
+            "ihs.out.100bins.norm",
+            ["perc", "perc_pos", "perc_neg"],
+        ),
+        (
+            "ihh12",
+            vec!["--ihh12"],
+            "ihh12.out.norm",
+            ["perc", "perc_pos", "perc_neg"],
+        ),
+        (
+            "xpehh",
+            [&["--xpehh"][..], &xp].concat(),
+            "xpehh.out.norm",
+            ["perc_top", "perc_bottom", "perc_top"],
+        ),
+        (
+            "rsb",
+            [&["--rsb"][..], &xp].concat(),
+            "rsb.out.norm",
+            ["perc_top", "perc_bottom", "perc_top"],
+        ),
+    ]
+}
+
+#[test]
+fn win_rank_share_is_the_default_byte_for_byte() {
+    let d = dir("winrank_share");
+    for layout in ["detail", "plain"] {
+        for (stat, args, norm, _) in rank_cases(&d) {
+            let base = [&args[..], &["--winsize", "20000", "--layout", layout]].concat();
+            houki(&d, &[&base[..], &["--out", "plain"]].concat());
+            houki(
+                &d,
+                &[&base[..], &["--win-rank", "share", "--out", "share"]].concat(),
+            );
+            let windows = format!("{norm}.20kb.windows");
+            for f in [format!("{stat}.out"), norm.to_string(), windows.clone()] {
+                let read = |p: &str| std::fs::read(d.join(format!("{p}.{f}"))).unwrap();
+                assert!(read("plain") == read("share"), "{stat} {layout} {f}");
+            }
+            assert!(
+                !std::fs::read_to_string(d.join(format!("plain.{windows}")))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+    }
+}
+
+#[test]
+fn win_rank_mean_and_top_change_only_the_perc_columns() {
+    let d = dir("winrank_columns");
+    for (stat, args, norm, perc) in rank_cases(&d) {
+        let base = [&args[..], &["--winsize", "10000", "--qbins", "3"]].concat();
+        houki(&d, &[&base[..], &["--out", "share"]].concat());
+        let windows = format!("{norm}.10kb.windows");
+        let (head, share) = table(&d.join(format!("share.{windows}")));
+        let at: Vec<usize> = perc
+            .iter()
+            .map(|c| head.iter().position(|h| h == c).unwrap())
+            .collect();
+        let mut differs = false;
+        for measure in ["mean", "top"] {
+            let out = measure.to_string();
+            houki(
+                &d,
+                &[&base[..], &["--win-rank", measure, "--out", &out]].concat(),
+            );
+            // The scores, the normalised file and every column but the
+            // ranks are what the share's run wrote.
+            for f in [format!("{stat}.out"), norm.to_string()] {
+                let read = |p: &str| std::fs::read(d.join(format!("{p}.{f}"))).unwrap();
+                assert!(read("share") == read(&out), "{stat} {measure} {f}");
+            }
+            let (h, other) = table(&d.join(format!("{out}.{windows}")));
+            assert_eq!(h, head, "{stat} {measure}: the header");
+            assert_eq!(other.len(), share.len());
+            for (a, b) in share.iter().zip(&other) {
+                for (j, (x, y)) in a.iter().zip(b).enumerate() {
+                    if at.contains(&j) {
+                        differs |= x != y;
+                    } else {
+                        assert_eq!(x, y, "{stat} {measure}: {} of {a:?}", head[j]);
+                    }
+                }
+            }
+        }
+        assert!(differs, "{stat}: no rank moved under mean or top");
+    }
+}
+
+#[test]
+fn win_rank_options_are_checked() {
+    let d = dir("winrank_usage");
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    for bad in [
+        &["--win-rank", "median"][..],
+        &["--win-rank", "top", "--no-windows"],
+        &["--win-rank"],
+    ] {
+        let (code, err) = run(&d, &[&["--ihs", vcf][..], bad].concat());
+        assert_eq!(code, Some(2), "{bad:?}: {err}");
+    }
+    // houki norm takes it and refuses it alike.
+    houki(&d, &["--ihs", "--no-norm", "--out", "raw"]);
+    let (code, err) = run(
+        &d,
+        &[
+            "norm",
+            "--ihs",
+            "--files",
+            "raw.ihs.out",
+            "--win-rank",
+            "top",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    let (code, _) = run(
+        &d,
+        &[
+            "norm",
+            "--ihs",
+            "--files",
+            "raw.ihs.out",
+            "--win-rank",
+            "top",
+            "--no-windows",
+        ],
+    );
+    assert_eq!(code, Some(2));
+    let (code, _) = run(
+        &d,
+        &["norm", "--ihs", "--files", "raw.ihs.out", "--win-rank", "x"],
+    );
+    assert_eq!(code, Some(2));
+}
+
+#[test]
+fn recommended_ranks_windows_per_statistic() {
+    // iHH12 and unphased iHS and nSL by their mean, iHS
+    // by the share; the explicit options give the same files, and an option
+    // given overrides the preset for every statistic.
+    let d = dir("winrank_recommended");
+    let (code, err) = run(
+        &d,
+        &[
+            fixture().to_str().unwrap(),
+            "--ihs",
+            "--ihh12",
+            "--recommended",
+            "--winsize",
+            "20000",
+            "--out",
+            "rec",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        squash(&err)
+            .contains("recommended iHS --cutoff 0.1, iHH12 --density-norm, iHH12 --win-rank mean"),
+        "{err}"
+    );
+    houki(
+        &d,
+        &[
+            "--ihs",
+            "--cutoff",
+            "0.1",
+            "--winsize",
+            "20000",
+            "--out",
+            "ex",
+        ],
+    );
+    houki(
+        &d,
+        &[
+            "--ihh12",
+            "--density-norm",
+            "--win-rank",
+            "mean",
+            "--winsize",
+            "20000",
+            "--out",
+            "ex",
+        ],
+    );
+    let read = |f: &str| std::fs::read(d.join(f)).unwrap();
+    for f in [
+        "ihs.out.100bins.norm.20kb.windows",
+        "ihh12.out.density.norm.20kb.windows",
+    ] {
+        assert!(read(&format!("rec.{f}")) == read(&format!("ex.{f}")), "{f}");
+    }
+    // The measure is in the report and in each statistic's record.
+    let log = squash(&std::fs::read_to_string(d.join("rec.log")).unwrap());
+    assert!(log.contains("by their mean score"), "{log}");
+    let rec = record(&d.join("rec.settings.json"));
+    let rank = |r: &Value, stat: &str| {
+        r.at(&["statistics", stat, "windows", "rank"])
+            .and_then(Value::as_str)
+            .map(String::from)
+    };
+    assert_eq!(rank(&rec, "ihs").as_deref(), Some("share"));
+    assert_eq!(rank(&rec, "ihh12").as_deref(), Some("mean"));
+    let norm_args = |r: &Value, stat: &str| strings(r.at(&["statistics", stat, "norm_args"]));
+    assert!(!norm_args(&rec, "ihs").contains(&"--win-rank".to_string()));
+    let ihh12 = norm_args(&rec, "ihh12");
+    let at = ihh12.iter().position(|a| a == "--win-rank").unwrap();
+    assert_eq!(ihh12[at + 1], "mean");
+
+    // Unphased iHS and nSL: the mean. (iHH12 does not run unphased.)
+    let (code, err) = run(
+        &d,
+        &[
+            fixture().to_str().unwrap(),
+            "--ihs",
+            "--nsl",
+            "--unphased",
+            "--recommended",
+            "--winsize",
+            "20000",
+            "--out",
+            "unph",
+        ],
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        squash(&err)
+            .contains("recommended iHS (unphased) --win-rank mean, nSL (unphased) --win-rank mean"),
+        "{err}"
+    );
+    houki(
+        &d,
+        &[
+            "--ihs",
+            "--nsl",
+            "--unphased",
+            "--win-rank",
+            "mean",
+            "--winsize",
+            "20000",
+            "--out",
+            "unex",
+        ],
+    );
+    for f in [
+        "ihs.out.100bins.norm.20kb.windows",
+        "nsl.out.100bins.norm.20kb.windows",
+    ] {
+        assert!(
+            read(&format!("unph.{f}")) == read(&format!("unex.{f}")),
+            "{f}"
+        );
+    }
+    // Phased iHS and nSL keep the share.
+    houki(
+        &d,
+        &[
+            "--ihs",
+            "--nsl",
+            "--recommended",
+            "--winsize",
+            "20000",
+            "--out",
+            "ph",
+        ],
+    );
+    let ph = record(&d.join("ph.settings.json"));
+    assert_eq!(rank(&ph, "ihs").as_deref(), Some("share"));
+    assert_eq!(rank(&ph, "nsl").as_deref(), Some("share"));
+
+    // An option given overrides the preset, for every statistic.
+    for given in ["share", "mean"] {
+        let out = format!("g{given}");
+        houki(
+            &d,
+            &[
+                "--ihs",
+                "--ihh12",
+                "--recommended",
+                "--win-rank",
+                given,
+                "--winsize",
+                "20000",
+                "--out",
+                &out,
+            ],
+        );
+        let r = record(&d.join(format!("{out}.settings.json")));
+        assert_eq!(rank(&r, "ihs").as_deref(), Some(given));
+        assert_eq!(rank(&r, "ihh12").as_deref(), Some(given));
+    }
+    let share = read("gshare.ihh12.out.density.norm.20kb.windows");
+    houki(
+        &d,
+        &[
+            "--ihh12",
+            "--density-norm",
+            "--winsize",
+            "20000",
+            "--out",
+            "plain",
+        ],
+    );
+    assert!(share == read("plain.ihh12.out.density.norm.20kb.windows"));
+    // Without windows or normalisation there is nothing to rank, and the
+    // report does not say the preset changed it.
+    for extra in ["--no-windows", "--no-norm"] {
+        let (code, err) = run(
+            &d,
+            &[
+                fixture().to_str().unwrap(),
+                "--ihh12",
+                "--recommended",
+                extra,
+                "--out",
+                "none",
+            ],
+        );
+        assert_eq!(code, Some(0), "{err}");
+        assert!(!squash(&err).contains("--win-rank"), "{extra}: {err}");
+    }
+}
+
+#[test]
+fn the_record_of_houki_norm_repeats_the_ranking() {
+    // houki norm with a run's norm_args reproduces its ranks, for each
+    // measure and statistic. houki norm reads the six decimals of the scan's
+    // output, so a rank could move where a window ties its cutoff within
+    // that rounding: the ranks are compared, as the existing test does for
+    // the scores.
+    let d = dir("winrank_norm");
+    for (stat, args, norm, perc) in rank_cases(&d) {
+        for measure in ["share", "mean", "top"] {
+            let run_prefix = format!("own_{measure}");
+            let raw = format!("raw_{measure}");
+            let extra = ["--win-rank", measure, "--winsize", "20000"];
+            houki(&d, &[&args[..], &extra, &["--out", &run_prefix]].concat());
+            houki(&d, &[&args[..], &["--no-norm", "--out", &raw]].concat());
+            let own = record(&d.join(format!("{run_prefix}.settings.json")));
+            let entry = own.at(&["statistics", stat]).unwrap();
+            assert_eq!(
+                entry.at(&["windows", "rank"]).and_then(Value::as_str),
+                Some(measure)
+            );
+            let repeat = strings(entry.get("norm_args"));
+            assert_eq!(
+                repeat.contains(&"--win-rank".to_string()),
+                measure != "share"
+            );
+            let repeat: Vec<&str> = repeat.iter().map(String::as_str).collect();
+            let flag = format!("--{stat}");
+            let file = format!("{raw}.{stat}.out");
+            let (code, err) = run(
+                &d,
+                &[
+                    &["norm", flag.as_str(), "--files", file.as_str()][..],
+                    &repeat[..],
+                ]
+                .concat(),
+            );
+            assert_eq!(code, Some(0), "houki norm {repeat:?}: {err}");
+            let windows = format!("{norm}.20kb.windows");
+            let (head, a) = table(&d.join(format!("{run_prefix}.{windows}")));
+            let (_, b) = table(&d.join(format!("{raw}.{windows}")));
+            let at: Vec<usize> = perc
+                .iter()
+                .map(|c| head.iter().position(|h| h == c).unwrap())
+                .collect();
+            assert_eq!(a.len(), b.len(), "{stat} {measure}");
+            for (x, y) in a.iter().zip(&b) {
+                // Counts and ranks are those of the run.
+                for j in [3].into_iter().chain(at.iter().copied()) {
+                    assert_eq!(x[j], y[j], "{stat} {measure}: {} of {x:?}", head[j]);
+                }
+            }
+            // The record houki norm writes names the measure as well.
+            let again = record(&d.join(format!("{raw}.{norm}.settings.json")));
+            assert_eq!(
+                again
+                    .at(&["statistics", stat, "windows", "rank"])
+                    .and_then(Value::as_str),
+                Some(measure),
+                "{stat}"
+            );
+        }
+    }
+}
+
+#[test]
+fn win_rank_output_does_not_depend_on_the_thread_count() {
+    let d = dir("winrank_threads");
+    let mut first: Option<Vec<Vec<u8>>> = None;
+    for threads in ["1", "3", "8"] {
+        let out = format!("t{threads}");
+        houki(
+            &d,
+            &[
+                "--ihs",
+                "--nsl",
+                "--ihh12",
+                "--win-rank",
+                "mean",
+                "--winsize",
+                "20000",
+                "--threads",
+                threads,
+                "--out",
+                &out,
+            ],
+        );
+        houki(
+            &d,
+            &[
+                "--ihs",
+                "--ihh12",
+                "--recommended",
+                "--winsize",
+                "20000",
+                "--threads",
+                threads,
+                "--out",
+                &format!("r{threads}"),
+            ],
+        );
+        let read = |f: String| std::fs::read(d.join(f)).unwrap();
+        let got = vec![
+            read(format!("{out}.ihs.out.100bins.norm.20kb.windows")),
+            read(format!("{out}.nsl.out.100bins.norm.20kb.windows")),
+            read(format!("{out}.ihh12.out.norm.20kb.windows")),
+            read(format!("r{threads}.ihs.out.100bins.norm.20kb.windows")),
+            read(format!("r{threads}.ihh12.out.density.norm.20kb.windows")),
+        ];
+        match &first {
+            None => first = Some(got),
+            Some(want) => assert!(&got == want, "{threads} threads differ from 1"),
+        }
+    }
+}
+
+#[test]
+fn pops_rank_each_population_by_the_measure() {
+    let vcf = std::fs::read_to_string(fixture()).unwrap();
+    let d = pops_matches_separate_runs(
+        "pops_winrank",
+        &vcf,
+        &["--ihs", "--ihh12", "--recommended", "--winsize", "20000"],
+    );
+    for p in ["A", "B", "C"] {
+        let r = record(&d.join(format!("multi.{p}.settings.json")));
+        for (stat, want) in [("ihs", "share"), ("ihh12", "mean")] {
+            assert_eq!(
+                r.at(&["statistics", stat, "windows", "rank"])
+                    .and_then(Value::as_str),
+                Some(want),
+                "{p} {stat}"
+            );
+        }
+    }
+    pops_matches_separate_runs(
+        "pops_winrank_mean",
+        &vcf,
+        &["--ihs", "--nsl", "--win-rank", "mean", "--winsize", "20000"],
+    );
+}
+
+#[test]
+fn saturated_ihh12_windows_are_hinted_at() {
+    // With a --win-crit nearly every locus reaches, most windows tie at a
+    // share of 1, the cutoff itself: with at least --qbins x 100 ranked
+    // windows the run says so for iHH12 and for no other statistic, and not
+    // with --recommended, an option given, or another measure. A cutoff of 0
+    // (a --win-crit no locus reaches) is no tie to report.
+    let d = dir("winrank_hint");
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    let base = [
+        "--winsize",
+        "5000",
+        "--min-snps",
+        "2",
+        "--qbins",
+        "1",
+        "--win-crit",
+        "0.01",
+    ];
+    let check = |stats: &[&str], extra: &[&str], out: &str| {
+        let (code, err) = run(
+            &d,
+            &[&[vcf][..], stats, &base, extra, &["--out", out]].concat(),
+        );
+        assert_eq!(code, Some(0), "{err}");
+        squash(&err)
+    };
+    let hint = "ranked iHH12 windows share their locus-count group's top-1% cutoff, so only 0 \
+                are ranked 1 where 1% of them is";
+    let err = check(&["--ihs", "--nsl", "--ihh12"], &[], "a");
+    assert!(err.contains(hint), "{err}");
+    assert!(
+        err.contains("docs/setup.md recommends ranking iHH12 windows by their mean score (--win-rank mean, or --recommended)."),
+        "{err}"
+    );
+    assert_eq!(
+        err.matches("share their locus-count group").count(),
+        1,
+        "{err}"
+    );
+    let err = check(&["--ihs", "--nsl"], &[], "b");
+    assert!(!err.contains("locus-count group"), "{err}");
+    let (code, err) = run(
+        &d,
+        &[
+            &[vcf, "--ihh12"][..],
+            &base[..base.len() - 1],
+            &["100", "--out", "z"],
+        ]
+        .concat(),
+    );
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("locus-count group"), "{err}");
+    for (extra, name) in [
+        (&["--recommended"][..], "c"),
+        (&["--win-rank", "share"], "d"),
+        (&["--win-rank", "mean"], "e"),
+        (&["--no-windows"], "f"),
+        (&["--no-norm"], "g"),
+    ] {
+        // --win-crit is a window option, which --no-windows refuses.
+        let stats = ["--ihh12"];
+        let (code, err) = run(
+            &d,
+            &[
+                &[vcf][..],
+                &stats,
+                &base[..if extra == ["--no-windows"] {
+                    0
+                } else {
+                    base.len()
+                }],
+                extra,
+                &["--out", name],
+            ]
+            .concat(),
+        );
+        assert_eq!(code, Some(0), "{extra:?}: {err}");
+        assert!(!err.contains("locus-count group"), "{extra:?}: {err}");
+    }
+}
+
+/// Check every window's `peak_pos` against the printed `.norm` file: the
+/// first locus, in position order, of the window whose score prints largest
+/// (its size, or the score itself for iHH12). Returns the windows with loci.
+fn check_peaks(norm: &Path, windows: &Path, stat: &str, what: &str) -> usize {
+    // (chromosome, position, the printed score in millionths)
+    let text = std::fs::read_to_string(norm).unwrap();
+    let mut lines = text.lines();
+    let head: Vec<&str> = lines.next().unwrap().split('\t').collect();
+    let col = head
+        .iter()
+        .position(|h| *h == format!("norm_{stat}"))
+        .unwrap();
+    let pos_col = head.iter().position(|h| *h == "pos").unwrap();
+    let loci: Vec<(&str, u64, i64)> = lines
+        .map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            let digits = f[col].replace('.', "");
+            (f[0], f[pos_col].parse().unwrap(), digits.parse().unwrap())
+        })
+        .collect();
+    let (head, rows) = table(windows);
+    let at = |name: &str| head.iter().position(|h| h == name).unwrap();
+    let (n_col, peak_col) = (at("n_snps"), at("peak_pos"));
+    let mut checked = 0;
+    for r in &rows {
+        let (start, end): (u64, u64) = (r[1].parse().unwrap(), r[2].parse().unwrap());
+        let inside: Vec<&(&str, u64, i64)> = loci
+            .iter()
+            .filter(|l| l.0 == r[0] && (start..=end).contains(&l.1))
+            .collect();
+        assert_eq!(inside.len().to_string(), r[n_col], "{what}: {r:?}");
+        if inside.is_empty() {
+            assert_eq!(r[peak_col], "NA", "{what}: {r:?}");
+            continue;
+        }
+        let size = |l: &(&str, u64, i64)| if stat == "ihh12" { l.2 } else { l.2.abs() };
+        let best = inside.iter().map(|l| size(l)).max().unwrap();
+        let first = inside.iter().find(|l| size(l) == best).unwrap();
+        assert_eq!(r[peak_col], first.1.to_string(), "{what}: {r:?}");
+        checked += 1;
+    }
+    checked
+}
+
+#[test]
+fn the_peak_of_a_window_is_found_in_the_printed_norm_file() {
+    // A window's peak is the first locus whose printed score is the largest:
+    // read back from the .norm file of a run and of houki norm.
+    let d = dir("peaks");
+    for (stat, args, norm, _) in rank_cases(&d) {
+        let base = [&args[..], &["--winsize", "10000"]].concat();
+        houki(&d, &[&base[..], &["--out", "run"]].concat());
+        let windows = format!("{norm}.10kb.windows");
+        let n = check_peaks(
+            &d.join(format!("run.{norm}")),
+            &d.join(format!("run.{windows}")),
+            stat,
+            &format!("{stat} in a run"),
+        );
+        assert!(n > 10, "{stat}: {n} windows");
+        // houki norm on the same scores, written without normalisation.
+        houki(&d, &[&args[..], &["--no-norm", "--out", "raw"]].concat());
+        let flag = format!("--{stat}");
+        let file = format!("raw.{stat}.out");
+        let (code, err) = run(
+            &d,
+            &[
+                "norm",
+                flag.as_str(),
+                "--files",
+                file.as_str(),
+                "--winsize",
+                "10000",
+            ],
+        );
+        assert_eq!(code, Some(0), "{err}");
+        check_peaks(
+            &d.join(format!("raw.{norm}")),
+            &d.join(format!("raw.{windows}")),
+            stat,
+            &format!("{stat} in houki norm"),
+        );
+    }
+    // Scores that differ by less than a printed digit: 3,000 loci whose
+    // scores are one millionth apart, and a few very large ones in the first
+    // window, so that after standardising hundreds of loci in the others
+    // print alike.
+    for (stat, header, plain) in [
+        ("ihh12", "chr\tid\tpos\tfreq\tihh12", 5),
+        ("ihs", "chr\tid\tpos\tfreq\tihh1\tihh0\tihs", 7),
+    ] {
+        let mut text = format!("{header}\n");
+        for j in 0..3000u64 {
+            let big = j < 20;
+            let x = if big {
+                1000.0 + j as f64 / 7.0
+            } else {
+                5.0 + ((j * 7919) % 3000) as f64 * 1e-6
+            };
+            let mut f = vec!["1".to_string(), j.to_string(), (1 + j * 20).to_string()];
+            f.push("0.3".into());
+            f.extend(std::iter::repeat_n("1".to_string(), plain - 5));
+            f.push(format!("{x:.6}"));
+            text += &(f.join("\t") + "\n");
+        }
+        let input = format!("close.{stat}.out");
+        std::fs::write(d.join(&input), text).unwrap();
+        let flag = format!("--{stat}");
+        let bins: &[&str] = if stat == "ihs" { &["--bins", "1"] } else { &[] };
+        let (code, err) = run(
+            &d,
+            &[
+                &["norm", &flag, "--files", &input, "--winsize", "10000"][..],
+                bins,
+            ]
+            .concat(),
+        );
+        assert_eq!(code, Some(0), "{err}");
+        let norm = if stat == "ihh12" {
+            "norm".to_string()
+        } else {
+            "1bins.norm".to_string()
+        };
+        let n = check_peaks(
+            &d.join(format!("{input}.{norm}")),
+            &d.join(format!("{input}.{norm}.10kb.windows")),
+            stat,
+            &format!("{stat}, scores a millionth apart"),
+        );
+        assert!(n >= 5, "{stat}: {n} windows");
+    }
+}

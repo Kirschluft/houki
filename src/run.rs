@@ -204,6 +204,8 @@ pub struct Advice {
     pub nsl_sites: Option<usize>,
     /// iHH12 without --density-norm.
     pub ihh12_density: bool,
+    /// iHH12 windows without --win-rank.
+    pub ihh12_win_rank: bool,
     /// Unphased iHS or nSL without --maf. --recommended sets no MAF, so it
     /// leaves this warning on.
     pub unphased_maf: bool,
@@ -2455,13 +2457,19 @@ impl Scanned<'_> {
         });
         let mut windows: Vec<_> = per_chrom.into_iter().flatten().collect();
         stages.mark("make windows");
-        let table = rank(&mut windows, spec);
+        let ranking = rank(&mut windows, spec, self.stat.name());
         stages.mark("rank windows");
         let detail = self.out.layout == IhsLayout::Detail;
         write_windows(file, &windows, detail, self.stat.name())?;
         stages.mark("write windows");
-        let report = WindowsReport::new(windows.iter(), spec, table, self.stat.name());
+        let report = WindowsReport::new(windows.iter(), spec, ranking, self.stat.name());
         log.report(&report);
+        if self.spec.advice.ihh12_win_rank
+            && matches!(self.stat, Stat::Ihh12(_))
+            && let Some(hint) = report.tied_hint(spec.qbins)
+        {
+            log.hint(hint);
+        }
         if self.spec.advice.ihh12_density
             && matches!(self.stat, Stat::Ihh12(_))
             && let Some(x) = sparse_excess(&windows).filter(|&x| x >= SPARSE_HINT)
@@ -2590,14 +2598,18 @@ pub fn norm_files(spec: &NormFilesSpec, log: &mut RunLog) -> Result<(), String> 
     let mut best = None;
     if let Some(w) = &spec.windows {
         // Ranked across every file, as selscan does; one windows file each.
-        let table = rank(done.files.iter_mut().flat_map(|f| f.windows.iter_mut()), w);
+        let ranking = rank(
+            done.files.iter_mut().flat_map(|f| f.windows.iter_mut()),
+            w,
+            spec.stat,
+        );
         for f in &done.files {
             let file = windows_path(&f.output, w);
             write_windows(&file, &f.windows, spec.detail, spec.stat)
                 .map_err(|e| format!("{file}: {e}"))?;
         }
         let all = done.files.iter().flat_map(|f| f.windows.iter());
-        let wr = WindowsReport::new(all, w, table, spec.stat);
+        let wr = WindowsReport::new(all, w, ranking, spec.stat);
         log.report(&wr);
         header.push("top 1% windows");
         cells.push(thousands(wr.top[0] as u64));

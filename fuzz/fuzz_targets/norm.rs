@@ -4,7 +4,7 @@
 use houki::post::files::normalise_files;
 use houki::post::norm::{BinSpec, Center, Crit, DensitySpec, Grouping, NormMethod, Scale};
 use houki::post::pvalue::{Adjust, Tail};
-use houki::post::windows::WindowSpec;
+use houki::post::windows::{Measure, WindowSpec};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -27,6 +27,7 @@ fuzz_target!(|data: &[u8]| {
         min_snps: 1,
         qbins: 2,
         crit: None,
+        rank: [Measure::Share, Measure::Mean, Measure::Top][text.len() % 3],
     });
     // Median and MAD hold the scores, and the p-value columns read them back.
     let method = if flags & 64 != 0 {

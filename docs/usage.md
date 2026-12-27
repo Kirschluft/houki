@@ -560,7 +560,8 @@ The XP statistics and Rsb have one set of columns per tail instead: `frac_top`,
 `--layout detail` adds the count of extreme loci, the positive and
 negative shares with their ranks, the mean, the standard deviation, the
 mean absolute value, the minimum and maximum of the normalised score, and
-the position of the peak.
+the position of the peak. The peak is the locus of `score`: the first one,
+in position order, among those whose score prints as it does.
 
 | Option | Default | Effect |
 |---|---|---|
@@ -571,10 +572,35 @@ the position of the peak.
 | `--min-snps <N>` | `10` | fewer loci: listed, not ranked |
 | `--qbins <N>` | `10` | groups of locus count for ranking |
 | `--win-crit <X>` | `crit` | extreme in windows at \|score\| ≥ X |
+| `--win-rank <MEASURE>` | `share` | what ranks a window: `share`, `mean` or `top` |
 
 A `--win-step` smaller than `--winsize` gives overlapping windows. Windows
 are ranked within `--qbins` groups of similar locus count. By default, a
 locus counts as extreme in windows when its `crit` is set.
+
+`--win-rank` sets the number that `perc` ranks. `share` ranks the share of
+extreme loci. `mean` ranks the mean of the normalised scores of the
+window's loci, and `top` their largest. For iHS and nSL, in the unphased
+scans too, `mean` and `top` take the size of the scores, so they are
+`mean_abs_norm` and `score`. For iHH12 they take the scores themselves, the
+signed mean and the largest score. XP-EHH, XP-nSL and Rsb rank each tail
+apart: the top tail by the mean or the largest of the scores, the bottom
+tail by the negative of the mean or of the smallest. For the one-population
+statistics, the positive and negative ranks of `--layout detail` follow the
+same rule, with the negative one taken from the negative of the mean or of
+the smallest score.
+
+The columns of the window file do not change, only which number `perc`
+ranks, and the file name does not either, so two runs that differ only in
+`--win-rank` overwrite each other's files. `--layout detail` has the values in the
+same row: `mean_abs_norm`, `mean_norm`, `max_norm`, `min_norm`, and
+`score`. The settings record names the measure (`windows.rank`), and so does
+the report. A window with fewer than `--min-snps` loci is not ranked under
+any measure, and the ranking within `--qbins` groups of locus count is the
+same. `--win-rank` is one setting for the run, applied to every statistic in
+it, and `--recommended` sets it for some of them
+([setup.md](setup.md#window-rank---win-rank)). It cannot be combined with
+`--no-windows`.
 
 ### Splitting a run with `houki norm`
 
@@ -711,7 +737,7 @@ written to be read by people.
       "scan": { "maf": 0.01, "cutoff": 0.1, "max_extend": 1000000 },
       "scan_args": ["--maf", "0.01", "--recommended"],
       "norm": { "bins": 100, "crit_val": 2, "norm_center": "mean" },
-      "windows": { "winsize": 100000, "min_snps": 10, "qbins": 10 },
+      "windows": { "winsize": 100000, "min_snps": 10, "qbins": 10, "rank": "share" },
       "norm_args": ["--bins", "100", "--crit-val", "2"],
       "files": [{ "out": "scan/flock.ihs.out", "norm": "...", "windows": "..." }]
     }

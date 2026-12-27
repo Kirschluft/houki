@@ -240,6 +240,22 @@ select_specs() {
     done
 }
 
+# The windows of tests/fixtures/winrank.ihh12.out.gz (tests/fixtures/make_winrank.py)
+# under each --win-rank measure, into $2 (a directory): winrank.<measure>.windows.
+# The file is normalised as one bin of every locus, so a score file stands in
+# for a scan; tests/golden.rs reads the same goldens.
+produce_winrank() {
+    local measure out=$1 d=$work/winrank
+    for measure in share mean top; do
+        rm -rf "$d"; mkdir -p "$d"
+        cp "$fixtures/winrank.ihh12.out.gz" "$d/"
+        "$bin" norm --ihh12 --files "$d/winrank.ihh12.out.gz" --win-crit 0.25 --qbins 2 \
+            --win-rank "$measure" --threads 1 >/dev/null ||
+            die "houki norm failed on the winrank fixture ($measure)"
+        gzip -cd "$d/winrank.ihh12.out.norm.100kb.windows.gz" >"$out/winrank.$measure.windows"
+    done
+}
+
 cmd=${1:-}; shift || true
 [ -x "$bin" ] || die "no $bin; run make build"
 mkdir -p "$work"
@@ -251,6 +267,7 @@ commit)
         name=${spec%%:*}
         produce "$spec" "$fixtures/$name.golden.ihs.out" || die "$name was not rewritten"
     done
+    produce_winrank "$fixtures"
     echo "rewrote the committed goldens; review the diff before committing"
     ;;
 write)

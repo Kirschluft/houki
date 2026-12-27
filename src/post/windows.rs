@@ -3,9 +3,68 @@
 //! statistics per window.
 
 use super::norm::quantile;
+use crate::fixed6::millionths;
 use crate::output::{Cells, FloatFormat};
 use crate::textio::Table;
 use std::collections::VecDeque;
+
+/// What a window is ranked by (`--win-rank`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Measure {
+    /// The share of its loci that are extreme (selscan's, the default).
+    #[default]
+    Share,
+    /// The mean of its scores (of their sizes, for a two-tailed statistic).
+    Mean,
+    /// Its largest score (its largest size, for a two-tailed statistic).
+    Top,
+}
+
+impl Measure {
+    /// The option's value.
+    pub fn name(self) -> &'static str {
+        match self {
+            Measure::Share => "share",
+            Measure::Mean => "mean",
+            Measure::Top => "top",
+        }
+    }
+
+    /// For people, after "ranked with at least 10 loci": nothing for the
+    /// share, which is what a ranking is understood to be.
+    fn describe(self) -> &'static str {
+        match self {
+            Measure::Share => "",
+            Measure::Mean => ", by their mean score",
+            Measure::Top => ", by their largest score",
+        }
+    }
+}
+
+/// How a statistic's windows are ranked: by which tail or tails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    /// One population, extreme in both tails (iHS, nSL, unphased).
+    TwoTailed,
+    /// Extreme above only (iHH12).
+    OneSided,
+    /// One population against another, each tail ranked apart (XP-EHH,
+    /// XP-nSL, Rsb).
+    TwoPopulations,
+}
+
+impl Class {
+    /// The class of statistic `stat` ("ihs", "ihh12", "xpehh", ...).
+    pub fn of(stat: &str) -> Class {
+        if super::norm::is_one_sided(stat) {
+            Class::OneSided
+        } else if super::norm::is_two_populations(stat) {
+            Class::TwoPopulations
+        } else {
+            Class::TwoTailed
+        }
+    }
+}
 
 /// How windows are laid and ranked.
 #[derive(Clone, Copy, Debug)]
@@ -24,6 +83,8 @@ pub struct WindowSpec {
     /// A locus is extreme at |norm_ihs| >= this (`--win-crit`); None takes
     /// the normalisation's own cutoffs (`--crit-val`, `--crit-percent`).
     pub crit: Option<f64>,
+    /// What a window is ranked by (`--win-rank`, share).
+    pub rank: Measure,
 }
 
 impl WindowSpec {
@@ -49,11 +110,18 @@ pub struct Window {
     sum_abs: f64,
     pub min: f64,
     pub max: f64,
-    /// The locus with the largest |norm_ihs|, and that value.
+    /// The locus with the largest |norm_ihs|, and that value. Loci whose
+    /// scores print alike (six decimals) are one score, and the first of
+    /// them, in position order, is the peak.
     pub peak_pos: u64,
     pub peak_abs: f64,
-    /// The locus with the value `max`, for the report on a one-sided score.
+    /// `peak_abs` as printed, in millionths (`fixed6::millionths`).
+    peak_printed: i128,
+    /// The locus with the value `max`, for the report on a one-sided score:
+    /// the first of the loci whose scores print as `max` does.
     max_pos: u64,
+    /// `max` as printed.
+    max_printed: i128,
     /// Percentile rank (1, 5, 100; -1 unranked) of the extreme, positive and
     /// negative fractions, filled by `rank`.
     pub perc: [i32; 3],
@@ -76,7 +144,9 @@ impl Window {
             max: f64::NEG_INFINITY,
             peak_pos: 0,
             peak_abs: f64::NEG_INFINITY,
+            peak_printed: i128::MIN,
             max_pos: 0,
+            max_printed: i128::MIN,
             perc: [-1; 3],
         }
     }
@@ -91,14 +161,26 @@ impl Window {
         self.sum_sq += z * z;
         self.sum_abs += z.abs();
         self.min = self.min.min(z);
-        // The first locus wins a tie, as selscan's strict `>`.
-        if z > self.max {
-            self.max = z;
-            self.max_pos = pos;
+        // The first locus wins a tie, as selscan's strict `>`, and a tie is
+        // two scores that print alike: the .norm file and the windows file
+        // show six decimals, and the peak is the locus a reader finds there.
+        // A score more than a millionth below the largest cannot tie it.
+        if z > self.max - 1e-6 {
+            let printed = millionths(z);
+            if printed > self.max_printed {
+                self.max_printed = printed;
+                self.max_pos = pos;
+            }
+            self.max = self.max.max(z);
         }
-        if z.abs() > self.peak_abs {
-            self.peak_abs = z.abs();
-            self.peak_pos = pos;
+        let size = z.abs();
+        if size > self.peak_abs - 1e-6 {
+            let printed = millionths(size);
+            if printed > self.peak_printed {
+                self.peak_printed = printed;
+                self.peak_pos = pos;
+            }
+            self.peak_abs = self.peak_abs.max(size);
         }
     }
 
@@ -128,6 +210,32 @@ impl Window {
 
     pub fn mean_abs(&self) -> f64 {
         self.sum_abs / self.n as f64
+    }
+
+    /// What rank column `k` (0 extreme, 1 positive, 2 negative; for the XP
+    /// statistics 1 is the top tail and 2 the bottom one) ranks the window
+    /// by under `rank`: a share (`fractions`), the mean of the scores, or
+    /// the largest. The negative tail is ranked by the negative of the mean
+    /// or of the smallest score, so that larger is more extreme in every
+    /// column. Column 0 of a two-tailed statistic takes sizes. NaN for a
+    /// window without loci.
+    pub fn measure(&self, rank: Measure, class: Class, k: usize) -> f64 {
+        if self.n == 0 {
+            return f64::NAN;
+        }
+        match rank {
+            Measure::Share => self.fractions().unwrap()[k],
+            Measure::Mean => match (k, class) {
+                (0, Class::OneSided) | (1, _) => self.mean(),
+                (0, _) => self.mean_abs(),
+                _ => -self.mean(),
+            },
+            Measure::Top => match (k, class) {
+                (0, Class::OneSided) | (1, _) => self.max,
+                (0, _) => self.peak_abs,
+                _ => -self.min,
+            },
+        }
     }
 }
 
@@ -202,21 +310,51 @@ impl WindowMaker {
     }
 }
 
+/// What `rank` found: the thresholds for the log, and two counts for the
+/// report.
+pub struct Ranking {
+    /// One line per bin: its bound and each column's 99th and 95th
+    /// percentile.
+    pub table: Table,
+    /// Ranked windows whose measure equals their bin's 99th percentile, where
+    /// that is above zero: the strict `>` leaves them out of the top 1%.
+    pub tied_at_cutoff: usize,
+    /// Windows with enough loci whose measure is not a finite number, which
+    /// are left unranked.
+    pub not_finite: usize,
+}
+
 /// selscan's ranking (v3.2.0, `windowQuantiles`, `windowPercentile`):
 /// windows with at least `min_snps` loci are put in `qbins` bins by
 /// quantiles of their locus count, across all chromosomes, each in the first
-/// bin whose bound it does not exceed; a window whose fraction exceeds its
+/// bin whose bound it does not exceed; a window whose measure exceeds its
 /// bin's 99th percentile is ranked 1, the 95th 5, others 100 (strictly
 /// above, so a window tied at a percentile of 0 is not ranked 1); windows
-/// with fewer loci -1. Each of the three fractions is ranked on its own, in
-/// the same bins.
-///
-/// Returns the thresholds, one line per bin, for the log.
-pub fn rank<'a>(windows: impl IntoIterator<Item = &'a mut Window>, spec: &WindowSpec) -> Table {
+/// with fewer loci -1. The measure is the share of extreme loci, or with
+/// `spec.rank` the mean or the largest score (`Window::measure`); each of
+/// the three columns is ranked on its own, in the same bins. `stat` names
+/// the statistic whose windows these are.
+pub fn rank<'a>(
+    windows: impl IntoIterator<Item = &'a mut Window>,
+    spec: &WindowSpec,
+    stat: &str,
+) -> Ranking {
+    let class = Class::of(stat);
     let mut windows: Vec<&mut Window> = windows.into_iter().collect();
-    let ranked: Vec<usize> = (0..windows.len())
-        .filter(|&i| windows[i].n >= spec.min_snps && windows[i].n > 0)
-        .collect();
+    let mut not_finite = 0;
+    let mut measures: Vec<[f64; 3]> = Vec::with_capacity(windows.len());
+    let mut ranked: Vec<usize> = Vec::new();
+    for (i, w) in windows.iter().enumerate() {
+        let m = [0, 1, 2].map(|k| w.measure(spec.rank, class, k));
+        if w.n >= spec.min_snps && w.n > 0 {
+            if m.iter().all(|x| x.is_finite()) {
+                ranked.push(i);
+            } else {
+                not_finite += 1;
+            }
+        }
+        measures.push(m);
+    }
     let mut table = Table::new(&[
         "n_snps_upto",
         "extreme_99",
@@ -227,7 +365,11 @@ pub fn rank<'a>(windows: impl IntoIterator<Item = &'a mut Window>, spec: &Window
         "neg_95",
     ]);
     if ranked.is_empty() {
-        return table;
+        return Ranking {
+            table,
+            tied_at_cutoff: 0,
+            not_finite,
+        };
     }
     let mut counts: Vec<f64> = ranked.iter().map(|&i| windows[i].n as f64).collect();
     counts.sort_by(f64::total_cmp);
@@ -241,11 +383,13 @@ pub fn rank<'a>(windows: impl IntoIterator<Item = &'a mut Window>, spec: &Window
             .unwrap_or(spec.qbins - 1)
     };
     let mut tops_all = Vec::new();
+    let mut tied_at_cutoff = 0;
+    #[allow(clippy::needless_range_loop)] // k picks a column of every row
     for k in 0..3 {
-        // The fraction's 99th and 95th percentiles in each bin.
+        // The measure's 99th and 95th percentiles in each bin.
         let mut by_bin: Vec<Vec<f64>> = vec![Vec::new(); spec.qbins];
         for &i in &ranked {
-            by_bin[bin_of(windows[i].n)].push(windows[i].fractions().unwrap()[k]);
+            by_bin[bin_of(windows[i].n)].push(measures[i][k]);
         }
         let tops: Vec<(f64, f64)> = by_bin
             .iter_mut()
@@ -257,7 +401,7 @@ pub fn rank<'a>(windows: impl IntoIterator<Item = &'a mut Window>, spec: &Window
         tops_all.push(tops.clone());
         for &i in &ranked {
             let (top1, top5) = tops[bin_of(windows[i].n)];
-            let f = windows[i].fractions().unwrap()[k];
+            let f = measures[i][k];
             windows[i].perc[k] = if f > top1 {
                 1
             } else if f > top5 {
@@ -265,13 +409,23 @@ pub fn rank<'a>(windows: impl IntoIterator<Item = &'a mut Window>, spec: &Window
             } else {
                 100
             };
+            // A cutoff of zero is not a tie worth a hint: where fewer than
+            // 1% of a group's windows hold an extreme locus, every window
+            // with one is still ranked 1.
+            if k == 0 && f == top1 && top1 > 0.0 {
+                tied_at_cutoff += 1;
+            }
         }
     }
     for (b, bound) in bounds.iter().enumerate() {
         let tops = tops_all.iter().flat_map(|t| [t[b].0, t[b].1]);
         table.row(std::iter::once(*bound).chain(tops));
     }
-    table
+    Ranking {
+        table,
+        tied_at_cutoff,
+        not_finite,
+    }
 }
 
 /// The ratio `sparse_excess` must reach for the run to hint at
@@ -321,10 +475,25 @@ pub struct WindowsReport {
     pub top: [usize; 3],
     /// "100 kb windows" or "100 kb windows every 50 kb".
     pub what: String,
-    /// The window with the largest share of extreme loci, as a line.
+    /// The window with the largest measure (by default the share of extreme
+    /// loci), as a line.
     pub best: Option<String>,
+    /// Ranked windows whose measure equals their locus-count group's 99th
+    /// percentile: with a share that saturates, whole groups tie there and
+    /// the top 1% is short. The hint fires above `TIED_HINT` of the ranked
+    /// windows.
+    pub tied_at_cutoff: usize,
+    /// What the windows are ranked by.
+    pub rank: Measure,
     ranking: Table,
+    not_finite: usize,
 }
+
+/// The share of ranked windows that must tie at the cutoff for the run to
+/// hint at `--win-rank mean` (iHH12). On the chicken genome and on 1000
+/// Genomes chromosome 15 iHH12 gives 12% and 13% at the defaults, and no
+/// other statistic more than 0 (docs/research.md, Table 132).
+pub const TIED_HINT: f64 = 0.05;
 
 impl WindowsReport {
     /// `windows` ranked by `rank`, which gave `ranking`.
@@ -332,7 +501,7 @@ impl WindowsReport {
     pub fn new<'a>(
         windows: impl Iterator<Item = &'a Window> + Clone,
         spec: &WindowSpec,
-        ranking: Table,
+        ranking: Ranking,
         stat: &str,
     ) -> WindowsReport {
         let n = windows.clone().count();
@@ -347,8 +516,12 @@ impl WindowsReport {
                 (w.peak_abs, w.peak_pos)
             }
         };
+        let class = Class::of(stat);
         let best = windows.clone().filter(|w| w.perc[0] >= 0).max_by(|a, b| {
-            let (fa, fb) = (a.fractions().unwrap()[0], b.fractions().unwrap()[0]);
+            let (fa, fb) = (
+                a.measure(spec.rank, class, 0),
+                b.measure(spec.rank, class, 0),
+            );
             fa.total_cmp(&fb).then(peak(a).0.total_cmp(&peak(b).0))
         });
         let step = if spec.step == spec.size {
@@ -381,16 +554,54 @@ impl WindowsReport {
             ranked,
             top: [top(0), top(1), top(2)],
             what: format!(
-                "{size} {unit} windows{step}, ranked with at least {} loci",
-                spec.min_snps
+                "{size} {unit} windows{step}, ranked with at least {} loci{}",
+                spec.min_snps,
+                spec.rank.describe()
             ),
             best,
-            ranking,
+            tied_at_cutoff: ranking.tied_at_cutoff,
+            rank: spec.rank,
+            ranking: ranking.table,
+            not_finite: ranking.not_finite,
         }
+    }
+
+    /// The hint for iHH12 windows ranked by their share (`--win-rank
+    /// share`): when whole groups of windows tie at the top-1% cutoff, few
+    /// windows are ranked 1. None with another measure, or fewer than
+    /// `qbins` x 100 ranked windows, or fewer than `TIED_HINT` of them tied.
+    pub fn tied_hint(&self, qbins: usize) -> Option<String> {
+        let t = crate::runlog::thousands;
+        let tied = self.tied_at_cutoff as f64 >= TIED_HINT * self.ranked as f64;
+        (self.rank == Measure::Share && self.ranked >= qbins * 100 && tied).then(|| {
+            format!(
+                "{} of {} ranked iHH12 windows share their locus-count group's top-1% \
+                 cutoff, so only {} are ranked 1 where 1% of them is {}.\n\
+                 docs/setup.md recommends ranking iHH12 windows by their mean score \
+                 (--win-rank mean, or --recommended).",
+                t(self.tied_at_cutoff as u64),
+                t(self.ranked as u64),
+                t(self.top[0] as u64),
+                t((self.ranked as f64 / 100.0).round() as u64),
+            )
+        })
     }
 }
 
 impl crate::runlog::Report for WindowsReport {
+    fn warnings(&self) -> Vec<String> {
+        if self.not_finite == 0 {
+            return Vec::new();
+        }
+        let s = if self.not_finite == 1 { "" } else { "s" };
+        vec![format!(
+            "{} window{s} had a ranking measure that is not a finite number and {} left \
+             unranked.",
+            crate::runlog::thousands(self.not_finite as u64),
+            if self.not_finite == 1 { "was" } else { "were" },
+        )]
+    }
+
     fn detail(&self) -> Option<(String, Table)> {
         let title = "window ranking (thresholds per locus-count bin)";
         Some((title.into(), self.ranking.clone()))
@@ -592,10 +803,24 @@ mod tests {
             min_snps: 2,
             qbins: 2,
             crit: Some(2.0),
+            rank: Measure::Share,
+        }
+    }
+
+    fn ranking() -> Ranking {
+        Ranking {
+            table: Table::new(&["n"]),
+            tied_at_cutoff: 0,
+            not_finite: 0,
         }
     }
 
     fn made(spec: WindowSpec, loci: &[(&str, u64, f64)]) -> Vec<Window> {
+        made_as(spec, "ihs", loci)
+    }
+
+    /// Windows of statistic `stat`, ranked as `spec` says.
+    fn made_as(spec: WindowSpec, stat: &str, loci: &[(&str, u64, f64)]) -> Vec<Window> {
         let mut m = WindowMaker::new(spec, spec.cutoffs((-9.0, 9.0)));
         let mut chrom = "";
         for &(c, pos, z) in loci {
@@ -606,7 +831,7 @@ mod tests {
             m.push(pos, z);
         }
         let mut w = m.finish();
-        rank(&mut w, &spec);
+        rank(&mut w, &spec, stat);
         w
     }
 
@@ -650,6 +875,97 @@ mod tests {
         };
         assert_eq!(cells(&line(false)), ("3.000000".into(), "60".into()));
         assert_eq!(cells(&line(true)), ("1.000000".into(), "50".into()));
+    }
+
+    /// The peak of the first window of `loci` (two-tailed), and the locus of
+    /// its largest score (one-sided), as the windows file writes them.
+    fn peaks(loci: &[(&str, u64, f64)]) -> (u64, u64) {
+        let w = made(spec(100, 100), loci);
+        let at = |top: bool| {
+            let mut c = Cells::new(160, FloatFormat::Fixed6);
+            write_window(&mut c, &w[0], true, top);
+            let s = String::from_utf8(c.into_bytes()).unwrap();
+            s.trim_end().rsplit('\t').next().unwrap().parse().unwrap()
+        };
+        (at(false), at(true))
+    }
+
+    #[test]
+    fn the_peak_is_the_first_locus_of_equal_printed_score() {
+        // Two scores that differ below the sixth decimal print alike, so the
+        // first locus is the peak, though the second is larger unrounded.
+        assert_eq!(
+            peaks(&[("1", 10, 2.0000001), ("1", 20, 2.0000004)]),
+            (10, 10)
+        );
+        // A difference that reaches the sixth decimal decides: 2.0000004
+        // prints 2.000000 and 2.0000006 prints 2.000001.
+        assert_eq!(
+            peaks(&[("1", 10, 2.0000004), ("1", 20, 2.0000006)]),
+            (20, 20)
+        );
+        // Equal scores: the first. Two-tailed, the sign does not matter.
+        assert_eq!(peaks(&[("1", 10, 3.0), ("1", 20, 3.0)]), (10, 10));
+        assert_eq!(peaks(&[("1", 10, -3.0), ("1", 20, 3.0)]), (10, 20));
+        assert_eq!(peaks(&[("1", 10, 3.0), ("1", 20, -3.0000004)]), (10, 10));
+        // Printing rounds: 2.9999996 prints 3.000000.
+        assert_eq!(peaks(&[("1", 10, 2.9999996), ("1", 20, 3.0)]), (10, 10));
+        assert_eq!(
+            peaks(&[("1", 10, 2.9999996), ("1", 20, -3.0000004)]),
+            (10, 10)
+        );
+        // One-sided, the highest score and not the largest size: -5 is
+        // larger, and the highest of 1.0000001 and 1.0000004 is the first.
+        assert_eq!(
+            peaks(&[("1", 5, -5.0), ("1", 10, 1.0000001), ("1", 20, 1.0000004)]),
+            (5, 10)
+        );
+        // Below a millionth of a tie the larger one wins even when it is
+        // later and lower scores come first.
+        assert_eq!(
+            peaks(&[("1", 10, 1.0), ("1", 20, 1.5), ("1", 30, 1.5000002)]),
+            (20, 20)
+        );
+        // A score that prints as zero is a zero, with either sign.
+        assert_eq!(
+            peaks(&[("1", 10, -0.0000004), ("1", 20, 0.0000003)]),
+            (10, 10)
+        );
+        // The score printed is the largest, unrounded.
+        let w = made(
+            spec(100, 100),
+            &[("1", 10, 2.0000001), ("1", 20, 2.0000004)],
+        );
+        let line = format_window(&w[0], false);
+        assert!(line.ends_with("\t2.000000"), "{line}");
+        assert_eq!(w[0].peak_abs, 2.0000004);
+    }
+
+    #[test]
+    fn the_peak_is_the_first_of_the_printed_maximum_on_random_loci() {
+        // Scores on a grid of 0.3 millionths, so that many print alike and
+        // many differ by one in the last digit, against the peak read off the
+        // printed text: the first locus whose |score| (the score, for the
+        // highest) prints the largest.
+        let mut r = lcg(11);
+        for round in 0..300 {
+            let n = 1 + (r() * 12.0) as u64;
+            let loci: Vec<(String, u64, f64)> = (0..n)
+                .map(|j| {
+                    let g = (r() * 40.0).floor() - 20.0;
+                    ("1".to_string(), 10 + j * 5, 1.0 + g * 3e-7)
+                })
+                .chain((round % 3 == 0).then(|| ("1".to_string(), 90, -1.0 - 1e-7)))
+                .collect();
+            let l = refs(&loci);
+            let printed = |z: f64| format!("{z:.6}").replace('.', "").parse::<i64>().unwrap();
+            let first_max = |f: &dyn Fn(f64) -> i64| {
+                let best = loci.iter().map(|l| f(l.2)).max().unwrap();
+                loci.iter().find(|l| f(l.2) == best).unwrap().1
+            };
+            let want = (first_max(&|z| printed(z.abs())), first_max(&|z| printed(z)));
+            assert_eq!(peaks(&l), want, "{loci:?}");
+        }
     }
 
     #[test]
@@ -720,6 +1036,414 @@ mod tests {
         assert!(format_window(&few[0], false).ends_with("\t-1\tNA"));
     }
 
+    /// `rank` before measures: the share of each column, quantile bins by
+    /// locus count, strictly above the percentile. Kept here to check that
+    /// `--win-rank share` is that code, not a rewrite of it.
+    fn share_rank_of_the_old_code(windows: &mut [Window], spec: &WindowSpec) {
+        let ranked: Vec<usize> = (0..windows.len())
+            .filter(|&i| windows[i].n >= spec.min_snps && windows[i].n > 0)
+            .collect();
+        if ranked.is_empty() {
+            return;
+        }
+        let mut counts: Vec<f64> = ranked.iter().map(|&i| windows[i].n as f64).collect();
+        counts.sort_by(f64::total_cmp);
+        let bounds: Vec<f64> = (0..spec.qbins)
+            .map(|b| quantile(&counts, (b + 1) as f64 / spec.qbins as f64))
+            .collect();
+        let bin_of = |n: usize| {
+            bounds
+                .iter()
+                .position(|&q| n as f64 <= q)
+                .unwrap_or(spec.qbins - 1)
+        };
+        for k in 0..3 {
+            let mut by_bin: Vec<Vec<f64>> = vec![Vec::new(); spec.qbins];
+            for &i in &ranked {
+                by_bin[bin_of(windows[i].n)].push(windows[i].fractions().unwrap()[k]);
+            }
+            let tops: Vec<(f64, f64)> = by_bin
+                .iter_mut()
+                .map(|f| {
+                    f.sort_by(f64::total_cmp);
+                    (quantile(f, 0.99), quantile(f, 0.95))
+                })
+                .collect();
+            for &i in &ranked {
+                let (top1, top5) = tops[bin_of(windows[i].n)];
+                let f = windows[i].fractions().unwrap()[k];
+                windows[i].perc[k] = if f > top1 {
+                    1
+                } else if f > top5 {
+                    5
+                } else {
+                    100
+                };
+            }
+        }
+    }
+
+    /// A deterministic stream of numbers in [0, 1).
+    fn lcg(seed: u64) -> impl FnMut() -> f64 {
+        let mut x = seed;
+        move || {
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        }
+    }
+
+    /// Loci of `n_windows` 100 bp windows on `chroms` chromosomes: each
+    /// window holds 0 to 12 loci, scores from a skewed distribution with
+    /// many ties (multiples of a quarter).
+    fn random_loci(seed: u64, n_windows: u64, chroms: u64) -> Vec<(String, u64, f64)> {
+        let mut r = lcg(seed);
+        let mut loci = Vec::new();
+        for c in 0..chroms {
+            for k in 0..n_windows {
+                let n = (r() * 13.0) as u64;
+                for j in 0..n {
+                    let z = ((r() + r() + r() - 1.5) * 2.5 * 4.0).round() / 4.0;
+                    loci.push((format!("{}", c + 1), k * 100 + 1 + j, z));
+                }
+            }
+        }
+        loci
+    }
+
+    fn refs(loci: &[(String, u64, f64)]) -> Vec<(&str, u64, f64)> {
+        loci.iter().map(|(c, p, z)| (c.as_str(), *p, *z)).collect()
+    }
+
+    #[test]
+    fn a_share_ranks_as_the_code_before_measures() {
+        for seed in 0..5 {
+            let loci = random_loci(seed, 1500, 2);
+            for stat in ["ihs", "ihh12", "xpehh"] {
+                let s = WindowSpec {
+                    min_snps: 3,
+                    qbins: 5,
+                    ..spec(100, 100)
+                };
+                let new = made_as(s, stat, &refs(&loci));
+                let mut old = made_as(s, stat, &refs(&loci));
+                for w in &mut old {
+                    w.perc = [-1; 3];
+                }
+                share_rank_of_the_old_code(&mut old, &s);
+                let perc = |w: &[Window]| w.iter().map(|w| w.perc).collect::<Vec<_>>();
+                assert_eq!(perc(&new), perc(&old), "seed {seed} {stat}");
+                assert!(new.iter().any(|w| w.perc[0] == 1), "{seed} {stat}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_measure_ranks_the_window_with_the_largest_of_it() {
+        // Twenty windows in two groups of locus count: ten of 4 loci, ten of
+        // 8. In each group, window 1 has every locus at 2.0 (the largest
+        // share), window 2 one locus at 4.0 and the rest at 1.9 (the largest
+        // mean), window 3 one locus at 9.0 and the rest at 0 (the largest
+        // score); the others sit at 0.1. Each measure puts its own window
+        // first.
+        let mut loci = Vec::new();
+        for k in 0..20u64 {
+            let n = if k < 10 { 4 } else { 8 };
+            for j in 0..n {
+                let z = match (k % 10, j) {
+                    (1, _) => 2.0,
+                    (2, 0) => 4.0,
+                    (2, _) => 1.9,
+                    (3, 0) => 9.0,
+                    (3, _) => 0.0,
+                    _ => 0.1,
+                };
+                loci.push(("1", k * 100 + 1 + j, z));
+            }
+        }
+        for (rank, which) in [(Measure::Share, 1), (Measure::Mean, 2), (Measure::Top, 3)] {
+            let s = WindowSpec {
+                rank,
+                ..spec(100, 100)
+            };
+            let w = made(s, &loci);
+            let first: Vec<usize> = (0..20).filter(|&k| w[k].perc[0] == 1).collect();
+            assert_eq!(first, [which, 10 + which], "{rank:?}");
+            // Every window of the file is ranked, in one of the three ranks.
+            assert!(w.iter().all(|w| [1, 5, 100].contains(&w.perc[0])));
+        }
+    }
+
+    #[test]
+    fn measures_by_class() {
+        // Lowest score larger in size than the highest: -3, 1, 1.
+        let loci = [("1", 10u64, 1.0), ("1", 20, -3.0), ("1", 30, 1.0)];
+        let s = spec(100, 100);
+        let w = made(s, &loci);
+        let m = |class, rank, k| w[0].measure(rank, class, k);
+        // Two-tailed: sizes in column 0, signed values in the others.
+        assert_eq!(m(Class::TwoTailed, Measure::Mean, 0), 5.0 / 3.0);
+        assert_eq!(m(Class::TwoTailed, Measure::Top, 0), 3.0);
+        assert_eq!(m(Class::TwoTailed, Measure::Mean, 1), -1.0 / 3.0);
+        assert_eq!(m(Class::TwoTailed, Measure::Mean, 2), 1.0 / 3.0);
+        assert_eq!(m(Class::TwoTailed, Measure::Top, 1), 1.0);
+        assert_eq!(m(Class::TwoTailed, Measure::Top, 2), 3.0);
+        // One-sided: the signed mean and the highest score, in column 0 too.
+        assert_eq!(m(Class::OneSided, Measure::Mean, 0), -1.0 / 3.0);
+        assert_eq!(m(Class::OneSided, Measure::Top, 0), 1.0);
+        // Two populations: the tails apart, and sizes for the extreme column.
+        assert_eq!(m(Class::TwoPopulations, Measure::Top, 1), 1.0);
+        assert_eq!(m(Class::TwoPopulations, Measure::Top, 2), 3.0);
+        assert_eq!(m(Class::TwoPopulations, Measure::Mean, 2), 1.0 / 3.0);
+        assert_eq!(m(Class::TwoPopulations, Measure::Top, 0), 3.0);
+        // A share is the window's fractions.
+        assert_eq!(m(Class::TwoTailed, Measure::Share, 0), 1.0 / 3.0);
+        // No loci, no measure.
+        let empty = made(s, &[("1", 250, 1.0)]);
+        assert!(empty[0].measure(Measure::Top, Class::TwoTailed, 0).is_nan());
+        assert!(
+            empty[0]
+                .measure(Measure::Share, Class::OneSided, 0)
+                .is_nan()
+        );
+    }
+
+    #[test]
+    fn xp_tails_rank_apart_and_a_window_can_top_both() {
+        // Twenty windows of 4 loci. Window 4 is extreme in both tails (one
+        // locus at +7 and one at -7, mean 0); window 7 only above (mean 3);
+        // window 11 only below. Under the mean, the one extreme in both
+        // tails ranks in neither; under the largest score, in both.
+        let mut loci = Vec::new();
+        for k in 0..20u64 {
+            let zs = match k {
+                4 => [7.0, -7.0, 0.0, 0.0],
+                7 => [3.0, 3.0, 3.0, 3.0],
+                11 => [-3.0, -3.0, -3.0, -3.0],
+                _ => [0.1, -0.1, 0.1, -0.1],
+            };
+            for (j, z) in zs.into_iter().enumerate() {
+                loci.push(("1", k * 100 + 1 + j as u64, z));
+            }
+        }
+        let by = |rank| {
+            let s = WindowSpec {
+                rank,
+                min_snps: 2,
+                ..spec(100, 100)
+            };
+            let w = made_as(s, "xpehh", &loci);
+            let top: Vec<usize> = (0..20).filter(|&k| w[k].perc[1] == 1).collect();
+            let bottom: Vec<usize> = (0..20).filter(|&k| w[k].perc[2] == 1).collect();
+            (top, bottom)
+        };
+        assert_eq!(by(Measure::Mean), (vec![7], vec![11]));
+        assert_eq!(by(Measure::Top), (vec![4], vec![4]));
+        // The share counts loci beyond the cutoffs of the maker (-9, 9
+        // here, --win-crit 2): windows 4, 7 and 11 are the extreme ones.
+        let (top, bottom) = by(Measure::Share);
+        assert_eq!((top, bottom), (vec![7], vec![11]));
+    }
+
+    #[test]
+    fn ties_under_a_share_are_counted_and_a_set_of_them_ranks_none() {
+        // Every ranked window has every locus extreme: share 1.00 in all.
+        let mut loci = Vec::new();
+        for k in 0..30u64 {
+            for j in 0..3 {
+                loci.push(("1", k * 100 + 1 + j, 3.0));
+            }
+        }
+        let s = spec(100, 100);
+        let mut w = made(s, &loci);
+        let ranking = rank(&mut w, &s, "ihs");
+        assert_eq!(ranking.tied_at_cutoff, 30);
+        assert!(w.iter().all(|w| w.perc[0] == 100));
+        let r = WindowsReport::new(w.iter(), &s, ranking, "ihs");
+        assert_eq!((r.ranked, r.top[0], r.tied_at_cutoff), (30, 0, 30));
+        // The same windows ranked by their largest score tie as well (every
+        // score is 3), and the count follows.
+        let t = WindowSpec {
+            rank: Measure::Top,
+            ..s
+        };
+        let mut w = made(t, &loci);
+        assert_eq!(rank(&mut w, &t, "ihs").tied_at_cutoff, 30);
+        // With distinct scores no window ties at the cutoff, and the top one
+        // is ranked 1.
+        for (i, l) in loci.iter_mut().enumerate() {
+            l.2 = 3.0 + i as f64 / 1000.0;
+        }
+        let mut w = made(t, &loci);
+        let ranking = rank(&mut w, &t, "ihs");
+        assert_eq!(ranking.tied_at_cutoff, 0);
+        assert_eq!(w.iter().filter(|w| w.perc[0] == 1).count(), 1);
+        // No extreme locus anywhere: every share is 0 and so is the cutoff.
+        // That is no tie to report, since a window with an extreme locus
+        // would be ranked 1.
+        for l in loci.iter_mut() {
+            l.2 = 0.5;
+        }
+        let mut w = made(s, &loci);
+        assert_eq!(rank(&mut w, &s, "ihs").tied_at_cutoff, 0);
+    }
+
+    #[test]
+    fn the_hint_needs_enough_windows_and_a_share() {
+        let s = WindowSpec {
+            qbins: 2,
+            min_snps: 2,
+            ..spec(100, 100)
+        };
+        // Windows of 100 loci. Tied: every locus beyond the cutoff. Not
+        // tied: window k has k / 3 of them, so the shares run from 0 to 0.99
+        // and the 99th percentile falls between two of them.
+        let ranked = |rank: Measure, windows: u64, tied: bool| {
+            let mut loci = Vec::new();
+            for k in 0..windows {
+                for j in 0..100 {
+                    let z = if tied || j < k / 3 { 3.0 } else { 0.0 };
+                    loci.push(("1", k * 100 + 1 + j, z));
+                }
+            }
+            let s = WindowSpec { rank, ..s };
+            let mut w = made_as(s, "ihh12", &loci);
+            let ranking = rank_of(&mut w, &s);
+            WindowsReport::new(w.iter(), &s, ranking, "ihh12").tied_hint(s.qbins)
+        };
+        fn rank_of(w: &mut [Window], s: &WindowSpec) -> Ranking {
+            rank(w.iter_mut(), s, "ihh12")
+        }
+        let hint = ranked(Measure::Share, 300, true).expect("fires");
+        assert!(
+            hint.starts_with(
+                "300 of 300 ranked iHH12 windows share their locus-count group's top-1% \
+                 cutoff, so only 0 are ranked 1 where 1% of them is 3."
+            ),
+            "{hint}"
+        );
+        assert!(
+            hint.contains("(--win-rank mean, or --recommended)"),
+            "{hint}"
+        );
+        // Fewer than qbins x 100 ranked windows, another measure, no ties.
+        assert!(ranked(Measure::Share, 150, true).is_none());
+        assert!(ranked(Measure::Top, 300, true).is_none());
+        assert!(ranked(Measure::Mean, 300, true).is_none());
+        assert!(ranked(Measure::Share, 300, false).is_none());
+    }
+
+    #[test]
+    fn windows_without_enough_loci_are_not_in_any_quantile() {
+        // Windows of 0, 1 and 2 loci under --min-snps 3 are unranked under
+        // every measure, whatever their scores, and the ranked ones'
+        // thresholds do not see them: the same ranks as without them.
+        let mut with = Vec::new();
+        let mut without = Vec::new();
+        for k in 0..40u64 {
+            let n = 3 + k % 3;
+            for j in 0..n {
+                let z = ((k * 7 + j * 3) % 11) as f64 / 2.0;
+                with.push(("1", k * 200 + 1 + j, z));
+                without.push(("1", k * 200 + 1 + j, z));
+            }
+            // A thin, very extreme window between.
+            with.push(("1", k * 200 + 101, 50.0));
+            if k % 4 == 0 {
+                with.push(("1", k * 200 + 102, 50.0));
+            }
+        }
+        for rank in [Measure::Share, Measure::Mean, Measure::Top] {
+            let s = WindowSpec {
+                min_snps: 3,
+                rank,
+                ..spec(100, 100)
+            };
+            let a = made(s, &with);
+            let b = made(s, &without);
+            // Windows 2k (the full ones) and 2k+1 (the thin ones).
+            let full: Vec<[i32; 3]> = a.iter().step_by(2).map(|w| w.perc).collect();
+            let alone: Vec<[i32; 3]> = b.iter().step_by(2).map(|w| w.perc).collect();
+            assert_eq!(full, alone, "{rank:?}");
+            for w in a.iter().skip(1).step_by(2) {
+                assert_eq!(w.perc, [-1; 3], "{rank:?}");
+                assert!(format_window(w, false).ends_with("\t-1\tNA"), "{rank:?}");
+            }
+        }
+        // An empty window and a window of one locus, as ever.
+        let one = made(spec(100, 100), &[("1", 150, 9.0)]);
+        assert_eq!(one[1].perc, [-1; 3]);
+        assert_eq!(one[1].fractions().map(|f| f[0]), Some(1.0));
+        assert_eq!(format_window(&one[0], false), "1\t1\t100\t0\t-1\t-1\tNA");
+    }
+
+    #[test]
+    fn a_window_of_scores_all_zero_is_ranked_and_never_first() {
+        let mut loci = Vec::new();
+        for k in 0..20u64 {
+            for j in 0..3 {
+                loci.push(("1", k * 100 + 1 + j, 0.0));
+            }
+        }
+        for rank in [Measure::Share, Measure::Mean, Measure::Top] {
+            let s = WindowSpec {
+                rank,
+                ..spec(100, 100)
+            };
+            let w = made(s, &loci);
+            assert!(w.iter().all(|w| w.perc == [100; 3]), "{rank:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_whose_measure_is_not_finite_is_unranked_and_counted() {
+        // An infinite score (which houki norm leaves out of the file, so
+        // only a bug could pass one on) gives an infinite mean and, with
+        // its opposite, a mean that is NaN. The window is not ranked, is in
+        // no quantile and is counted for the report.
+        let mut loci = Vec::new();
+        for k in 0..30u64 {
+            for j in 0..3 {
+                let z = match (k, j) {
+                    (4, 0) => f64::INFINITY,
+                    (9, 0) => f64::INFINITY,
+                    (9, 1) => f64::NEG_INFINITY,
+                    _ => 0.5 + (k * 3 + j) as f64 / 100.0,
+                };
+                loci.push(("1", k * 100 + 1 + j, z));
+            }
+        }
+        for (rank, flagged) in [
+            (Measure::Mean, [4, 9].as_slice()),
+            (Measure::Top, [4, 9].as_slice()),
+            (Measure::Share, [].as_slice()),
+        ] {
+            let s = WindowSpec {
+                rank,
+                ..spec(100, 100)
+            };
+            let mut w = made(s, &loci);
+            let ranking = rank_of(&mut w, &s);
+            assert_eq!(ranking.not_finite, flagged.len(), "{rank:?}");
+            for &k in flagged {
+                assert_eq!(w[k as usize].perc, [-1; 3], "{rank:?} window {k}");
+            }
+            let others = w
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| !flagged.contains(&(*k as u64)));
+            assert!(others.into_iter().all(|(_, w)| w.perc[0] > 0), "{rank:?}");
+            let report = WindowsReport::new(w.iter(), &s, ranking, "ihs");
+            let warnings = crate::runlog::Report::warnings(&report);
+            assert_eq!(warnings.len(), (!flagged.is_empty()) as usize, "{rank:?}");
+            assert_eq!(report.ranked, 30 - flagged.len(), "{rank:?}");
+        }
+        fn rank_of(w: &mut [Window], s: &WindowSpec) -> Ranking {
+            rank(w.iter_mut(), s, "ihs")
+        }
+    }
+
     #[test]
     fn the_best_window_of_a_one_sided_score_is_its_highest() {
         // No locus is extreme, so the peaks decide: -1.8 is the largest in
@@ -736,7 +1460,7 @@ mod tests {
             ],
         );
         let best = |stat| {
-            WindowsReport::new(w.iter(), &s, Table::new(&["n"]), stat)
+            WindowsReport::new(w.iter(), &s, ranking(), stat)
                 .best
                 .unwrap()
         };
@@ -759,7 +1483,7 @@ mod tests {
             (1500, 1000, "1500 bp windows every 1 kb"),
         ] {
             let s = spec(size, step);
-            let r = WindowsReport::new([].iter(), &s, Table::new(&["n"]), "ihs");
+            let r = WindowsReport::new([].iter(), &s, ranking(), "ihs");
             assert_eq!(r.what, format!("{want}, ranked with at least 2 loci"));
         }
     }

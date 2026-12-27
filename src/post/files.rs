@@ -6,6 +6,8 @@ use super::norm::{
     BinSpec, ChromScales, Crit, CritKind, DensitySpec, GroupSums, GroupedBins, Grouping, Moments,
     NormFormat, NormMethod,
 };
+#[cfg(test)]
+use super::windows::Measure;
 use super::windows::{Window, WindowMaker, WindowSpec};
 use crate::fixed6::fixed6;
 use crate::output::{density_norm_path, norm_header, norm_path, xp_norm_path};
@@ -555,6 +557,7 @@ mod tests {
             min_snps: 2,
             qbins: 2,
             crit: None,
+            rank: Measure::Share,
         }
     }
 

@@ -36,6 +36,9 @@ recommendation, and the tables named on this page are its tables.
 | [`--cutoff`](#the-ehh-cutoff---cutoff) | iHH12 | 0.05 | 0.05 |
 | [`--max-extend-nsl`](#nsls-limit-in-sites---max-extend-nsl) | nSL | 100 | 200 |
 | [`--density-norm`](#ihh12-and-marker-density---density-norm) | iHH12 | off | on |
+| [`--win-rank`](#window-rank---win-rank) | iHH12 | share | mean |
+| [`--win-rank`](#window-rank---win-rank) | unphased iHS, nSL | share | mean |
+| [`--win-rank`](#window-rank---win-rank) | other statistics | share | share |
 | [`--map`](#a-genetic-map---map) | iHS, XP-EHH | none | none |
 | [`--map-floor`](#a-genetic-map---map) | with `--map` | off | see section |
 | [normalisation](#frequency-bins---bins) | iHS, nSL | per run | whole genome |
@@ -66,11 +69,15 @@ Each setting links to its section below, which explains why. In short:
   density. Choose a window a few times your LD decay distance.
 - Unphased iHS and nSL lose power to rare alleles in panels of fewer than
   1,600 haplotypes. The report names the `--maf` that leaves those loci out.
+- Windows of iHH12 rank better by their mean score than by their share of
+  extreme loci, which ties over whole groups of windows. Unphased iHS and
+  nSL rank better by their mean score in small panels.
 - The other rows change few loci on typical data, lose power, or move the
   top windows of real genomes without a reliable gain.
 
-`--recommended` applies the first four rows, each to its own statistic.
-iHS then runs at cutoff 0.1 while iHH12 keeps 0.05 in the same run.
+`--recommended` applies the rows that differ from the default, each to its
+own statistic. iHS then runs at cutoff 0.1 while iHH12 keeps 0.05 in the
+same run.
 
 ```
 houki --ihs --nsl --ihh12 --recommended data.vcf.gz --out scan
@@ -81,7 +88,7 @@ statistic, so `--recommended --cutoff 0.05` keeps 0.05 for iHS too. The
 report lists what the preset changed.
 
 ```
-  recommended   iHS --cutoff 0.1, nSL --max-extend-nsl 200, iHH12 --density-norm
+  recommended   iHS --cutoff 0.1, nSL --max-extend-nsl 200, iHH12 --density-norm, iHH12 --win-rank mean
 ```
 
 The other rows depend on the data and are left to you.
@@ -175,15 +182,17 @@ Look at four parts of it.
   mean the sequence is too short for the statistic there. They do not
   mean a setting is wrong. The log has the count per chromosome.
 - **Check.** Anything that needs a look is listed here, warnings (`!`)
-  before hints (`·`). Two hints point out a default this guide advises
+  before hints (`·`). Three hints point out a default this guide advises
   changing, when the data show that it matters. One is nSL's site limit,
-  shown with how far it reaches on your data. The other is iHH12 without
+  shown with how far it reaches on your data. Another is iHH12 without
   `--density-norm`, when its loci in the sparsest tenth of the windows are
-  extreme at least twice as often as the others. Neither of these appears
-  with `--recommended` or when you set the option yourself. The default
-  `--maf` in an unphased scan of iHS or nSL gets a warning, when the scan
-  scores [rare alleles](#rare-alleles-in-unphased-scans---maf). It appears
-  also with `--recommended`, but not when you set `--maf`. Each message
+  extreme at least twice as often as the others. The third is iHH12 windows
+  ranked by their share of extreme loci, when at least 5% of the ranked
+  windows tie at the cutoff of the top 1%, so that the top 1% is short. None
+  of these appears with `--recommended` or when you set the option yourself.
+  The default `--maf` in an unphased scan of iHS or nSL gets a warning, when
+  the scan scores [rare alleles](#rare-alleles-in-unphased-scans---maf). It
+  appears also with `--recommended`, but not when you set `--maf`. Each message
   says what happened and then, on its own line, what to do about it. This
   run has the nSL hint, and two more because its chromosomes differ in how
   far the scores spread.
@@ -524,6 +533,66 @@ critical value 2 (Table 44).*
 sweeps are expected to be old or strong, also look at 250 kb windows and
 report both. The top 1% is a rank, not a rate: for the score a neutral
 window reaches with a given probability, see [null.md](null.md).
+
+### Window rank (`--win-rank`)
+
+**Default `share`. Recommended: `mean` for iHH12 and for unphased iHS and
+nSL, `share` for the rest.**
+
+The window summary ranks a window by the share of its loci that are extreme.
+`--win-rank mean` ranks it by the mean of their normalised scores instead
+(of their sizes for iHS and nSL, and the signed scores for iHH12), and
+`--win-rank top` by the largest. The columns of the window file stay the
+same, and `--layout detail` has the values (`mean_abs_norm`, `mean_norm`,
+`score`). The report and the settings record name the measure.
+
+| set | statistic | share | mean | top |
+|---|---|---|---|---|
+| 100 haplotypes | iHH12, top 1% | 0.78 | 0.82 | 0.83 |
+| | iHH12, top 0.1% | 0.16 | 0.73 | 0.76 |
+| | unphased iHS | 0.31 | 0.36 | 0.01 |
+| | unphased nSL | 0.27 | 0.33 | 0.03 |
+| 1,000 haplotypes | unphased iHS | 0.47 | 0.48 | 0.32 |
+| | unphased nSL | 0.48 | 0.48 | 0.34 |
+| map segments | iHH12, top 1% | 0.03 | 0.41 | 0.44 |
+| chicken history | iHH12, top 1% | 0.78 | 0.81 | 0.71 |
+
+*Power of the window holding a simulated sweep (Table 127).*
+
+- iHH12 has loci that are extreme over whole windows or not at all, so the
+  share reaches 1.00 and whole groups of windows tie at the cutoff of the
+  top 1%. On a chicken genome 1,278 of 10,300 ranked windows tie there and
+  52 are ranked 1, where 1% would be 103. The mean and the largest score do
+  not tie, so either gives the top 1% its size and lets the top 0.1% be
+  used. Where the recombination rate varies, only these two rank iHH12
+  windows at all (Table 127).
+- For iHH12 the mean and the largest score are within 0.03 of each other on
+  the human panels. Under the chicken history the mean keeps the power of
+  the share and the largest score loses 0.07 (Table 128), so the mean is
+  the one recommended.
+- Unphased iHS and nSL gain from the mean in small panels (0.05 and 0.06 at
+  100 haplotypes) and nothing at 1,000, so the gain depends on the panel and
+  no count of a run says which one it is. The largest score ranks them far
+  worse.
+- iHS and nSL gain 0.04 at most from any summary, and the mean ranks
+  XP-EHH, XP-nSL and Rsb 0.08 to 0.12 worse under the chicken history
+  (Table 128), so those keep the share.
+- The top windows of a real genome change with the measure. For iHS and nSL
+  the mean keeps 14 to 17 of the share's top 20 windows (Table 133). For
+  iHH12 the share cannot name a top 20: on a chicken genome 279 windows tie
+  at a share of 1.00. The 20 windows with the highest mean are all among
+  them, and 18 of those are also among the 20 with the largest score
+  (Table 174). A scan compared with another one has to say which measure
+  ranked it.
+- A window near `--min-snps` is ranked against windows as thin as itself, so
+  its rank is a weak statement. A larger `--min-snps` loses power under every
+  measure (iHS 0.45 at 10 loci, 0.35 at 50) and does not make the top 1%
+  more exact, so keep the default.
+
+*What to do.* Rank iHH12 windows by `top`, and unphased iHS and nSL windows by
+`mean` when the panel has a few hundred haplotypes or fewer, or use
+`--recommended`. If you want a top list close to the share's, `mean` is the
+conservative choice for iHH12. State the measure with the windows you report.
 
 ### Other options (`--alt`, `--keep-low-freq`, `--wagh`, `--trunc-ok`)
 

@@ -108,8 +108,11 @@ window, and for blocks over 64 sites.
 **Normalisation and windows** (`src/post/`). Left-closed bins on decimal
 edges, bin widths, `--crit-percent` quantiles, and density scores equal to
 a brute force. Windows tile from 1, slide, and are ranked within
-locus-count bins. The extreme rate of the sparsest windows is compared
-with the rest. `houki norm` shares one set of bins over files, with gzip
+locus-count bins, by the share of extreme loci, the mean score or the
+largest score (`--win-rank`), and the ranks equal a brute force in Python
+(`prototype/evaluation/winrank.py`, `test_winrank.py`). The extreme rate of
+the sparsest windows is compared with the rest, and so is the share of
+windows that tie at the top-1% cutoff. `houki norm` shares one set of bins over files, with gzip
 in and out.
 
 **Output** (`src/output.rs`). Output names from `--out`, ordered writing
@@ -124,7 +127,8 @@ chromosomes, unsorted input, haplotype order and the thread count are
 covered too.
 
 **Goldens** (`tests/golden.rs`). The output on the committed fixtures, at
-1 and 4 threads, with every field within 1e-12 relative.
+1 and 4 threads, with every field within 1e-12 relative, and the windows of
+a score file whose share ties, ranked by each `--win-rank` measure.
 
 **Command line** (`tests/cli.rs`), described below.
 
@@ -262,7 +266,7 @@ found is fixed and kept as a unit test.
   ([`density_scores_equal_the_brute_force`](../src/post/norm.rs#L1558)).
 - A score file whose first row has an empty chromosome name panicked in
   the windows
-  ([`windows_take_an_empty_chromosome_name`](../src/post/files.rs#L684)).
+  ([`windows_take_an_empty_chromosome_name`](../src/post/files.rs#L687)).
 
 ## Golden outputs
 

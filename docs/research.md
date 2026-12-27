@@ -521,6 +521,14 @@ they use.*
   run of one population in instructions. Data: chromosome 19 of the 1000
   Genomes high-coverage panel with all 3,202 individuals in 26
   populations, and a simulated panel of 50 individuals.
+- **3.46.** Whether another summary of a window's loci ranks windows
+  better than the share that is extreme: the mean of the absolute normalised
+  score, the largest score, the mean of the ten largest and a smoothed
+  track; how often the share ties on real output; and what a minimum number
+  of loci per window buys. Data: the msprime panels of Sections 3.1 and 3.14
+  at 100 and 1,000 haplotypes, the SLiM models of Section 3.22, the chicken
+  village history of Section 3.35, the chicken genome and chromosome 15 of
+  the 1000 Genomes panel.
 
 ## 3. Results
 
@@ -5168,6 +5176,333 @@ parse. The first row is an ordinary run. The others score almost nothing
   genotypes and standard input. On real data there was no file with
   several chromosomes, no unphased file and no `--ancestral`.
 
+### 3.46 Scoring a window
+
+Each `.norm` file comes with a summary in 100 kb windows, and houki ranks a
+window by the share of its loci that are extreme, as `selscan norm --bp-win`
+does ([usage.md](usage.md#windows)). Section 3.27 compared window sizes and
+critical values at that score, and Section 3.34 found that the share
+saturates for iHH12. This experiment asked whether another summary of the
+same loci ranks windows better, how often the share ties on real output, and
+what a minimum number of loci per window buys. It used houki 1.3.0 on the
+human sets, msprime 1.4.4 and SLiM 5.2; the chicken replicates are the
+stored scans of Section 3.35 (houki 1.1.0), re-scored, not simulated again.
+
+**Candidates.** The share of loci with \|*z*\| ≥ 2 (the rank houki
+writes today, the baseline), the mean of \|*z*\| over the window (the
+`mean_abs_norm` column of `--layout detail`), the largest \|*z*\| (the
+`score` column) and the mean of the ten largest. For iHH12, XP-EHH, XP-nSL
+and Rsb the scores are one-sided (*z*), as `houki norm` ranks them. A first
+round also compared a Gaussian-smoothed track over the per-locus scores,
+with bandwidths of 50 and 150 kb, read as the largest value inside a window.
+
+**Design.** The candidates were fixed before the replicates of each round
+were scored, and the human replicate numbers are new, so no candidate was
+chosen on the data that reports its gain. Sets: the constant-size human
+panel of Section 3.1 at 100 haplotypes (2,000 neutral, 16 x 300 sweeps) and
+at 1,000 haplotypes (500 neutral, 16 x 100, the unphased statistics
+re-simulated on the same replicate numbers), the same panel with each
+replicate on its own segment of the deCODE map of Section 3.14 (2,000
+neutral, 8 x 300), the two-population SLiM models of Section 3.22 (1,000
+neutral each, 11 x 300), and the chicken village history of Section 3.35
+(200 replicates per cell, 100 and 200 haplotypes, three recombination
+classes), one population and, against red junglefowl, XP-EHH, XP-nSL and
+Rsb. Scores were normalised against each set's own neutral replicates, as
+Section 2.5 describes. Windows are a fixed 100 kb grid starting at a random
+offset per replicate, so the sweep falls anywhere within its window, ranked
+by houki's rule (windows under `--min-snps` 10 unranked, the rest ranked
+within 10 groups of locus count); a sweep is detected when the window
+holding the selected site is in the top 1% or 0.1% of the neutral windows.
+Regions of ±250 kb around the site were scored by both published region
+scores. 95% intervals come from 1,000 bootstrap resamples of the neutral and
+sweep replicates, 300 where the window ranking is rebuilt inside the
+resample, paired across candidates. A candidate gains when the paired
+interval excludes zero and the difference is at least 0.03.
+
+A chicken cell's region is 10 sweep reaches long, between 96 kb and 1.1 Mb,
+so most cells hold too few neutral windows for a window cutoff. The chicken
+rows use the four cells with at least 1,000 ranked neutral windows (r/μ 11
+and 18 at 2Ns 6,000), their realised rate at nominal 1% is 1.45% and
+their 0.1% rows are left out. On the real genomes the ties were counted in
+the `.windows` files of scans of the chicken genome and of 1000 Genomes
+chromosome 15 (CEU, and CEU against YRI for the two-population statistics).
+
+*Table 127. Detection of the window holding the selected site, mean over a
+set's sweeps, at the top 1% / top 0.1% of windows. The last columns are the
+realised rate of neutral windows at nominal 1% and the number of ranked
+neutral windows the cutoffs come from.*
+
+| set | statistic | share | mean \|z\| | largest | top 10 | rate | windows |
+|---|---|---|---|---|---|---|---|
+| 100 hap | iHS | 0.45/0.35 | 0.46/0.37 | 0.44/0.34 | 0.46/0.36 | 0.0101 | 36,670 |
+| | nSL | 0.50/0.42 | 0.51/0.44 | 0.42/0.29 | 0.47/0.37 | 0.0100 | 37,979 |
+| | iHH12 | 0.78/**0.16** | 0.82/0.73 | 0.83/0.76 | 0.82/0.76 | 0.0101 | 37,925 |
+| | unph. iHS | 0.31/0.23 | **0.36**/0.23 | 0.01/0.00 | 0.06/0.00 | 0.0099 | 38,000 |
+| | unph. nSL | 0.27/0.20 | **0.33**/0.24 | 0.03/0.01 | 0.08/0.02 | 0.0100 | 37,986 |
+| map segments | iHS | 0.42/0.31 | 0.44/0.34 | 0.28/0.18 | 0.34/0.26 | 0.0100 | 38,000 |
+| | nSL | 0.39/0.32 | 0.41/0.34 | 0.30/0.11 | 0.37/0.30 | 0.0101 | 38,000 |
+| | iHH12 | **0.03**/0.00 | 0.41/0.30 | 0.44/0.33 | 0.43/0.32 | 0.0020 | 38,000 |
+| 1,000 hap | iHS | 0.60 | 0.60 | 0.58 | 0.59 | 0.0105 | 8,985 |
+| | nSL | 0.55 | 0.56 | 0.53 | 0.52 | 0.0101 | 9,492 |
+| | iHH12 | 0.81 | 0.84 | 0.85 | 0.84 | 0.0104 | 9,489 |
+| | unph. iHS | 0.47 | 0.48 | 0.32 | 0.38 | 0.0104 | 9,500 |
+| | unph. nSL | 0.48 | 0.48 | 0.34 | 0.38 | 0.0104 | 9,492 |
+| two pop. | XP-EHH | 0.74/0.67 | 0.76/0.67 | 0.69/0.57 | 0.69/0.58 | 0.0103 | 19,000 |
+| | iHS | 0.47/0.37 | 0.51/0.37 | 0.26/0.15 | 0.33/0.18 | 0.0103 | 19,000 |
+| chicken | iHS | 0.78 | 0.79 | 0.71 | 0.73 | 0.0146 | 1,115–1,959 |
+| | nSL | 0.68 | 0.69 | 0.67 | 0.68 | 0.0145 | 1,115–1,959 |
+| | iHH12 | 0.78 | 0.81 | 0.71 | 0.72 | 0.0144 | 1,115–1,959 |
+| | unph. iHS | 0.71 | 0.72 | 0.12 | 0.30 | 0.0145 | 1,115–1,959 |
+| | unph. nSL | 0.72 | 0.74 | 0.09 | 0.32 | 0.0139 | 1,115–1,959 |
+| chicken, 2 pop. | XP-EHH | 0.78 | 0.69 | 0.58 | 0.62 | 0.0146 | 1,115–1,959 |
+| | XP-nSL | 0.77 | 0.68 | 0.52 | 0.59 | 0.0146 | 1,115–1,959 |
+| | Rsb | 0.78 | 0.65 | 0.60 | 0.69 | 0.0145 | 1,115–1,959 |
+
+*Table 128. The paired bootstrap of Table 127 at the top 1%, each candidate
+against the share. "gain" and "loss" are the decision rule (the interval
+excludes zero and the difference is at least 0.03 in size).*
+
+| set | statistic | mean \|z\| | largest | top 10 |
+|---|---|---|---|---|
+| 100 hap | iHS | +0.008 [+0.001, +0.016] | −0.013 | +0.004 |
+| | nSL | +0.010 [+0.002, +0.019] | −0.080 loss | −0.031 loss |
+| | iHH12 | +0.103 gain | +0.110 gain | +0.104 gain |
+| | unph. iHS | **+0.049** [+0.030, +0.063] gain | −0.294 loss | −0.246 loss |
+| | unph. nSL | **+0.055** [+0.044, +0.068] gain | −0.250 loss | −0.199 loss |
+| map segments | iHS | +0.025 [+0.012, +0.039] | −0.144 loss | −0.083 loss |
+| | nSL | +0.021 [+0.010, +0.032] | −0.094 loss | −0.021 |
+| | iHH12 | **+0.384** [+0.324, +0.431] gain | +0.414 gain | +0.401 gain |
+| 1,000 hap | iHS | +0.005 [−0.011, +0.023] | −0.006 | −0.003 |
+| | nSL | +0.014 [−0.009, +0.036] | −0.019 | −0.022 |
+| | iHH12 | +0.124 gain | +0.135 gain | +0.129 gain |
+| | unph. iHS | +0.016 [−0.014, +0.052] | −0.147 loss | −0.087 loss |
+| | unph. nSL | +0.011 [−0.019, +0.039] | −0.134 loss | −0.089 loss |
+| two pop. | XP-EHH | +0.023 [+0.002, +0.044] | −0.075 loss | −0.066 loss |
+| | iHS | +0.037 [+0.007, +0.062] gain | −0.216 loss | −0.146 loss |
+| chicken | iHS | +0.007 [−0.008, +0.022] | −0.076 loss | −0.053 loss |
+| | nSL | +0.003 [−0.004, +0.011] | −0.009 | −0.006 |
+| | iHH12 | +0.028 [+0.013, +0.045] | −0.066 loss | −0.061 loss |
+| | unph. iHS | +0.012 [−0.004, +0.028] | −0.594 loss | −0.390 loss |
+| | unph. nSL | +0.022 [+0.006, +0.040] | −0.620 loss | −0.376 loss |
+| chicken, 2 pop. | XP-EHH | **−0.090** [−0.132, −0.040] loss | −0.207 loss | −0.164 loss |
+| | XP-nSL | **−0.083** [−0.131, −0.025] loss | −0.245 loss | −0.184 loss |
+| | Rsb | **−0.118** [−0.163, −0.072] loss | −0.170 loss | −0.078 loss |
+
+*Table 129. The first round: a Gaussian-smoothed track and a wider window,
+detection at the top 1% of windows. The share at 250 kb is Section 3.27's
+window size. The two rounds draw their grid offsets apart, so a share column
+differs from Table 127 by up to 0.02.*
+
+| set | statistic | share | track 50 kb | track 150 kb | share, 250 kb | track 150 kb, 250 kb |
+|---|---|---|---|---|---|---|
+| 100 hap | iHS | 0.45 | 0.49 | 0.50 | 0.52 | **0.55** |
+| | nSL | 0.51 | 0.56 | 0.58 | 0.58 | **0.61** |
+| | iHH12 | 0.79 | 0.83 | 0.81 | 0.76 | 0.82 |
+| | unph. iHS | 0.30 | 0.41 | 0.44 | 0.37 | **0.45** |
+| | unph. nSL | 0.28 | 0.40 | 0.42 | 0.34 | **0.44** |
+| map segments | iHS | 0.40 | **0.46** | 0.44 | 0.42 | 0.46 |
+| | nSL | 0.38 | 0.44 | 0.45 | 0.44 | **0.50** |
+| | iHH12 | 0.03 | 0.42 | 0.36 | 0.08 | 0.41 |
+| two pop. | XP-EHH | 0.74 | 0.79 | 0.77 | | |
+
+*Table 130. Regions of ±250 kb around the selected site, both published
+region scores, mean over a set's sweeps.*
+
+| set | statistic | share | largest |
+|---|---|---|---|
+| 100 hap | iHS | 0.57 | 0.52 |
+| | nSL | 0.63 | 0.49 |
+| | iHH12 | 0.84 | 0.83 |
+| | unph. iHS | 0.42 | 0.01 |
+| | unph. nSL | 0.40 | 0.04 |
+| map segments | iHS | 0.48 | 0.28 |
+| | nSL | 0.50 | 0.28 |
+| | iHH12 | 0.37 | 0.59 |
+| 1,000 hap | iHS | 0.68 | 0.66 |
+| | nSL | 0.67 | 0.61 |
+| | iHH12 | 0.86 | 0.88 |
+| | unph. iHS | 0.67 | 0.44 |
+| | unph. nSL | 0.65 | 0.46 |
+| two pop. | XP-EHH | 0.79 | 0.68 |
+| chicken | iHS | 0.79 | 0.70 |
+| | iHH12 | 0.78 | 0.69 |
+| | unph. iHS | 0.71 | 0.02 |
+| chicken, 2 pop. | XP-EHH | 0.80 | 0.56 |
+| | XP-nSL | 0.78 | 0.49 |
+| | Rsb | 0.82 | 0.66 |
+
+*Table 131. A minimum number of loci per window: detection at the top 1% and,
+in brackets, the realised rate of neutral windows and that rate among the
+sparsest tenth of the ranked windows. The constant-size panel at 100
+haplotypes and the map segments.*
+
+| set | statistic | score | 10 loci | 20 | 30 | 50 |
+|---|---|---|---|---|---|---|
+| 100 hap | iHS | share | 0.45 (0.0101, 0.010) | 0.43 | 0.41 | 0.35 |
+| | | mean \|z\| | 0.46 (0.0102, 0.010) | 0.44 | 0.41 | 0.36 |
+| | unph. iHS | share | 0.31 (0.0099, 0.010) | 0.30 | 0.29 | 0.26 |
+| | | mean \|z\| | 0.36 (0.0101, 0.010) | 0.35 | 0.33 | 0.30 |
+| map segments | iHS | share | 0.42 (0.0100, 0.010) | 0.38 | 0.36 | 0.30 |
+| | | mean \|z\| | 0.44 (0.0101, 0.010) | 0.40 | 0.37 | 0.31 |
+| | iHH12 | share | 0.03 (0.0020, 0.000) | 0.03 | 0.03 | 0.03 |
+| | | mean \|z\| | 0.41 (0.0101, 0.010) | 0.36 | 0.33 | 0.29 |
+
+(The mean of \|*z*\| pulled towards the neutral mean by ten loci, which
+holds a window of two loci back, detects within 0.01 of the plain mean on
+every set.)
+
+*Table 132. Ties of the share on real output: ranked windows, those at rank 1
+and 5, the largest group of ranked windows tied at one share, the windows
+whose share equals their locus-count group's 1% cutoff, and the windows at a
+share of 1.00. The two-population statistics are CEU against YRI and count
+their top tail.*
+
+| panel | statistic | ranked | rank 1 | rank 5 | tied at the cutoff | at 1.00 |
+|---|---|---|---|---|---|---|
+| chicken | iHS | 10,294 | 110 | 410 | 0 | 1 |
+| | nSL | 10,283 | 110 | 410 | 0 | 0 |
+| | iHH12 | 10,300 | **52** | 247 | **1,278** (12.4%) | 279 |
+| | unph. iHS | 10,305 | 110 | 410 | 0 | 0 |
+| | unph. nSL | 10,292 | 110 | 409 | 0 | 0 |
+| CEU chr15 | iHS | 821 | 10 | 36 | 0 | 0 |
+| | nSL | 820 | 10 | 35 | 0 | 0 |
+| | iHH12 | 821 | **6** | 18 | **109** (13.3%) | 28 |
+| | unph. iHS | 822 | 10 | 36 | 0 | 0 |
+| | unph. nSL | 821 | 10 | 36 | 0 | 0 |
+| | XP-EHH | 832 | 10 | 39 | 0 | 2 |
+| | XP-nSL | 837 | 10 | 39 | 0 | 0 |
+| | Rsb | 832 | 10 | 39 | 0 | 0 |
+
+*Table 133. The first round on two real genomes, as a sanity check: the rank
+of the windows over a known locus (the share of ranked windows scoring
+higher, lower is better) and how many of the panel's top 20 windows a
+summary shares with the share. TSHR on the chicken genome (Section 3.10) and
+SLC24A5 in CEU on chromosome 15.*
+
+| panel | statistic | summary | rank of the locus' window | top 20 shared |
+|---|---|---|---|---|
+| chicken | iHS | share | 29.8% | 20/20 |
+| | | mean \|z\| | 15.7% | 14/20 |
+| | | track 150 kb | **13.8%** | 11/20 |
+| | | largest | 43.8% | 0/20 |
+| | nSL | share | 13.0% | 20/20 |
+| | | mean \|z\| | **6.9%** | 17/20 |
+| | iHH12 | share | **100%** | 20/20 |
+| | | largest | 23.3% | 0/20 |
+| | | track 150 kb | 26.5% | 0/20 |
+| CEU chr15 | iHS | share | – (one locus) | 20/20 |
+| | iHH12 | share | – (one locus) | 20/20 |
+
+*Table 174. The chicken genome's iHH12 windows as `houki norm --win-rank`
+ranks them by each measure (10,300 ranked windows), normalised over the
+genome and with `--density-norm`. A saturated window has a share of 1.00.
+The last group is rank 100. The last three rows take the 20 windows with the
+highest mean and the 20 with the largest score.*
+
+| | genome-wide | `--density-norm` |
+|---|---|---|
+| saturated windows | 279 | 149 |
+| rank 1 by the share / mean / largest | 52 / 110 / 110 | 44 / 110 / 110 |
+| rank 1 by the share and the mean | 44 | 39 |
+| rank 1 by the share and the largest | 36 | 30 |
+| rank 1 by the mean and the largest | 86 | 88 |
+| saturated at rank 1, share / mean / largest | 21 / 71 / 64 | 20 / 81 / 71 |
+| saturated in the last group, share / mean / largest | 176 / 82 / 100 | 0 / 0 / 9 |
+| of the 20 by the mean, saturated | 20 | 20 |
+| of the 20 by the largest, saturated | 20 | 19 |
+| in both lists of 20 | 18 | 18 |
+
+**Findings.**
+
+- The share of extreme iHH12 loci cannot rank windows where its 1% cutoff
+  reaches 1.00. On the constant-size panel, detection of the sweep's window
+  falls from 0.78 at the top 1% of windows to 0.16 at the top 0.1%, where
+  every other summary keeps 0.73 to 0.76. Where the recombination rate
+  varies it is 0.03 and 0.00 against 0.41 to 0.44, and only 0.20% of neutral
+  windows are above the nominal 1% cutoff, because whole windows tie at the
+  cutoff and the rank is strictly above it. Section 3.34 reports the
+  saturation itself; this is its cost in power.
+- Under the chicken village history the same share ranks iHH12 windows as
+  well as any other summary (0.78 against 0.81 for the mean). The failure
+  follows the rate variation and the strict cutoff, not the statistic. Every
+  summary detects that history's complete, partial and old sweeps (1.00);
+  the sets differ only on its sweep from 1% standing variation, where the
+  mean gains 0.18 for iHH12 (0.63 to 0.81) and the largest score loses 0.39,
+  and 0.12 for unphased nSL.
+- For unphased iHS and nSL at 100 haplotypes the mean of \|*z*\| is the
+  best summary (+0.049 and +0.055 over the share), the largest score and the
+  mean of the ten largest are useless (0.01 to 0.08 against 0.27 to 0.31),
+  and in the ±250 kb region the largest score reaches 0.01 to 0.04 against
+  the share's 0.40 to 0.42. At 1,000 haplotypes the share is as good as the
+  mean (+0.016 and +0.011, intervals including zero) and the largest score
+  loses 0.13 to 0.15 instead of 0.25 to 0.29, so this is a defect of small
+  panels. Under the chicken history, at 100 and 200 haplotypes, the mean
+  gains +0.012 and +0.022.
+- For the two-population statistics the share is the best summary. Under the
+  chicken history the mean loses 0.08 to 0.12 and the largest score 0.17 to
+  0.25 for XP-EHH, XP-nSL and Rsb; on the human two-population models XP-EHH
+  gains at most 0.02 from the mean.
+- For iHS and nSL no summary gains by the rule on any set (−0.01 to +0.04),
+  with one exception, iHS within the swept population of the two-population
+  models (+0.037). The largest score loses on every set but the 1,000-
+  haplotype panel.
+- No summary helps soft sweeps from 5% (at most 0.14 everywhere), and all of
+  them detect the chicken history's old sweeps (1.00).
+- A smoothed track gains over the 100 kb share for iHS and nSL (0.45 to 0.50
+  and 0.51 to 0.58 at 150 kb), but a 250 kb window gains as much (0.52 and
+  0.58), and the track adds 0.03 to 0.04 on top of the wider window. For
+  iHH12 under rate variation and for the unphased pair the track is not a
+  window width: it adds 0.08 to 0.10 over the 250 kb share. In a region
+  centred on the selected site the track gains iHS +0.023, with the interval
+  [−0.005, +0.049], so the exploratory headline that a 50 kb kernel raises
+  iHS's power does not reproduce; the exploratory estimate was the best of
+  eleven summaries on the replicates that reported it.
+- A higher `--min-snps` costs power on every set (iHS 0.45 at 10 loci, 0.35
+  at 50) and buys no calibration: the realised rate stays at 1.01%, in the
+  sparsest tenth of the ranked windows as well, because the simulated panels
+  have an even marker density. Pulling the mean towards the neutral mean by
+  ten loci changes detection by at most 0.01. What a window of few loci costs
+  on real data is a density effect, measured for iHH12 in Sections 3.13 and
+  3.43, not a property of the summary.
+- On real output the share ties only for iHH12. On the chicken genome 1,278
+  of 10,300 ranked windows (12.4%) have exactly their group's 1% cutoff, so
+  52 windows are ranked 1 where 1% of them is 103; on CEU chromosome 15 it is
+  109 of 821 (13.3%) and 6 windows against 8. iHS, nSL, unphased iHS and nSL,
+  XP-EHH, XP-nSL and Rsb have no window tied at the cutoff and 1.07% to 1.2%
+  of their ranked windows at rank 1.
+- Changing the summary changes which windows a genome reports. Against the
+  share, the mean keeps 14 to 17 of the top 20 windows of a real panel and a
+  smoothed track 10 to 15, while the largest score and the mean of the ten
+  largest keep 0 to 2. For iHH12 on the chicken genome no other summary
+  keeps a single one of the top 20.
+- That count for iHH12 comes from the ties and not from a different list.
+  On the chicken genome 279 windows have a share of 1.00, the share cannot
+  order them, and the 20 that Table 133 took as its top 20 are the ones the
+  first round's sort left in front. All 20 windows with the highest mean and
+  all 20 with the largest score are among the 279, and the two lists have 18
+  windows in common (Table 174). As houki ranks them, the mean and the
+  largest score agree on 86 of the 110 windows each puts at rank 1. The
+  share puts 21 of the saturated windows at rank 1 and 176 in the last
+  group, among them the window with the genome's largest score (chromosome
+  5, 38.0 to 38.1 Mb, all of its 499 loci extreme, *z* up to 11.51).
+- Between the mean and the largest score for iHH12, the three human sets
+  give 0.82 against 0.83, 0.41 against 0.44 and 0.84 against 0.85 at the top
+  1%, and the chicken history 0.81 against 0.71, where the largest score
+  loses against the share by the rule and the mean does not (Table 128).
+  With `--density-norm`, 9 of the 149 saturated windows of the chicken
+  genome are in the last group by the largest score and none by the mean.
+- A window holding fewer loci than `--min-snps` cannot be ranked by any
+  summary. In CEU the 100 kb window over SLC24A5 holds one locus at
+  MAF ≥ 0.05, because the sweep removed the variation, and the neighbouring
+  windows reach the top 1.2% of the chromosome under every summary.
+- **What was not run.** The chicken rows rest on four cells and 1,115 to
+  1,959 neutral windows, so their rate at nominal 1% is 1.45% and no 0.1%
+  cutoff was taken; the chicken line and flock histories of Sections 3.35
+  and 3.36 were not scored at all. H12 has no normalised score and no
+  windows file, so it is not in this experiment. A smoothed track was
+  evaluated in the first round only, never with a break at `--max-gap`: on
+  the chicken genome it smooths across 12 gaps over 200 kb.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.** In most
@@ -5444,6 +5779,24 @@ and its run time at 64 parallel jobs unless stated.*
   --threads 1 --no-norm --out /dev/null` with the options of each row, on
   `data/bench/small.vcf`, for a build of each source.
 
+- **3.46.** `python -I prototype/evaluation/winrank.py simulate <houki>`
+  for the 1,000-haplotype set with the unphased statistics (90 seconds at 8
+  jobs), then `winrank.py run unif maps big big5 xp chick chickxp` (5
+  minutes at 8 jobs) and `winrank.py table`. The human sets re-score the
+  stored chunks of the window study in
+  `bench/results/power1226/windows/raw/`, which `sim.py` beside them writes
+  from the harness of Section 3.1; the chicken sets re-score the `village`
+  and `village_xp` grids of Section 3.35 under `bench/results/e27/`. The
+  real scans are `houki --ihs --nsl --ihh12` on the chicken genome and on
+  chromosome 15 with `--pop CEU`, the same with `--unphased`, and `houki
+  --xpehh --xpnsl --rsb --pop CEU --ref-pop YRI` on chromosome 15 (seconds
+  each at 8 threads); then `winrank.py ties <label> <the .windows files>`
+  for each panel. Tables 129 and 133 come from the first round, whose
+  scripts are beside its results. Table 174 is `houki norm --ihh12
+  --win-rank <measure>` on the chicken genome's iHH12 output for each of the
+  three measures, with and without `--density-norm`, then `winrank.py tops
+  <share> <mean> <top>` on the three `.windows` files.
+
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
 
@@ -5523,6 +5876,18 @@ every power value with its confidence interval, AUC and localisation, at
   1 million. How much power each statistic loses on such panels is not
   known. Uniform, evenly spaced and frequency-ascertained subsets of
   several sizes would answer it, in simulation and on the real genomes.
+- **How to rank a window.** The mean of the absolute normalised score ranks
+  windows of unphased iHS and nSL better than the share of extreme loci at
+  100 haplotypes and no better at 1,000, and it ranks the two-population
+  statistics worse under the chicken history (Section 3.46). Whether one
+  summary fits every statistic and panel, and where the panel size turns
+  the gain around, is not known. For iHH12, whether the mean or the largest
+  score is the better replacement for the share is open: they are within
+  0.03 of each other on every set, the largest score localises the site
+  three times more closely, and the mean keeps more of a real genome's top
+  windows. A smoothed track gains as much as a wider window for iHS and nSL
+  and more for the unphased pair, but it was never measured with a break at
+  `--max-gap`, which a genome needs.
 - **A longer reach in the flock.** With `--max-extend 4000000`, Rsb's
   power on the flock's sweep from the breed falls from 0.67 to 0.14 while
   its threshold falls too (Table 102, Section 3.41). Which part of the

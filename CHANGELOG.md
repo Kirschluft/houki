@@ -6,6 +6,22 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `--win-rank share|mean|top` sets what ranks a window: the share of its
+  loci that are extreme (the default), the mean of their scores, or the
+  largest score. The window file keeps its columns and only `perc`, `perc_pos`
+  and `perc_neg` (`perc_top` and `perc_bottom` for XP-EHH, XP-nSL and Rsb)
+  change. `houki norm` takes the option too, and the settings record names
+  the measure under `windows.rank` and in `norm_args`.
+- `--recommended` ranks the windows of iHH12 and of unphased iHS and nSL by
+  `--win-rank mean`. The report lists them with the other entries of the
+  preset.
+- A hint for iHH12: when at least 5% of the ranked windows tie at the cutoff
+  of the top 1%, the report says how many windows are ranked 1 and points to
+  `--win-rank mean`. It does not appear with `--recommended` or when the
+  option is given.
+
 ### Speed
 
 - On x86-64 processors with AVX2 the scan's step from one site to the next
@@ -59,6 +75,11 @@ follow [Semantic Versioning](https://semver.org/).
   and one class score of unphased nSL did. No normalised score changes.
 - The integrals along a genetic map (`--map`), iHH12 and H12 are
   unchanged.
+- A window's `peak_pos` is the first locus, in position order, among those
+  whose score is equal as printed (six decimals). Before, the unrounded
+  scores decided between loci that print alike, so the position named a
+  locus whose score a reader of the `.norm` file could not tell from the
+  first. Only `peak_pos` moves, in the runs and in `houki norm`.
 
 ### Fixed
 

@@ -263,8 +263,10 @@ None of these changes the output of a run that does not use them.
   takes one run per statistic with its own options.
 - **Detail columns.** The left and right integrals are available for
   every statistic, not only iHS. There are also extra window columns,
-  `--win-step` for overlapping windows and `--win-crit` for a window
-  threshold of its own.
+  `--win-step` for overlapping windows, `--win-crit` for a window
+  threshold of its own and `--win-rank` for ranking windows by the mean or
+  the largest of their scores. The default, `--win-rank share`, ranks
+  windows by their share of extreme loci as selscan does.
 - **Rsb (`--rsb`).** selscan does not have it. houki follows rehh
   3.2.3; see [Rsb and rehh](#rsb-and-rehh) below.
 - **Centre, scale and p-values of the normalisation.** `--norm-center

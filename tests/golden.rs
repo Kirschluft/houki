@@ -205,3 +205,56 @@ fn twochrom_fixture_has_duplicates_on_two_chromosomes() {
         last(chroms[0])
     );
 }
+
+/// The windows of `tests/fixtures/winrank.ihh12.out.gz`, ranked by each
+/// `--win-rank` measure: half of its windows tie at a share of 1.00, so the
+/// share ranks none, the mean and the largest score rank their own. Written
+/// by `bench/golden.sh commit` (`houki norm --ihh12 --win-crit 0.25 --qbins 2`).
+#[test]
+fn windows_ranked_by_each_measure_match_the_goldens() {
+    for threads in THREADS {
+        for measure in ["share", "mean", "top"] {
+            let d = tmp(&format!("golden_winrank_{measure}_t{threads}"));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            let input = d.join("winrank.ihh12.out.gz");
+            std::fs::copy(fixtures().join("winrank.ihh12.out.gz"), &input).unwrap();
+            let status = Command::new(env!("CARGO_BIN_EXE_houki"))
+                .args(["norm", "--ihh12", "--files", input.to_str().unwrap()])
+                .args(["--win-crit", "0.25", "--qbins", "2", "--win-rank", measure])
+                .args(["--threads", threads])
+                .status()
+                .expect("failed to launch houki");
+            assert!(status.success(), "houki norm exited with {status}");
+            let ours = {
+                use std::io::Read;
+                let bytes =
+                    std::fs::read(d.join("winrank.ihh12.out.norm.100kb.windows.gz")).unwrap();
+                let mut text = String::new();
+                flate2::read::MultiGzDecoder::new(&bytes[..])
+                    .read_to_string(&mut text)
+                    .unwrap();
+                text
+            };
+            let golden =
+                std::fs::read_to_string(fixtures().join(format!("winrank.{measure}.windows")))
+                    .unwrap();
+            let (g, o): (Vec<&str>, Vec<&str>) = (golden.lines().collect(), ours.lines().collect());
+            assert_eq!(o.len(), g.len(), "{measure} at {threads} threads: windows");
+            for (i, (gl, ol)) in g.iter().zip(&o).enumerate() {
+                let (gf, of): (Vec<&str>, Vec<&str>) =
+                    (gl.split('\t').collect(), ol.split('\t').collect());
+                assert_eq!(of.len(), gf.len(), "{measure} line {i}");
+                for (j, (a, b)) in gf.iter().zip(&of).enumerate() {
+                    match (a.parse::<f64>(), b.parse::<f64>()) {
+                        (Ok(x), Ok(y)) => assert!(
+                            rel(x, y) <= TOL,
+                            "{measure} at {threads} threads, line {i} field {j}: {a} against {b}"
+                        ),
+                        _ => assert_eq!(a, b, "{measure} line {i} field {j}"),
+                    }
+                }
+            }
+        }
+    }
+}

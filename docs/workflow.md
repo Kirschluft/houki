@@ -100,8 +100,8 @@ Start with the report the run printed, then the files.
   **window files** summarise them.
   [usage.md](usage.md#outputs) has every column.
 - The **window summary** ranks windows by the share of extreme loci they
-  hold, which is what most published scans report
-  ([usage.md](usage.md#windows)).
+  hold, which is what most published scans report, or with `--win-rank` by
+  the mean or the largest of their scores ([usage.md](usage.md#windows)).
 - The **null's cutoffs** from step 5 say which of those windows stand out
   against the simulated neutral data and not only against their neighbours.
 

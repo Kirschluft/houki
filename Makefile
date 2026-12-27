@@ -105,6 +105,7 @@ test-eval:
 	$(PY) -I prototype/evaluation/test_mapscore.py $(CURDIR)/target/release/houki
 	$(PY) -I prototype/evaluation/test_density.py
 	$(PY) -I prototype/evaluation/test_tails.py
+	$(PY) -I prototype/evaluation/test_winrank.py $(CURDIR)/target/release/houki
 
 ## eval           docs/research.md 3.1–3.4, msprime: simulate + scan, metrics, work, plot, report
 #

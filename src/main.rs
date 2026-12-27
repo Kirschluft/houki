@@ -8,7 +8,7 @@ use houki::cores::Cores;
 use houki::garud::{self, GarudParams};
 use houki::post::norm::{BinSpec, Center, Crit, DensitySpec, Grouping, NormMethod, Scale};
 use houki::post::pvalue::{Adjust, Tail};
-use houki::post::windows::WindowSpec;
+use houki::post::windows::{Measure, WindowSpec};
 use houki::run::{
     self, Advice, NormFilesSpec, NormSpec, OutputSpec, ReadSpec, ScanSpec, Stat, StatSpec,
 };
@@ -348,10 +348,10 @@ struct Statistics {
     /// Use the settings docs/setup.md recommends where they differ from the defaults
     ///
     /// Per statistic: iHS --cutoff 0.1, nSL --max-extend-nsl 200, iHH12
-    /// --density-norm (so iHH12 keeps --cutoff 0.05 in the same run). The
-    /// other statistics keep the defaults. An option given on the command
-    /// line overrides its entry, for every statistic. The report lists
-    /// what was applied.
+    /// --density-norm (so iHH12 keeps --cutoff 0.05 in the same run), iHH12
+    /// and unphased iHS and nSL --win-rank mean. The other statistics keep
+    /// the defaults. An option given on the command line overrides its
+    /// entry, for every statistic. The report lists what was applied.
     #[arg(long)]
     recommended: bool,
 }
@@ -399,6 +399,7 @@ enum Setting {
     MaxExtendNsl(u64),
     MaxGap(u64),
     DensityNorm,
+    WinRank(Measure),
 }
 
 impl Setting {
@@ -411,6 +412,7 @@ impl Setting {
             Setting::MaxExtendNsl(_) => "max_extend_nsl",
             Setting::MaxGap(_) => "max_gap",
             Setting::DensityNorm => "density_norm",
+            Setting::WinRank(_) => "win_rank",
         }
     }
 
@@ -423,6 +425,7 @@ impl Setting {
             Setting::MaxExtendNsl(x) => format!("--max-extend-nsl {x}"),
             Setting::MaxGap(x) => format!("--max-gap {x}"),
             Setting::DensityNorm => "--density-norm".into(),
+            Setting::WinRank(m) => format!("--win-rank {}", m.name()),
         }
     }
 }
@@ -434,6 +437,9 @@ const RECOMMENDED: &[(Key, Setting)] = &[
     (Key::Ihs, Setting::Cutoff(0.1)),
     (Key::Nsl, Setting::MaxExtendNsl(200)),
     (Key::Ihh12, Setting::DensityNorm),
+    (Key::Ihh12, Setting::WinRank(Measure::Mean)),
+    (Key::UnphasedIhs, Setting::WinRank(Measure::Mean)),
+    (Key::UnphasedNsl, Setting::WinRank(Measure::Mean)),
 ];
 
 /// Which options the command line gave, and whether --recommended is on.
@@ -520,6 +526,7 @@ const NOT_REPEATED: &[&str] = &[
     "min_snps",
     "qbins",
     "win_crit",
+    "win_rank",
 ];
 
 impl Given {
@@ -684,7 +691,7 @@ impl EhhOptions {
                 Setting::GapScale(x) => e.gap_scale = x,
                 Setting::MaxExtendNsl(x) => e.max_extend_nsl = x,
                 Setting::MaxGap(x) => e.max_gap = x,
-                Setting::DensityNorm => {}
+                Setting::DensityNorm | Setting::WinRank(_) => {}
             }
         }
         e
@@ -1034,6 +1041,34 @@ struct WindowOptions {
     /// of --crit-val or --crit-percent.
     #[arg(long, value_name = "X", value_parser = above_zero)]
     win_crit: Option<f64>,
+    /// What ranks a window: share, mean or top
+    ///
+    /// share: the share of its loci beyond the cutoffs. mean: the mean of
+    /// its normalised scores (of their sizes for iHS and nSL, signed for
+    /// iHH12). top: its largest normalised score (its largest size for
+    /// iHS and nSL). XP-EHH, XP-nSL and Rsb rank each tail apart, by the
+    /// mean or the extreme of that tail's side. The columns of the windows
+    /// file do not change, only which number perc ranks. For one run, and
+    /// for every statistic in it: --recommended applies it per statistic.
+    #[arg(long, value_enum, value_name = "MEASURE", default_value_t = WinRankArg::Share, conflicts_with = "no_windows")]
+    win_rank: WinRankArg,
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum WinRankArg {
+    Share,
+    Mean,
+    Top,
+}
+
+impl From<WinRankArg> for Measure {
+    fn from(m: WinRankArg) -> Measure {
+        match m {
+            WinRankArg::Share => Measure::Share,
+            WinRankArg::Mean => Measure::Mean,
+            WinRankArg::Top => Measure::Top,
+        }
+    }
 }
 
 impl WindowOptions {
@@ -1066,6 +1101,7 @@ impl WindowOptions {
             min_snps: self.min_snps,
             qbins: self.qbins,
             crit: self.win_crit,
+            rank: self.win_rank.into(),
         }))
     }
 }
@@ -1424,6 +1460,19 @@ impl Args {
         self.ehh.with(&self.given.applied(key))
     }
 
+    /// How a statistic's windows are ranked: --win-rank when given, else
+    /// the preset's entry under --recommended, else the default.
+    fn win_rank(&self, key: Key) -> Measure {
+        self.given
+            .applied(key)
+            .iter()
+            .find_map(|s| match s {
+                Setting::WinRank(m) => Some(*m),
+                _ => None,
+            })
+            .unwrap_or(self.norm.windows.win_rank.into())
+    }
+
     /// iHH12's --density-norm, given or from --recommended.
     fn density(&self) -> Option<DensitySpec> {
         let opts = &self.norm.options;
@@ -1489,6 +1538,11 @@ impl Args {
             ihh12_density: !self.norm.no_norm
                 && advised(Key::Ihh12).contains(&Setting::DensityNorm),
             unphased_maf: !self.given.has("maf"),
+            ihh12_win_rank: !self.norm.no_norm
+                && !self.norm.windows.no_windows
+                && advised(Key::Ihh12)
+                    .iter()
+                    .any(|s| matches!(s, Setting::WinRank(_))),
         }
     }
 
@@ -1501,7 +1555,11 @@ impl Args {
                 self.given
                     .applied(k)
                     .into_iter()
-                    .filter(|s| *s != Setting::DensityNorm || !self.norm.no_norm)
+                    .filter(|s| match s {
+                        Setting::DensityNorm => !self.norm.no_norm,
+                        Setting::WinRank(_) => !self.norm.no_norm && !self.norm.windows.no_windows,
+                        _ => true,
+                    })
                     .map(move |s| format!("{} {}", k.label(), s.flag()))
             })
             .collect();
@@ -1528,7 +1586,7 @@ impl Args {
         if self.norm.options.density().is_some() && !stats.ihh12 {
             return Err("--density-norm standardises iHH12, so it needs --ihh12".into());
         }
-        let output = |file: String, single: bool, density: Option<DensitySpec>| {
+        let output = |file: String, single: bool, density: Option<DensitySpec>, key: Key| {
             let encoding = if is_gzip_name(&file, self.output.gzip) {
                 Encoding::Bgzf
             } else {
@@ -1545,7 +1603,10 @@ impl Args {
                     },
                     bins: if single { BinSpec::Single } else { bins },
                     crit,
-                    windows,
+                    windows: windows.map(|w| WindowSpec {
+                        rank: self.win_rank(key),
+                        ..w
+                    }),
                     density,
                     method: self.norm.options.method(),
                     grouping: grouping.clone(),
@@ -1602,10 +1663,19 @@ impl Args {
                     )
                 };
                 let density = self.density();
-                for (on, stat) in [
-                    (stats.ihs, ihs),
-                    (stats.nsl, nsl),
-                    (stats.ihh12, Stat::Ihh12(self.ehh(Key::Ihh12).ihh12())),
+                let (key_ihs, key_nsl) = if input.unphased {
+                    (Key::UnphasedIhs, Key::UnphasedNsl)
+                } else {
+                    (Key::Ihs, Key::Nsl)
+                };
+                for (on, stat, key) in [
+                    (stats.ihs, ihs, key_ihs),
+                    (stats.nsl, nsl, key_nsl),
+                    (
+                        stats.ihh12,
+                        Stat::Ihh12(self.ehh(Key::Ihh12).ihh12()),
+                        Key::Ihh12,
+                    ),
                 ] {
                     if on {
                         // iHH12 in one genome-wide bin, as selscan norm --ihh12.
@@ -1616,6 +1686,7 @@ impl Args {
                                 files.next().unwrap(),
                                 single,
                                 density.filter(|_| single),
+                                key,
                             ),
                         });
                     }
@@ -1700,20 +1771,22 @@ impl Args {
                 unphased: input.unphased,
                 ..x
             };
-            for (on, stat) in [
+            for (on, stat, key) in [
                 (
                     stats.xpehh,
                     Stat::XpEhh(unphased(self.ehh(Key::XpEhh).xpehh())),
+                    Key::XpEhh,
                 ),
                 (
                     stats.xpnsl,
                     Stat::XpNsl(unphased(self.ehh(Key::XpNsl).xpnsl())),
+                    Key::XpNsl,
                 ),
             ] {
                 if on {
                     list.push(StatSpec {
                         stat,
-                        output: output(files.next().unwrap(), true, None),
+                        output: output(files.next().unwrap(), true, None, key),
                     });
                 }
             }
@@ -1723,7 +1796,7 @@ impl Args {
                         unphased: input.unphased,
                         ..self.ehh(Key::Rsb).rsb()
                     }),
-                    output: output(files.next().unwrap(), true, None),
+                    output: output(files.next().unwrap(), true, None, Key::Rsb),
                 });
             }
             let keys: Vec<Key> = self
@@ -2426,6 +2499,37 @@ fn norm_files(spec: NormFilesSpec) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_recommended_entry_is_a_row_of_the_setup_guides_table() {
+        // docs/setup.md: | option | statistics | default | recommended |
+        let doc = include_str!("../docs/setup.md");
+        let rows: Vec<Vec<&str>> = doc
+            .lines()
+            .filter(|l| l.starts_with("| "))
+            .map(|l| l.trim_matches('|').split('|').map(str::trim).collect())
+            .collect();
+        for (key, setting) in RECOMMENDED {
+            let flag = setting.flag();
+            let (flag, value) = flag.split_once(' ').unwrap_or((flag.as_str(), "on"));
+            let (short, unphased) = match key {
+                Key::Ihs => ("iHS", false),
+                Key::Nsl => ("nSL", false),
+                Key::UnphasedIhs => ("iHS", true),
+                Key::UnphasedNsl => ("nSL", true),
+                Key::Ihh12 => ("iHH12", false),
+                _ => unreachable!("no entry for {key:?}"),
+            };
+            let found = rows.iter().any(|r| {
+                r.len() == 4
+                    && r[0].contains(&format!("`{flag}`"))
+                    && r[1].contains(short)
+                    && r[1].contains("unphased") == unphased
+                    && r[3] == value
+            });
+            assert!(found, "no row {flag} / {key:?} / {value} in docs/setup.md");
+        }
+    }
 
     #[test]
     fn every_scan_option_is_repeated_or_not() {

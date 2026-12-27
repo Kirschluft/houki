@@ -15,7 +15,7 @@
 //! has one complete record beside it however it was made.
 
 use crate::post::norm::{BinSpec, Crit, DensitySpec, Grouping, NormMethod};
-use crate::post::windows::{WindowSpec, windows_path};
+use crate::post::windows::{Measure, WindowSpec, windows_path};
 
 /// The record's layout. A reader checks it: a change that a reader of the
 /// old layout would misread gets a new number.
@@ -475,6 +475,7 @@ impl Normalisation<'_> {
                 ("min_snps", w.min_snps.into()),
                 ("qbins", w.qbins.into()),
                 ("win_crit", w.crit.into()),
+                ("rank", w.rank.name().into()),
             ]),
         }
     }
@@ -526,6 +527,9 @@ impl Normalisation<'_> {
                 put("--win-offset", Some(w.offset.to_string()));
                 put("--min-snps", Some(w.min_snps.to_string()));
                 put("--qbins", Some(w.qbins.to_string()));
+                if w.rank != Measure::Share {
+                    put("--win-rank", Some(w.rank.name().into()));
+                }
                 if let Some(x) = w.crit {
                     put("--win-crit", Some(x.to_string()));
                 }
@@ -878,6 +882,7 @@ mod tests {
             min_snps: 5,
             qbins: 10,
             crit: Some(3.0),
+            rank: Measure::Share,
         };
         let n = Normalisation {
             bins: BinSpec::Width(0.025),
@@ -897,6 +902,22 @@ mod tests {
              --norm-by chrom --winsize 50000 --win-step 25000 --win-offset 0 --min-snps 5 \
              --qbins 10 --win-crit 3"
         );
+        // The measure is in the settings, and in the options when it is not
+        // the default.
+        assert_eq!(n.windows().get("rank"), Some(&"share".into()));
+        for (rank, name) in [(Measure::Mean, "mean"), (Measure::Top, "top")] {
+            let ranked = WindowSpec { rank, ..windows };
+            let n = Normalisation {
+                windows: Some(&ranked),
+                ..n
+            };
+            assert_eq!(n.windows().get("rank"), Some(&name.into()));
+            let args = n.args().join(" ");
+            assert!(
+                args.contains(&format!("--qbins 10 --win-rank {name} --win-crit 3")),
+                "{args}"
+            );
+        }
         // One genome-wide bin: no bins to name, in the settings or the options.
         let one = Normalisation {
             bins: BinSpec::Single,

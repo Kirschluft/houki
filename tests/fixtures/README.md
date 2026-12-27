@@ -6,6 +6,8 @@
 | `twochrom.vcf` | two subsamples of `tiny.vcf`, 714 sites, 22 duplicated positions; made by `make_twochrom.py` |
 | `tiny.golden.ihs.out` | houki's output on `tiny.vcf`, 2,134 loci |
 | `twochrom.golden.ihs.out` | houki's output on `twochrom.vcf`, 408 loci |
+| `winrank.ihh12.out.gz` | an iHH12 score file of two chromosomes, 3,016 rows, made by `make_winrank.py`: ten of its twenty 100 kb windows are high in every locus, so that their share ties at 1.00 under `--win-crit 0.25`, and one low window holds a single high locus |
+| `winrank.share.windows`, `winrank.mean.windows`, `winrank.top.windows` | houki's windows for that file, `houki norm --ihh12 --win-crit 0.25 --qbins 2 --win-rank <measure>`, written by `bench/golden.sh commit` |
 | `tiny.selscan.ihs.out.gz` | selscan v3.2.0 output for `tiny.vcf`, 2,134 loci: the seven plain columns of `--ihs --ihs-detail` (selscan's `--ihs` layout; the detail columns, which no test read, cut for the budget), gzipped |
 | `tiny.selscan.20bins.norm.cut.gz` | selscan v3.2.0 `norm` (same binary) `--ihs --bins 20` on houki's plain output for `tiny.vcf`, 2,134 loci: its header, then pos, norm_ihs, crit, for the budget |
 | `tiny.selscan.20bins.100kb.windows` | the same with `--bp-win`: selscan's 100 kb windows |

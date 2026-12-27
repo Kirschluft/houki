@@ -40,6 +40,20 @@ pub(crate) fn fixed6(out: &mut Vec<u8>, x: f64) {
     out.extend_from_slice(&[b'.', a, b, c, d, e, f]);
 }
 
+/// `x` as `fixed6` prints it, in millionths: the digits without the point,
+/// signed (a zero prints the same with either sign, so it is 0). Two numbers
+/// print alike exactly when their millionths are equal, and the order of the
+/// millionths is the order of the numbers.
+pub(crate) fn millionths(x: f64) -> i128 {
+    if x.is_nan() || x.abs() >= LIMIT {
+        // Past 2^63 the printed digits are the number's; the order is kept.
+        return (x * 1e6) as i128;
+    }
+    let (int, frac) = parts(x);
+    let m = i128::from(int) * 1_000_000 + i128::from(frac);
+    if x.is_sign_negative() { -m } else { m }
+}
+
 /// The integer part and the millionths (< 10^6) of |`x`| rounded to six
 /// decimals, for |`x`| < `LIMIT`.
 fn parts(x: f64) -> (u64, u32) {
@@ -112,6 +126,11 @@ mod tests {
                 x.to_bits(),
                 String::from_utf8_lossy(&self.out)
             );
+            // The millionths are the printed digits.
+            if x.abs() < LIMIT {
+                let digits: String = std.chars().filter(|&c| c != '.').collect();
+                assert_eq!(millionths(x), digits.parse::<i128>().unwrap(), "{x:e}");
+            }
             self.n += 1;
         }
 
