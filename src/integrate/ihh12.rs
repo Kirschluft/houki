@@ -21,11 +21,13 @@
 //!   --max-extend: stop, written.
 
 use super::ihs::Distance;
+use super::steps::Lengths;
+use super::sums::Stepwise;
 use super::{
-    Extent, Gaps, Homozygosity, LazyIntegrator, Norm, Reach, Steps, with_distance,
+    Extent, Gaps, Homozygosity, LazyIntegrator, Norm, Now, Reach, Steps, with_distance,
     with_homozygosity,
 };
-use crate::incremental::{IncrementalTop, PairsTop};
+use crate::incremental::{LargestFamilies, PairsTop};
 use crate::panel::Panel;
 use crate::scan::{Half, Locus, Statistic, halves};
 use crate::schedule::Teams;
@@ -107,7 +109,7 @@ pub struct Ihh12Core {
 
 impl<D: Distance, H: Homozygosity> Ihh12<D, H> {
     #[inline]
-    fn run_to(&self, core: &mut Ihh12Core, b: usize, steps: &Steps) {
+    fn run_to(&self, core: &mut Ihh12Core, b: usize, steps: &Lengths) {
         core.ihh12 += core.ehh12 * steps.span(core.last as usize, b);
         core.last = b as u32;
     }
@@ -120,7 +122,7 @@ impl<D: Distance, H: Homozygosity> Ihh12<D, H> {
     /// The core stops at `step`, after integrating it: written, unless it
     /// crossed a gap over --max-gap on the way.
     #[inline]
-    fn stop_at(&self, core: &mut Ihh12Core, step: usize, steps: &Steps) {
+    fn stop_at(&self, core: &mut Ihh12Core, step: usize, steps: &Steps<Lengths>) {
         core.done = true;
         core.truncated = self
             .params
@@ -132,8 +134,8 @@ impl<D: Distance, H: Homozygosity> Ihh12<D, H> {
 impl<D: Distance, H: Homozygosity> LazyIntegrator for Ihh12<D, H> {
     type Core = Ihh12Core;
     type Half = Half;
-    type Pairs = PairsTop;
-    type Engine = IncrementalTop;
+    type Rule = LargestFamilies;
+    type Curve = Stepwise;
     /// What the distance needs, and the position in bp for --max-gap.
     type At = (D::At, u64);
 
@@ -143,11 +145,9 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Ihh12<D, H> {
     }
 
     #[inline]
-    fn step(&self, prev: (D::At, u64), here: (D::At, u64)) -> f64 {
+    fn length(&self, prev: (D::At, u64), here: (D::At, u64)) -> f64 {
         self.distance.step(prev.0, here.0, &self.params.gaps)
     }
-
-    const BARRIERS: bool = true;
 
     #[inline]
     fn barrier(&self, prev: (D::At, u64), here: (D::At, u64)) -> bool {
@@ -177,15 +177,9 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Ihh12<D, H> {
     /// New families at `step`: the constant stretch before it, then this
     /// step's trapezoid, then the stops.
     #[inline(always)]
-    fn change(
-        &self,
-        p: &Panel,
-        core: &mut Ihh12Core,
-        step: usize,
-        site: usize,
-        PairsTop { pairs, top }: PairsTop,
-        steps: &Steps,
-    ) {
+    fn change(&self, p: &Panel, core: &mut Ihh12Core, site: usize, now: &Now<Self>) {
+        let (step, steps) = (now.step, &now.steps.along);
+        let PairsTop { pairs, top } = now.pairs;
         self.run_to(core, step - 1, steps);
         // Σc(c-1) + 2 t1 t2, or with --alt Σc² + 2 t1 t2 (selscan's
         // squared and binomial terms reduce to it, ihh12.cpp:100-142).
@@ -195,7 +189,7 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Ihh12<D, H> {
         core.last = step as u32;
         // No pair agrees any more: every haplotype is distinct.
         if ehh12 <= self.params.cutoff || pairs == 0 || self.out_of_reach(p, core, site) {
-            self.stop_at(core, step, steps);
+            self.stop_at(core, step, now.steps);
         }
     }
 
@@ -204,14 +198,17 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Ihh12<D, H> {
         self.out_of_reach(p, core, site)
     }
 
-    fn stop(&self, core: &mut Ihh12Core, step: usize, steps: &Steps) {
-        self.run_to(core, step, steps);
-        self.stop_at(core, step, steps);
+    fn stop(&self, core: &mut Ihh12Core, now: &Now<Self>) {
+        self.run_to(core, now.step, &now.steps.along);
+        self.stop_at(core, now.step, now.steps);
     }
 
-    fn finish(&self, core: &mut Ihh12Core, step: usize, steps: &Steps) {
-        self.run_to(core, step, steps);
-        core.truncated = self.params.gaps.cut(steps, core.first as usize, step, true);
+    fn finish(&self, core: &mut Ihh12Core, now: &Now<Self>) {
+        self.run_to(core, now.step, &now.steps.along);
+        core.truncated = self
+            .params
+            .gaps
+            .cut(now.steps, core.first as usize, now.step, true);
     }
 
     /// (iHH12 of this side, 0, truncated): iHH12 has one curve.

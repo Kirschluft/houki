@@ -52,13 +52,13 @@
 //! it; houki refuses the two together.
 
 use super::ihs::Distance;
+use super::sums::{Curve, Exact, sites_fit};
 use super::{
-    Gaps, Homozygosity, LazyIntegrator, Limit, Norm, Reach, Steps, decayed_pairs, with_distance,
-    with_homozygosity,
+    Gaps, Homozygosity, LazyIntegrator, LengthOf, Limit, Norm, Now, Reach, StepsOf, decayed_pairs,
+    with_distance, with_homozygosity,
 };
-use crate::engine::LazyEngine;
 use crate::families::choose2;
-use crate::incremental::{IncrementalGenoPops, IncrementalPops};
+use crate::incremental::{GenotypePops, Pops, Rule};
 use crate::panel::Panel;
 use crate::scan::{Half, Locus, Statistic, halves, pair_halves};
 use crate::schedule::Teams;
@@ -202,13 +202,21 @@ impl Distance for SiteSteps {
     fn step(self, prev: u64, cur: u64, gaps: &Gaps) -> f64 {
         gaps.site(prev, cur)
     }
+
+    type Curve = Exact;
+
+    #[inline]
+    fn length(self, prev: (u64, u64), cur: (u64, u64), gaps: &Gaps) -> u128 {
+        gaps.site_length(prev.0, cur.0)
+    }
 }
 
 /// What an XP scan compares within each population: haplotypes by allele,
 /// or individuals by genotype (`--unphased`).
 pub trait Samples: Copy {
-    /// The engine that counts the pairs that agree: [first, second, pooled].
-    type Engine: LazyEngine<Sums = [u64; 3]>;
+    /// The engine's rule, which counts the pairs that agree: [first, second,
+    /// pooled].
+    type Rule: Rule<Sums = [u64; 3], Until = [u64; 3]>;
     /// At core `site`: the pairs that agree there, and the samples, [first,
     /// second, pooled].
     fn core(p: &Panel, site: usize) -> ([u64; 3], [u64; 3]);
@@ -221,7 +229,7 @@ pub trait Samples: Copy {
 pub struct Haplotypes;
 
 impl Samples for Haplotypes {
-    type Engine = IncrementalPops;
+    type Rule = Pops;
     fn pooled(p: &Panel) -> u64 {
         p.m as u64
     }
@@ -246,7 +254,7 @@ impl Samples for Haplotypes {
 pub struct Genotypes;
 
 impl Samples for Genotypes {
-    type Engine = IncrementalGenoPops;
+    type Rule = GenotypePops;
     fn pooled(p: &Panel) -> u64 {
         (p.m / 2) as u64
     }
@@ -291,6 +299,8 @@ pub struct XpEhh<D: Distance, S: Samples, H: Homozygosity> {
 
 impl<D: Distance, S: Samples, H: Homozygosity> XpEhh<D, S, H> {
     pub fn new(p: &Panel, params: XpParams, distance: D, samples: S, hom: H) -> XpEhh<D, S, H> {
+        let fit = !D::SITES || sites_fit(p);
+        assert!(fit, "too many haplotypes and sites for XP-nSL's sums");
         XpEhh {
             params,
             limit: Limit::new(params.extend),
@@ -304,17 +314,15 @@ impl<D: Distance, S: Samples, H: Homozygosity> XpEhh<D, S, H> {
 
 /// One core in one direction; index 0 is the first population, 1 the
 /// second.
-pub struct XpCore {
-    /// iHH so far.
-    pub ihh: [f64; 2],
-    /// Each population's EHH since the last change.
-    ehh: [f64; 2],
+pub struct XpCore<C> {
+    curves: [C; 2],
     /// EHH from pairs (`Norm`) of each population.
     norm: [Norm; 2],
-    /// Whether some pair of each population still agrees: one whose samples
-    /// are all distinct is no longer integrated (xpihh.cpp:329-336 and the
-    /// phased loop's `totgc != nhaps`). Kept by `Squared` alone, where its
-    /// EHH is then 1/n; binomial it is 0 and the integral the same.
+    /// Whether each population's curve goes on: until the core stops, and
+    /// with --alt only while some pair of it agrees. One whose samples are
+    /// all distinct is no longer integrated (xpihh.cpp:329-336 and the
+    /// phased loop's `totgc != nhaps`); binomial its EHH is 0 then, and the
+    /// integral the same.
     open: [bool; 2],
     /// The max-extend cap's base (`Limit`).
     base: u64,
@@ -323,46 +331,62 @@ pub struct XpCore {
     done: bool,
     /// The range ended before a stop (without --trunc-ok), or a gap over
     /// --max-gap was crossed.
-    pub truncated: bool,
+    truncated: bool,
 }
 
 impl<D: Distance, S: Samples, H: Homozygosity> XpEhh<D, S, H> {
-    #[inline]
-    fn run_to(&self, core: &mut XpCore, b: usize, steps: &Steps) {
-        let span = steps.span(core.last as usize, b);
-        for k in 0..2 {
-            if !H::SQUARED || core.open[k] {
-                core.ihh[k] += core.ehh[k] * span;
+    /// The constant stretch since the last change through step `to`.
+    #[inline(always)]
+    fn run(&self, core: &mut XpCore<D::Curve>, to: usize, steps: &StepsOf<Self>) {
+        for (curve, open) in core.curves.iter_mut().zip(core.open) {
+            if open {
+                curve.run(&steps.along, core.last as usize, to);
             }
         }
-        core.last = b as u32;
+        core.last = to as u32;
+    }
+
+    /// Population `k`'s curve ends at `now`. One of fewer than two samples
+    /// (binomial) has none, and the locus is not written.
+    #[inline]
+    fn end(&self, core: &mut XpCore<D::Curve>, k: usize, now: &Now<Self>) {
+        if core.norm[k].defined() {
+            let end = now.end(core.first, k, now.pairs[k]);
+            core.curves[k].end::<H>(&now.steps.along, core.norm[k], end);
+        }
+        core.open[k] = false;
     }
 
     /// Whether the core's curve has reached its end at `step` (panel `site`).
     #[inline]
-    fn out_of_reach(&self, p: &Panel, core: &XpCore, step: usize, site: usize) -> bool {
+    fn out_of_reach(&self, p: &Panel, core: &XpCore<D::Curve>, step: usize, site: usize) -> bool {
         self.limit.reached(p, step, site, core.base)
     }
 
-    /// The core stops at `step`, after integrating it: written, unless it
-    /// crossed a gap over --max-gap on the way.
+    /// The core stops at `now`, after integrating it: written, unless it
+    /// crossed a gap over --max-gap on the way (or it is `at_end` of the
+    /// range).
     #[inline]
-    fn stop_at(&self, core: &mut XpCore, step: usize, steps: &Steps) {
+    fn stop_at(&self, core: &mut XpCore<D::Curve>, now: &Now<Self>, at_end: bool) {
+        for k in 0..2 {
+            if core.open[k] {
+                self.end(core, k, now);
+            }
+        }
         core.done = true;
-        core.truncated = self
-            .params
-            .gaps
-            .cut(steps, core.first as usize, step, false);
+        let gaps = &self.params.gaps;
+        core.truncated = gaps.cut(now.steps, core.first as usize, now.step, at_end);
     }
 }
 
 impl<D: Distance, S: Samples, H: Homozygosity> LazyIntegrator for XpEhh<D, S, H> {
-    type Core = XpCore;
+    type Core = XpCore<D::Curve>;
     type Half = Half;
-    type Pairs = [u64; 3];
-    type Engine = S::Engine;
+    type Rule = S::Rule;
+    type Curve = D::Curve;
     /// What the distance needs, and the position in bp for --max-gap.
     type At = (D::At, u64);
+    const UNIT: u64 = D::UNIT;
 
     #[inline]
     fn at(&self, p: &Panel, site: usize) -> (D::At, u64) {
@@ -370,11 +394,9 @@ impl<D: Distance, S: Samples, H: Homozygosity> LazyIntegrator for XpEhh<D, S, H>
     }
 
     #[inline]
-    fn step(&self, prev: (D::At, u64), here: (D::At, u64)) -> f64 {
-        self.distance.step(prev.0, here.0, &self.params.gaps)
+    fn length(&self, prev: (D::At, u64), here: (D::At, u64)) -> LengthOf<Self> {
+        self.distance.length(prev, here, &self.params.gaps)
     }
-
-    const BARRIERS: bool = true;
 
     #[inline]
     fn barrier(&self, prev: (D::At, u64), here: (D::At, u64)) -> bool {
@@ -382,11 +404,11 @@ impl<D: Distance, S: Samples, H: Homozygosity> LazyIntegrator for XpEhh<D, S, H>
     }
 
     #[inline]
-    fn done(&self, core: &XpCore) -> bool {
+    fn done(&self, core: &Self::Core) -> bool {
         core.done
     }
 
-    fn begin(&self, p: &Panel, site: usize, step: usize) -> XpCore {
+    fn begin(&self, p: &Panel, site: usize, step: usize) -> Self::Core {
         let (agree, samples) = S::core(p, site);
         let mut norm = [samples[0], samples[1]].map(Norm::new::<H>);
         // --wagh: over the pairs within the core's alleles. A population
@@ -400,82 +422,76 @@ impl<D: Distance, S: Samples, H: Homozygosity> LazyIntegrator for XpEhh<D, S, H>
                 }
             }
         }
-        let mut core = XpCore {
-            ihh: [0.0; 2],
-            ehh: [norm[0].ratio::<H>(agree[0]), norm[1].ratio::<H>(agree[1])],
-            norm,
-            open: [agree[0] > 0, agree[1] > 0],
-            base: self.limit.base(p, step, site),
-            first: step as u32,
-            last: step as u32,
-            done: false,
-            truncated: true,
-        };
         // selscan tests the pooled EHH before the first site too; then both
         // iHH stay 0 and the locus is not written. So is a core where every
         // sample of both populations agrees (no variation).
-        if agree[2] as i64 <= self.decayed || agree[2] == choose2(samples[2]) {
-            core.done = true;
-            core.truncated = false;
+        let done = agree[2] as i64 <= self.decayed || agree[2] == choose2(samples[2]);
+        XpCore {
+            curves: [0, 1].map(|k| D::Curve::new(norm[k].ratio::<H>(agree[k]))),
+            norm,
+            open: [0, 1].map(|k| !H::SQUARED || agree[k] > 0),
+            base: self.limit.base(p, step, site),
+            first: step as u32,
+            last: step as u32,
+            done,
+            truncated: !done,
         }
-        core
     }
 
-    /// New pair counts at `step`: the constant stretch before it, then this
-    /// step's trapezoid for each population, then the stops.
+    /// New pair counts: the constant stretch before them, then this step's
+    /// trapezoid for each population, then the stops.
     #[inline(always)]
-    fn change(
-        &self,
-        p: &Panel,
-        core: &mut XpCore,
-        step: usize,
-        site: usize,
-        [sa, sb, sp]: [u64; 3],
-        steps: &Steps,
-    ) {
-        self.run_to(core, step - 1, steps);
-        let ehh = [core.norm[0].ratio::<H>(sa), core.norm[1].ratio::<H>(sb)];
-        let dist = steps.step(step);
-        for (k, &ehh) in ehh.iter().enumerate() {
-            if !H::SQUARED || core.open[k] {
-                core.ihh[k] += 0.5 * (core.ehh[k] + ehh) * dist;
+    fn change(&self, p: &Panel, core: &mut Self::Core, site: usize, now: &Now<Self>) {
+        self.run(core, now.step - 1, now.steps);
+        for k in 0..2 {
+            if core.open[k] {
+                let (norm, pairs) = (core.norm[k], now.pairs[k]);
+                core.curves[k].change(&now.steps.along, now.step, || norm.ratio::<H>(pairs));
+                if H::SQUARED && pairs == 0 {
+                    self.end(core, k, now);
+                }
             }
         }
-        core.ehh = ehh;
-        if H::SQUARED {
-            core.open = [sa > 0, sb > 0];
+        core.last = now.step as u32;
+        if now.pairs[2] as i64 <= self.decayed || self.out_of_reach(p, core, now.step, site) {
+            self.stop_at(core, now, false);
         }
-        core.last = step as u32;
-        if sp as i64 <= self.decayed || self.out_of_reach(p, core, step, site) {
-            self.stop_at(core, step, steps);
-        }
+    }
+
+    /// Where the pooled EHH falls to the cutoff, and with --alt also where a
+    /// population's last pair goes.
+    #[inline]
+    fn until(&self, core: &Self::Core, _pairs: [u64; 3]) -> [u64; 3] {
+        let [a, b] = core.open.map(|open| (H::SQUARED && open) as u64);
+        [a, b, (self.decayed + 1) as u64]
     }
 
     #[inline]
-    fn reached(&self, p: &Panel, core: &XpCore, step: usize, site: usize) -> bool {
+    fn reached(&self, p: &Panel, core: &Self::Core, step: usize, site: usize) -> bool {
         self.out_of_reach(p, core, step, site)
     }
 
-    fn stop(&self, core: &mut XpCore, step: usize, steps: &Steps) {
-        self.run_to(core, step, steps);
-        self.stop_at(core, step, steps);
+    fn stop(&self, core: &mut Self::Core, now: &Now<Self>) {
+        self.run(core, now.step, now.steps);
+        self.stop_at(core, now, false);
     }
 
-    fn finish(&self, core: &mut XpCore, step: usize, steps: &Steps) {
-        self.run_to(core, step, steps);
-        core.truncated = self.params.gaps.cut(steps, core.first as usize, step, true);
+    fn finish(&self, core: &mut Self::Core, now: &Now<Self>) {
+        self.run(core, now.step, now.steps);
+        self.stop_at(core, now, true);
     }
 
     #[inline]
-    fn result(&self, core: &XpCore) -> Half {
-        (core.ihh[0], core.ihh[1], core.truncated)
+    fn result(&self, core: &Self::Core) -> Half {
+        let [first, second] = core.curves.each_ref().map(|c| c.integral());
+        (first, second, core.truncated)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{brute_xpehh, close, over_groups, random_panel};
+    use crate::testutil::{as_by_hand, brute_xpehh, over_groups, random_panel};
 
     #[test]
     fn xpehh_scan_matches_brute_force() {
@@ -528,15 +544,7 @@ mod tests {
                     let got = prm.scan_range(&p, 0, n, 0, n);
                     let want = brute_xpehh(&p, &prm);
                     for (s, (g, w)) in got.iter().zip(&want).enumerate() {
-                        // A locus not written may stop at a different
-                        // place (the brute force at the gap); only the
-                        // written ones' values matter.
-                        let ok = g.truncated == w.truncated
-                            && (g.truncated
-                                || close(g.ihh1_left, w.ihh1_left)
-                                    && close(g.ihh1_right, w.ihh1_right)
-                                    && close(g.ihh0_left, w.ihh0_left)
-                                    && close(g.ihh0_right, w.ihh0_right));
+                        let ok = as_by_hand(g, w, &prm.gaps);
                         assert!(
                             ok,
                             "seed {seed}, m {m}, unphased {unphased}, split {split}, extend {extend:?}, \

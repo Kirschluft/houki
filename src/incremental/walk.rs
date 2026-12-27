@@ -5,8 +5,9 @@ use super::cores;
 
 /// Every split at a step, by segments of live cores: `f(left, right, from,
 /// to)` for each run of cores `from .. to` that lose pairs to the same split
-/// of the family `[left, right)`, where `from` is live (`live`, bits by core)
-/// and the run may hold retired cores, which `f` skips (`cores::words`).
+/// of the family `[left, right)`, where `from` is live and the run may hold
+/// cores that are not, which `f` skips. `live(i, w)` are the live cores of
+/// word `w`, as bits, whose class is that of the family around boundary `i`.
 /// Boundary i's cores are those of `for_each_split`. The family of a core
 /// `c` of it stays the same while `c` is below the `d` of both its ends, so
 /// each run is walked once, from its first live core to the nearer of the
@@ -26,24 +27,22 @@ use super::cores;
 /// it. The tests `team::tests::teams_equal_one_thread` and
 /// `every_engine_on_teams_equals_one_thread` fail if the two disagree.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 pub(super) fn for_each_segment(
     d: &[u32],
-    m: usize,
     changes: &[u32],
-    live: &[u64],
-    lo: usize,
-    top: usize,
+    live: impl Fn(usize, usize) -> u64,
+    (lo, top): (usize, usize),
     mut link: impl FnMut(Option<usize>, usize) -> usize,
     mut f: impl FnMut(usize, usize, usize, usize),
 ) {
+    let m = d.len();
     let mut before: Option<usize> = None;
     for &i in changes.iter() {
         let i = i as usize;
         // The cores that boundary i owns.
         let end = (top + 1).min(link(before, i));
         before = Some(i);
-        let mut c = cores::next(|w| live[w], lo.max(d[i] as usize), end);
+        let mut c = cores::next(|w| live(i, w), lo.max(d[i] as usize), end);
         // Family ends at threshold c: the nearest boundaries with d > c.
         let (mut left, mut right) = (i - 1, i + 1);
         while c < end {
@@ -55,7 +54,7 @@ pub(super) fn for_each_segment(
             }
             debug_assert!(stop > c, "a family's ends lie above its core");
             f(left, right, c, stop);
-            c = cores::next(|w| live[w], stop, end);
+            c = cores::next(|w| live(i, w), stop, end);
         }
     }
 }

@@ -19,7 +19,9 @@
 //! bp, compared against a count of sites; positions are distinct and
 //! sorted, so no extension reaches it, and houki's 0 = unlimited is the same.
 
-use super::{Binomial, Gaps, Homozygosity, LazyIntegrator, Norm, Reach, Steps, with_homozygosity};
+use super::sums::{Curve, Exact, sites_fit};
+use super::{Binomial, Gaps, Homozygosity, LazyIntegrator, Norm, Now, Reach, with_homozygosity};
+use crate::incremental::{Alleles, NONE};
 use crate::panel::Panel;
 use crate::scan::{Half, Locus, Statistic, halves};
 use crate::schedule::Teams;
@@ -56,6 +58,7 @@ impl Statistic for NslParams {
     }
 
     fn side(&self, p: &Panel, order: &[usize], ncores: usize) -> Vec<Half> {
+        assert!(sites_fit(p), "too many haplotypes and sites for nSL's sums");
         let params = *self;
         with_homozygosity!(params.alt, |hom| halves(
             p,
@@ -74,43 +77,29 @@ pub struct Nsl<H: Homozygosity = Binomial> {
 }
 
 /// One core in one direction: the mean shared-haplotype length of each
-/// allele so far, in sites (selscan names them ihh1 and ihh0 in its output).
+/// allele, in sites (selscan names them ihh1 and ihh0 in its output).
 pub struct NslCore {
-    pub sl1: f64,
-    pub sl0: f64,
-    /// EHH since the last change.
-    ehh1: f64,
-    ehh0: f64,
+    /// By allele.
+    curves: [Exact; 2],
     /// Each allele's EHH from its pairs (`Norm`).
-    norm1: Norm,
-    norm0: Norm,
-    /// The core's own step, for the max-extend stop, and the step integrated
-    /// through.
+    norm: [Norm; 2],
+    /// The core's own step, for the max-extend stop.
     first: u32,
-    last: u32,
     done: bool,
-    pub truncated: bool,
+    truncated: bool,
 }
 
 impl<H: Homozygosity> Nsl<H> {
-    /// Integrate the constant EHH through step `b`.
-    #[inline]
-    fn run_to(&self, core: &mut NslCore, b: usize, steps: &Steps) {
-        let span = steps.span(core.last as usize, b);
-        core.sl1 += core.ehh1 * span;
-        core.sl0 += core.ehh0 * span;
-        core.last = b as u32;
-    }
-
-    /// The core stops at `step`: reported, unless its curve crossed a gap
-    /// over --max-gap on the way.
-    #[inline]
-    fn stop_at(&self, core: &mut NslCore, step: usize, steps: &Steps) {
+    /// The core stops at `now`: reported, unless its curve crossed a gap
+    /// over --max-gap on the way (or it is `at_end` of the range).
+    fn stop_at(&self, core: &mut NslCore, now: &Now<Self>, at_end: bool) {
+        for k in 0..2 {
+            let end = now.end(core.first, k, now.pairs[k]);
+            core.curves[k].end::<H>(&now.steps.along, core.norm[k], end);
+        }
         core.done = true;
-        core.truncated = self
-            .params
-            .gaps
-            .cut(steps, core.first as usize, step, false);
+        let gaps = &self.params.gaps;
+        core.truncated = gaps.cut(now.steps, core.first as usize, now.step, at_end);
     }
 
     #[inline]
@@ -124,8 +113,8 @@ impl<H: Homozygosity> Nsl<H> {
 impl<H: Homozygosity> LazyIntegrator for Nsl<H> {
     type Core = NslCore;
     type Half = Half;
-    type Pairs = [u64; 2];
-    type Engine = crate::incremental::Incremental;
+    type Rule = Alleles;
+    type Curve = Exact;
     /// Position in bp: the gap scaling divides bp by bp, as selscan does.
     type At = u64;
 
@@ -135,11 +124,9 @@ impl<H: Homozygosity> LazyIntegrator for Nsl<H> {
     }
 
     #[inline]
-    fn step(&self, prev: u64, here: u64) -> f64 {
-        self.params.gaps.site(prev, here)
+    fn length(&self, prev: u64, here: u64) -> u128 {
+        self.params.gaps.site_length(prev, here)
     }
-
-    const BARRIERS: bool = true;
 
     #[inline]
     fn barrier(&self, prev: u64, here: u64) -> bool {
@@ -153,45 +140,28 @@ impl<H: Homozygosity> LazyIntegrator for Nsl<H> {
 
     fn begin(&self, p: &Panel, site: usize, step: usize) -> NslCore {
         let n1 = p.n1[site] as u64;
-        let n0 = p.m as u64 - n1;
         NslCore {
-            sl1: 0.0,
-            sl0: 0.0,
-            ehh1: 1.0,
-            ehh0: 1.0,
-            norm1: Norm::new::<H>(n1),
-            norm0: Norm::new::<H>(n0),
+            curves: [Exact::new(1.0); 2],
+            norm: [p.m as u64 - n1, n1].map(Norm::new::<H>),
             first: step as u32,
-            last: step as u32,
             done: false,
             truncated: true,
         }
     }
 
-    /// New pair counts at `step`: the constant stretch before it, this step's
-    /// trapezoid, then the stops selscan tests after integrating a site.
+    /// The stops selscan tests after integrating a site.
     #[inline(always)]
-    fn change(
-        &self,
-        _p: &Panel,
-        core: &mut NslCore,
-        step: usize,
-        _site: usize,
-        [s0, s1]: [u64; 2],
-        steps: &Steps,
-    ) {
-        self.run_to(core, step - 1, steps);
-        let (ehh1, ehh0) = (core.norm1.ehh::<H>(s1), core.norm0.ehh::<H>(s0));
-        let dist = steps.step(step);
-        core.sl1 += 0.5 * (core.ehh1 + ehh1) * dist;
-        core.sl0 += 0.5 * (core.ehh0 + ehh0) * dist;
-        core.ehh1 = ehh1;
-        core.ehh0 = ehh0;
-        core.last = step as u32;
+    fn change(&self, _p: &Panel, core: &mut NslCore, _site: usize, now: &Now<Self>) {
         // No pair agrees any more: every haplotype is unique.
-        if (s0 == 0 && s1 == 0) || self.out_of_reach(core, step) {
-            self.stop_at(core, step, steps);
+        if now.pairs == [0, 0] || self.out_of_reach(core, now.step) {
+            self.stop_at(core, now, false);
         }
+    }
+
+    /// Where an allele's last pair goes.
+    #[inline]
+    fn until(&self, _core: &NslCore, pairs: [u64; 2]) -> [u64; 2] {
+        pairs.map(|n| if n > 0 { 1 } else { NONE })
     }
 
     #[inline]
@@ -199,30 +169,30 @@ impl<H: Homozygosity> LazyIntegrator for Nsl<H> {
         self.out_of_reach(core, step)
     }
 
-    fn stop(&self, core: &mut NslCore, step: usize, steps: &Steps) {
-        self.run_to(core, step, steps);
-        self.stop_at(core, step, steps);
+    fn stop(&self, core: &mut NslCore, now: &Now<Self>) {
+        self.stop_at(core, now, false);
     }
 
-    fn finish(&self, core: &mut NslCore, step: usize, steps: &Steps) {
-        self.run_to(core, step, steps);
-        core.truncated = self.params.gaps.cut(steps, core.first as usize, step, true);
+    fn finish(&self, core: &mut NslCore, now: &Now<Self>) {
+        self.stop_at(core, now, true);
     }
 
     #[inline]
     fn result(&self, core: &NslCore) -> Half {
-        (core.sl1, core.sl0, core.truncated)
+        let [sl0, sl1] = core.curves.map(|c| c.integral());
+        (sl1, sl0, core.truncated)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{brute_nsl, close, over_groups, random_panel};
+    use crate::integrate::sums::ONE;
+    use crate::testutil::{as_by_hand, brute_nsl, over_groups, random_panel};
 
     #[test]
     fn nsl_core_stays_small() {
-        assert_eq!(std::mem::size_of::<NslCore>(), 64);
+        assert_eq!(std::mem::size_of::<NslCore>(), 40);
     }
 
     #[test]
@@ -235,9 +205,11 @@ mod tests {
             },
             hom: Binomial,
         };
-        assert_eq!(nsl.step(1_000, 21_000), 1.0);
-        assert_eq!(nsl.step(1_000, 41_000), 0.5);
-        assert_eq!(nsl.step(41_000, 1_000), 0.5);
+        assert_eq!(nsl.length(1_000, 21_000), ONE);
+        assert_eq!(nsl.length(1_000, 41_000), ONE / 2);
+        assert_eq!(nsl.length(41_000, 1_000), ONE / 2);
+        // 20,000 / 30,000, to the nearest 2^-52.
+        assert_eq!(nsl.length(0, 30_000), (2 * ONE + 1) / 3);
         let off = Nsl {
             params: NslParams {
                 gaps: Gaps::off(),
@@ -246,7 +218,7 @@ mod tests {
             },
             hom: Binomial,
         };
-        assert_eq!(off.step(0, 10_000_000), 1.0);
+        assert_eq!(off.length(0, 10_000_000), ONE);
     }
 
     #[test]
@@ -288,12 +260,7 @@ mod tests {
                     let got = prm.scan_range(&p, 0, n, 0, n);
                     let want = brute_nsl(&p, &prm);
                     for (s, (g, w)) in got.iter().zip(&want).enumerate() {
-                        let ok = g.truncated == w.truncated
-                            && (max_gap_bp.is_some() && g.truncated
-                                || close(g.ihh1_left, w.ihh1_left)
-                                    && close(g.ihh1_right, w.ihh1_right)
-                                    && close(g.ihh0_left, w.ihh0_left)
-                                    && close(g.ihh0_right, w.ihh0_right));
+                        let ok = as_by_hand(g, w, &prm.gaps);
                         assert!(
                             ok,
                             "seed {seed}, m {m}, gap {gap_scale_bp}, \

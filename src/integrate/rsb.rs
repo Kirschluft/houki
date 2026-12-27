@@ -52,8 +52,11 @@
 //! genotype is not scored, as unphased XP's (:716-724).
 
 use super::ihs::Distance;
+use super::steps::{Axis, Lengths};
+use super::sums::{Curve, End, Latest, Stepwise};
+use super::wide::Wide;
 use super::xpehh::{Genotypes, Haplotypes, Samples, SiteSteps, XpEhh, XpParams};
-use super::{Binomial, Gaps, LazyIntegrator, Limit, Reach, Steps, with_distance};
+use super::{Binomial, Gaps, LazyIntegrator, LengthOf, Limit, Now, Reach, StepsOf, with_distance};
 use crate::families::choose2;
 use crate::panel::Panel;
 use crate::scan::{Half, Locus, Statistic, halves, pair_halves, triple_halves};
@@ -193,6 +196,7 @@ impl Statistic for XpJointRsb {
 /// Rsb's integrator; `D` is what a step measures, `S` what is compared.
 pub struct Rsb<D: Distance, S: Samples> {
     params: RsbParams,
+    floor: Floor,
     /// The max-extend test from the parameters, built once per scan.
     limit: Limit<D>,
     distance: D,
@@ -204,6 +208,7 @@ impl<D: Distance, S: Samples> Rsb<D, S> {
     pub fn new(params: RsbParams, distance: D, samples: S) -> Rsb<D, S> {
         Rsb {
             params,
+            floor: Floor::new(params.cutoff),
             limit: Limit::new(params.extend),
             distance,
             _samples: samples,
@@ -211,120 +216,251 @@ impl<D: Distance, S: Samples> Rsb<D, S> {
     }
 }
 
-/// One population's curve of one core in one direction.
+/// The floor of the area as a fraction, `num` / 2^`twos`: every cutoff is
+/// one. Below 2^-107 it is taken to 2^-160, so that the areas fit (`Wide`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Floor {
+    value: f64,
+    num: u64,
+    twos: u32,
+}
+
+impl Floor {
+    /// `cutoff` is at least 0 and below 1.
+    fn new(cutoff: f64) -> Floor {
+        let bits = cutoff.to_bits();
+        let exponent = (bits >> 52) as u32;
+        let implied = if exponent > 0 { 1 << 52 } else { 0 };
+        let (mut num, mut twos) = (bits & ((1 << 52) - 1) | implied, 1075 - exponent.max(1));
+        if twos > 160 {
+            num = num.checked_shr(twos - 160).unwrap_or(0);
+            twos = 160;
+        }
+        // In lowest terms (0 is 0 / 1).
+        let even = num.trailing_zeros().min(twos);
+        Floor {
+            value: cutoff,
+            num: num.checked_shr(even).unwrap_or(0),
+            twos: if num == 0 { 0 } else { twos - even },
+        }
+    }
+}
+
+/// One population at a core.
 #[derive(Clone, Copy, Debug)]
-struct Curve {
-    /// INES so far.
-    ines: f64,
-    /// nEHHS since the last change.
-    y: f64,
+struct Population {
+    /// The pairs that share the core's allele (genotype, unphased).
+    within: u64,
     /// n (n - 1.0), EHHS's denominator (homozygosity.c:22).
     pairs_norm: f64,
     /// The homozygosity of the core's alleles (calc_ehhs.c:62).
     focal: f64,
-    /// Still above the cutoff.
-    open: bool,
 }
 
-impl Curve {
-    /// The curve of a population of `n` samples, `within` pairs of them
-    /// sharing the core's allele (genotype, unphased); none (INES 0) without such a pair
-    /// (calc_ehhs.c:113-116).
-    fn new(n: u64, within: u64) -> Curve {
+impl Population {
+    /// `n` samples, `within` pairs of them sharing the core's allele.
+    fn new(n: u64, within: u64) -> Population {
         let pairs_norm = n as f64 * (n as f64 - 1.0);
-        Curve {
-            ines: 0.0,
-            y: 1.0,
+        Population {
+            within,
             pairs_norm,
-            focal: Curve::homozygosity(pairs_norm, within),
-            open: within > 0,
+            focal: Population::homozygosity(pairs_norm, within as i64),
         }
     }
 
     /// sum g (g - 1) / (n (n - 1.0)) of groups with `pairs` pairs in all
     /// (homozygosity.c:20-22): 2 pairs, divided as rehh divides.
     #[inline]
-    fn homozygosity(pairs_norm: f64, pairs: u64) -> f64 {
+    fn homozygosity(pairs_norm: f64, pairs: i64) -> f64 {
         // Below 2^63, and a signed conversion is one instruction.
-        (2 * pairs) as i64 as f64 / pairs_norm
+        (2 * pairs) as f64 / pairs_norm
     }
 
-    /// The constant stretch of `span` up to the step before a change, or
-    /// through a stop.
+    /// nEHHS where `pairs` agree (calc_ehhs.c:30 and :61-62).
     #[inline]
-    fn run(&mut self, span: f64, floor: f64) {
-        if self.open {
-            self.ines += (self.y - floor) * span;
-        }
+    fn ehhs(&self, pairs: i64) -> f64 {
+        Population::homozygosity(self.pairs_norm, pairs) / self.focal
     }
 
-    /// A step of `dist` to a site where `pairs` pairs agree: the trapezoid
-    /// above the floor, or the triangle down to 0 at a stop
-    /// (integrate.c:30-32, calc_ehhs.c:61-78).
-    #[inline]
-    fn step(&mut self, pairs: u64, dist: f64, cutoff: f64) {
-        if !self.open {
-            return;
+    /// The most pairs whose nEHHS is at or below `cutoff`: `ehhs` rises with
+    /// them, from 0.
+    fn decayed(&self, cutoff: f64) -> u64 {
+        let all = self.within as i64;
+        let mut most = ((cutoff * all as f64) as i64).min(all);
+        while most > 0 && self.ehhs(most) > cutoff {
+            most -= 1;
         }
-        let y = Curve::homozygosity(self.pairs_norm, pairs) / self.focal;
-        let (y0, floor) = (self.y, cutoff);
-        if y <= cutoff {
-            self.ines += dist * (y0 - floor) * (y0 - floor) / (2.0 * y0);
-            self.open = false;
-        } else {
-            self.ines += dist * ((y0 + y) / 2.0 - floor);
-            self.y = y;
+        while most < all && self.ehhs(most + 1) <= cutoff {
+            most += 1;
+        }
+        most as u64
+    }
+}
+
+/// How the area above the floor under a population's curve is summed.
+pub trait Above: Curve {
+    /// The pairs do not change at the steps after `from` up to `to`.
+    fn stretch(&mut self, along: &Self::Track, from: usize, to: usize, floor: f64);
+    /// They change at `step`, nEHHS being `y()`, above the floor: the
+    /// trapezoid (integrate.c:30-32).
+    fn slope(&mut self, along: &Self::Track, step: usize, floor: f64, y: impl FnOnce() -> f64);
+    /// The curve ends there, with `within` pairs at its core. If it `fell` to
+    /// the floor at that step, that step adds the triangle from the curve's
+    /// height before it down to 0, above the floor.
+    fn close(&mut self, along: &Self::Track, within: u64, floor: &Floor, end: End, fell: bool);
+}
+
+impl Above for Stepwise {
+    #[inline(always)]
+    fn stretch(&mut self, along: &Lengths, from: usize, to: usize, floor: f64) {
+        self.sum += (self.ehh - floor) * along.span(from, to);
+    }
+
+    #[inline(always)]
+    fn slope(&mut self, along: &Lengths, step: usize, floor: f64, y: impl FnOnce() -> f64) {
+        let y = y();
+        self.sum += along.step(step) * ((self.ehh + y) / 2.0 - floor);
+        self.ehh = y;
+    }
+
+    fn close(&mut self, along: &Lengths, _within: u64, floor: &Floor, end: End, fell: bool) {
+        if fell {
+            let (y0, floor) = (self.ehh, floor.value);
+            self.sum += along.step(end.step) * (y0 - floor) * (y0 - floor) / (2.0 * y0);
         }
     }
 }
 
+impl Above for Latest {
+    #[inline(always)]
+    fn stretch(&mut self, _along: &Axis, _from: usize, _to: usize, _floor: f64) {}
+    #[inline(always)]
+    fn slope(&mut self, _along: &Axis, _step: usize, _floor: f64, _y: impl FnOnce() -> f64) {}
+
+    fn close(&mut self, along: &Axis, within: u64, floor: &Floor, end: End, fell: bool) {
+        self.0 = above(along, within, floor, end, fell);
+    }
+}
+
+/// The area above the floor, the nearest `f64` to its fraction.
+///
+/// Up to step T with P pairs, by trapezoids, with A twice the integral over
+/// pairs (`Axis::integral`), n = `within`, L the length and f / 2^s the
+/// floor, it is A / (2 n) - L f / 2^s. A curve that fell at a step of length
+/// d, from Q pairs, adds d (Q / n - f / 2^s)^2 n / (2 Q). Over 2 n Q 2^2s:
+///
+/// > A Q 2^2s - L f n Q 2^(s+1) + d (Q 2^s - f n)^2
+///
+/// Each term is below 2^505: A below 2^128 (`sums::fits`), n and Q below
+/// 2^49, L and d below 2^84, s at most 160 and f below 2^53.
+fn above(along: &Axis, within: u64, floor: &Floor, end: End, fell: bool) -> f64 {
+    let &Floor { num, twos, .. } = floor;
+    // The step up to which it is trapezoids, and the pairs and the engine's
+    // sum there.
+    let (to, pairs, area) = if fell {
+        let twice_mid = along.x(end.step - 1) + along.x(end.step);
+        let latest = (end.lost as u128).wrapping_mul(twice_mid);
+        let area = end.area.wrapping_sub(latest);
+        (end.step - 1, end.pairs + end.lost, area)
+    } else {
+        (end.step, end.pairs, end.area)
+    };
+    let area = area.wrapping_add((2 * pairs as u128).wrapping_mul(along.x(to)));
+    let length = Wide::new(along.x(to) - along.x(end.first));
+    let below = length.times(num).times(within).shifted(twos + 1);
+    if !fell {
+        // The same without the triangle, over 2 n 2^2s.
+        let above = Wide::new(area).shifted(2 * twos).minus(below);
+        return along.over_wide(above, [2 * within, 1], 2 * twos);
+    }
+    let height = Wide::new(pairs as u128)
+        .shifted(twos)
+        .minus(Wide::new(num as u128 * within as u128));
+    let triangle = height.squared().times_wide(along.x(end.step) - along.x(to));
+    let above = Wide::new(area)
+        .times(pairs)
+        .shifted(2 * twos)
+        .plus(triangle)
+        .minus(below.times(pairs));
+    along.over_wide(above, [2 * within, pairs], 2 * twos)
+}
+
 /// One core in one direction: both populations' curves.
-pub struct RsbCore {
-    curves: [Curve; 2],
+pub struct RsbCore<C> {
+    curves: [C; 2],
+    populations: [Population; 2],
+    /// The pairs at which each curve is at or below the cutoff.
+    decayed: [u64; 2],
     /// The max-extend cap's base (`Limit`).
     base: u64,
     first: u32,
     last: u32,
+    /// Still above the cutoff.
+    open: [bool; 2],
     done: bool,
     /// A curve reached the range's end above the cutoff (without
     /// --trunc-ok), or a gap over --max-gap was crossed.
     truncated: bool,
 }
 
-impl<D: Distance, S: Samples> Rsb<D, S> {
-    #[inline]
-    fn run_to(&self, core: &mut RsbCore, b: usize, steps: &Steps) {
-        let span = steps.span(core.last as usize, b);
-        for c in &mut core.curves {
-            c.run(span, self.params.cutoff);
+/// What Rsb sums its curves by, for the steps of `D`.
+type By<D> = <<D as Distance>::Curve as Curve>::Latest;
+
+impl<D: Distance, S: Samples> Rsb<D, S>
+where
+    By<D>: Above,
+{
+    #[inline(always)]
+    fn run(&self, core: &mut RsbCore<By<D>>, to: usize, steps: &StepsOf<Self>) {
+        for (curve, open) in core.curves.iter_mut().zip(core.open) {
+            if open {
+                curve.stretch(&steps.along, core.last as usize, to, self.floor.value);
+            }
         }
-        core.last = b as u32;
+        core.last = to as u32;
+    }
+
+    /// Population `k`'s curve ends at `now`, where it `fell` to the cutoff or
+    /// not.
+    fn end(&self, core: &mut RsbCore<By<D>>, k: usize, now: &Now<Self>, fell: bool) {
+        let end = now.end(core.first, k, now.pairs[k]);
+        let within = core.populations[k].within;
+        core.curves[k].close(&now.steps.along, within, &self.floor, end, fell);
+        core.open[k] = false;
     }
 
     #[inline]
-    fn out_of_reach(&self, p: &Panel, core: &RsbCore, step: usize, site: usize) -> bool {
+    fn out_of_reach(&self, p: &Panel, core: &RsbCore<By<D>>, step: usize, site: usize) -> bool {
         self.limit.reached(p, step, site, core.base)
     }
 
-    /// Both curves end at `step`: written, unless one crossed a gap over
-    /// --max-gap on the way (the later stop's support covers the other's).
+    /// Both curves end at `now`: written, unless one crossed a gap over
+    /// --max-gap on the way (the later stop's support covers the other's),
+    /// or it is `at_end` of the range.
     #[inline]
-    fn stop_at(&self, core: &mut RsbCore, step: usize, steps: &Steps) {
+    fn stop_at(&self, core: &mut RsbCore<By<D>>, now: &Now<Self>, at_end: bool) {
+        for k in 0..2 {
+            if core.open[k] {
+                self.end(core, k, now, false);
+            }
+        }
         core.done = true;
-        core.truncated = self
-            .params
-            .gaps
-            .cut(steps, core.first as usize, step, false);
+        let gaps = &self.params.gaps;
+        core.truncated = gaps.cut(now.steps, core.first as usize, now.step, at_end);
     }
 }
 
-impl<D: Distance, S: Samples> LazyIntegrator for Rsb<D, S> {
-    type Core = RsbCore;
+impl<D: Distance, S: Samples> LazyIntegrator for Rsb<D, S>
+where
+    By<D>: Above,
+{
+    type Core = RsbCore<By<D>>;
     type Half = Half;
-    type Pairs = [u64; 3];
-    type Engine = S::Engine;
+    type Rule = S::Rule;
+    type Curve = By<D>;
     /// What the distance needs, and the position in bp for --max-gap.
     type At = (D::At, u64);
+    const UNIT: u64 = D::UNIT;
 
     #[inline]
     fn at(&self, p: &Panel, site: usize) -> (D::At, u64) {
@@ -332,11 +468,9 @@ impl<D: Distance, S: Samples> LazyIntegrator for Rsb<D, S> {
     }
 
     #[inline]
-    fn step(&self, prev: (D::At, u64), here: (D::At, u64)) -> f64 {
-        self.distance.step(prev.0, here.0, &self.params.gaps)
+    fn length(&self, prev: (D::At, u64), here: (D::At, u64)) -> LengthOf<Self> {
+        self.distance.length(prev, here, &self.params.gaps)
     }
-
-    const BARRIERS: bool = true;
 
     #[inline]
     fn barrier(&self, prev: (D::At, u64), here: (D::At, u64)) -> bool {
@@ -344,74 +478,91 @@ impl<D: Distance, S: Samples> LazyIntegrator for Rsb<D, S> {
     }
 
     #[inline]
-    fn done(&self, core: &RsbCore) -> bool {
+    fn done(&self, core: &Self::Core) -> bool {
         core.done
     }
 
-    fn begin(&self, p: &Panel, site: usize, step: usize) -> RsbCore {
+    /// A population without a pair of samples that share the core's allele
+    /// has no curve (calc_ehhs.c:113-116): INES 0.
+    fn begin(&self, p: &Panel, site: usize, step: usize) -> Self::Core {
         let (within, n) = S::core(p, site);
-        let mut curves = [Curve::new(n[0], within[0]), Curve::new(n[1], within[1])];
+        let populations = [0, 1].map(|k| Population::new(n[k], within[k]));
         // Unphased, a core where every individual has one genotype is not
         // scored (xpihh.cpp:716-724): no curve, INES 0. Phased, such a site
         // is monomorphic and not read.
-        if self.params.unphased && within[2] == choose2(n[2]) {
-            curves.iter_mut().for_each(|c| c.open = false);
-        }
+        let scored = !self.params.unphased || within[2] != choose2(n[2]);
+        let open = populations.map(|k| scored && k.within > 0);
         RsbCore {
-            done: !curves.iter().any(|c| c.open),
-            curves,
+            curves: [Curve::new(1.0); 2],
+            decayed: [0, 1].map(|k| {
+                if open[k] {
+                    populations[k].decayed(self.params.cutoff)
+                } else {
+                    0
+                }
+            }),
+            populations,
             base: self.limit.base(p, step, site),
             first: step as u32,
             last: step as u32,
+            open,
+            done: open == [false; 2],
             truncated: false,
         }
     }
 
     #[inline(always)]
-    fn change(
-        &self,
-        p: &Panel,
-        core: &mut RsbCore,
-        step: usize,
-        site: usize,
-        [sa, sb, _]: [u64; 3],
-        steps: &Steps,
-    ) {
-        self.run_to(core, step - 1, steps);
-        let dist = steps.step(step);
-        core.curves[0].step(sa, dist, self.params.cutoff);
-        core.curves[1].step(sb, dist, self.params.cutoff);
-        core.last = step as u32;
-        if !core.curves.iter().any(|c| c.open) || self.out_of_reach(p, core, step, site) {
-            self.stop_at(core, step, steps);
+    fn change(&self, p: &Panel, core: &mut Self::Core, site: usize, now: &Now<Self>) {
+        self.run(core, now.step - 1, now.steps);
+        for k in 0..2 {
+            let pairs = now.pairs[k];
+            if core.open[k] && pairs <= core.decayed[k] {
+                self.end(core, k, now, true);
+            } else if core.open[k] {
+                let y = || core.populations[k].ehhs(pairs as i64);
+                core.curves[k].slope(&now.steps.along, now.step, self.floor.value, y);
+            }
+        }
+        core.last = now.step as u32;
+        if core.open == [false; 2] || self.out_of_reach(p, core, now.step, site) {
+            self.stop_at(core, now, false);
         }
     }
 
+    /// Where a curve falls to the cutoff.
     #[inline]
-    fn reached(&self, p: &Panel, core: &RsbCore, step: usize, site: usize) -> bool {
+    fn until(&self, core: &Self::Core, _pairs: [u64; 3]) -> [u64; 3] {
+        let [a, b] = [0, 1].map(|k| if core.open[k] { core.decayed[k] + 1 } else { 0 });
+        [a, b, 0]
+    }
+
+    #[inline]
+    fn reached(&self, p: &Panel, core: &Self::Core, step: usize, site: usize) -> bool {
         self.out_of_reach(p, core, step, site)
     }
 
-    fn stop(&self, core: &mut RsbCore, step: usize, steps: &Steps) {
-        self.run_to(core, step, steps);
-        self.stop_at(core, step, steps);
+    fn stop(&self, core: &mut Self::Core, now: &Now<Self>) {
+        self.run(core, now.step, now.steps);
+        self.stop_at(core, now, false);
     }
 
-    fn finish(&self, core: &mut RsbCore, step: usize, steps: &Steps) {
-        self.run_to(core, step, steps);
-        core.truncated = self.params.gaps.cut(steps, core.first as usize, step, true);
+    fn finish(&self, core: &mut Self::Core, now: &Now<Self>) {
+        self.run(core, now.step, now.steps);
+        self.stop_at(core, now, true);
     }
 
     #[inline]
-    fn result(&self, core: &RsbCore) -> Half {
-        (core.curves[0].ines, core.curves[1].ines, core.truncated)
+    fn result(&self, core: &Self::Core) -> Half {
+        let [first, second] = core.curves.each_ref().map(|c| c.integral());
+        (first, second, core.truncated)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{brute_rsb, close, over_groups, panel, random_panel};
+    use crate::integrate::steps::Track;
+    use crate::testutil::{Frac, as_by_hand, brute_rsb, close, over_groups, panel, random_panel};
 
     #[test]
     fn brute_force_matches_a_hand_count() {
@@ -438,7 +589,7 @@ mod tests {
             gaps: Gaps::off(),
             unphased: false,
         };
-        let l = brute_rsb(&p, &prm)[2];
+        let l = brute_rsb::<f64>(&p, &prm)[2];
         let a = 0.95 * 0.95 / 2.0;
         let b = (1.0 + 1.0 / 3.0) / 2.0 - 0.05 + (1.0 / 3.0 - 0.05f64).powi(2) * 1.5;
         assert!(!l.truncated);
@@ -509,15 +660,31 @@ mod tests {
                     (Reach::Unbounded, f64::INFINITY, None, true),
                     (Reach::Bp(2_000_000), 20_000.0, Some(48_000), true),
                 ] {
-                    let prm = RsbParams {
-                        cutoff: DEFAULT_RSB_CUTOFF,
+                    let prm = |cutoff| RsbParams {
+                        cutoff,
                         extend,
                         gaps: Gaps::new(gap_scale_bp, max_gap_bp).with_trunc_ok(trunc),
                         unphased,
                     };
                     let n = p.nsites();
+                    let what = format!(
+                        "seed {seed}, m {m}, unphased {unphased}, split {split}, {extend:?}, \
+                         trunc {trunc}, max_gap {max_gap_bp:?}"
+                    );
+                    // To the bit, at cutoffs whose areas are fractions of
+                    // 128 bits: 1/16, 0 (the last pair) and 5/8.
+                    for cutoff in [0.0625, 0.0, 0.625] {
+                        let prm = prm(cutoff);
+                        let got = prm.scan_range(&p, 0, n, 0, n);
+                        let want = brute_rsb::<Frac>(&p, &prm);
+                        for (s, (g, w)) in got.iter().zip(&want).enumerate() {
+                            let ok = as_by_hand(g, w, &prm.gaps);
+                            assert!(ok, "{what}, cutoff {cutoff}, site {s}: {g:?} vs {w:?}");
+                        }
+                    }
+                    let prm = prm(DEFAULT_RSB_CUTOFF);
                     let got = prm.scan_range(&p, 0, n, 0, n);
-                    let want = brute_rsb(&p, &prm);
+                    let want = brute_rsb::<f64>(&p, &prm);
                     for (s, (g, w)) in got.iter().zip(&want).enumerate() {
                         // A truncated locus may stop elsewhere (the brute
                         // force at the gap); only written values matter.
@@ -527,25 +694,7 @@ mod tests {
                                     && close(g.ihh1_right, w.ihh1_right)
                                     && close(g.ihh0_left, w.ihh0_left)
                                     && close(g.ihh0_right, w.ihh0_right));
-                        assert!(
-                            ok,
-                            "seed {seed}, m {m}, unphased {unphased}, split {split}, {extend:?}, trunc {trunc}, \
-                             max_gap {max_gap_bp:?}, site {s}: {:?} vs {:?}",
-                            (
-                                g.ihh1_left,
-                                g.ihh1_right,
-                                g.ihh0_left,
-                                g.ihh0_right,
-                                g.truncated
-                            ),
-                            (
-                                w.ihh1_left,
-                                w.ihh1_right,
-                                w.ihh0_left,
-                                w.ihh0_right,
-                                w.truncated
-                            )
-                        );
+                        assert!(ok, "{what}, site {s}: {g:?} vs {w:?}");
                     }
                     assert!(got.iter().any(|l| l.reported()));
                 }
@@ -631,5 +780,48 @@ mod tests {
             }
         }
         assert!(written.iter().all(|&w| w > 100), "{written:?}");
+    }
+
+    #[test]
+    fn a_floor_is_the_cutoff_as_a_fraction() {
+        for cutoff in [0.0, 0.05, 0.0625, 0.625, 0.999, 1.0 / 3.0, 1e-9, 1e-30] {
+            let Floor { num, twos, .. } = Floor::new(cutoff);
+            assert!(twos <= 160 && num < 1 << 53);
+            assert_eq!(num as f64 * 0.5f64.powi(twos as i32), cutoff, "{cutoff}");
+        }
+        let small = |x| (Floor::new(x).num, Floor::new(x).twos);
+        assert_eq!(small(0.0625), (1, 4));
+        assert_eq!(small(0.0), (0, 0));
+        // 3 2^-161, rounded down to a multiple of 2^-160; and next to nothing.
+        assert_eq!(small(3.0 * 0.5f64.powi(161)), (1, 160));
+        assert_eq!(small(f64::from_bits(1)), (0, 0));
+    }
+
+    /// The area above the floor at the largest numbers it can meet
+    /// (`above`'s bounds), which `Wide` must hold.
+    #[test]
+    fn the_largest_areas_fit() {
+        let mut along = Axis::new(3, 1_000_000);
+        let long = 1u128 << 83;
+        for length in [None, Some(long), Some(long)] {
+            along.push(length);
+        }
+        let within = (1u64 << 43) - 1;
+        let floor = Floor::new(1.5 * 0.5f64.powi(107));
+        let end = |step, pairs, lost, area: u128| End {
+            first: 0,
+            step,
+            pairs,
+            area,
+            lost,
+        };
+        // Every pair agrees through the first step and none after the second:
+        // the area of a rectangle and half of one, in Mb.
+        let one = long as f64 / 2f64.powi(52) / 1e6;
+        let area = (within as u128).wrapping_mul(3 * long);
+        let got = above(&along, within, &floor, end(2, 0, within, area), true);
+        assert!((got / (1.5 * one) - 1.0).abs() < 1e-15, "{got}");
+        let got = above(&along, within, &floor, end(2, within, 0, 0), false);
+        assert!((got / (2.0 * one) - 1.0).abs() < 1e-15, "{got}");
     }
 }

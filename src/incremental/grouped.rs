@@ -29,28 +29,23 @@
 //! labels cost more than they save, so the scan leaves the groups for good
 //! (`crowded`, `ungroup`) and the plain engine goes on from the same order.
 
-use super::cores::{self, Changed, Live};
-use super::{Alleles, Columns, Engine, Rule, walk};
-use crate::counters;
+use super::kept::Kept;
+use super::{Alleles, Areas, Columns, Engine, Rule};
 use crate::engine::LazyEngine;
 use crate::panel::Panel;
 use crate::pbwt::{Alphabet, Pbwt};
 use crate::team::Totals;
 use std::cell::Cell;
-use std::collections::VecDeque;
 use std::ops::Range;
 
 /// A rule over haplotypes (an alphabet of two symbols) that can be applied
 /// to groups of them.
 pub trait GroupRule: Rule {
-    /// Whether a split needs its family's class (`Split::class`): the groups
-    /// then keep their alleles at the live cores.
-    const CLASSES: bool;
     /// A scan leaves its groups once they hold fewer haplotypes than this on
     /// average, unless `Grouping::leave` says otherwise. A group with
-    /// classes costs more: when it is cut, its alleles at every live core are
-    /// copied. (Evidence at `Grouping::AUTO`.)
-    const LEAVE: usize = if Self::CLASSES { 6 } else { 3 };
+    /// classes (`Rule::CLASSES`) costs more: when it is cut, its alleles at
+    /// every live core are copied. (Evidence at `Grouping::AUTO`.)
+    const LEAVE: usize = if Self::CLASSES > 1 { 6 } else { 3 };
     /// What a family loses to a split into `parts` haplotypes, `first` of
     /// them of the first population (where its alphabet keeps one), whichever
     /// allele is which (`Split::lost`).
@@ -202,7 +197,7 @@ thread_local! {
 /// haplotype to relabel all of them.
 const MERGE_SHARE: usize = 13;
 
-/// Words of `Grouped::alleles` a haplotype, beyond which a scan leaves its
+/// Words of alleles (`Kept::classes`) a haplotype, beyond which a scan leaves its
 /// groups as when they are too many: 64 bytes, three times what the plain
 /// engine works on. Only curves over tens of thousands of sites, or over
 /// thousands with nearly a sixth of the haplotypes in groups, come to that.
@@ -347,8 +342,8 @@ struct Cut {
     new_first: bool,
 }
 
-/// The engine: `Engine<R>`'s state per core, over groups.
-pub struct Grouped<R: GroupRule = Alleles> {
+/// The engine: `Engine<R, A>`'s cores, over groups.
+pub struct Grouped<R: GroupRule = Alleles, A: Areas<R> = ()> {
     m: usize,
     alphabet: R::Alphabet,
     /// The haplotypes of the first population (0 without one).
@@ -360,12 +355,6 @@ pub struct Grouped<R: GroupRule = Alleles> {
     table: Vec<Slot>,
     slots: usize,
     free: Vec<u32>,
-    /// Per word of 64 cores, from word `first_word` on, the alleles of each
-    /// slot's haplotypes at those cores: the class of its families. `spare`
-    /// are the words that every core has left.
-    alleles: VecDeque<Vec<u64>>,
-    first_word: usize,
-    spare: Vec<Vec<u64>>,
     /// The groups in the PBWT order, and the divergence of each from the
     /// one before.
     a: Vec<u32>,
@@ -390,19 +379,15 @@ pub struct Grouped<R: GroupRule = Alleles> {
     waste: usize,
     /// The most groups a step had.
     most: usize,
-    /// As in `Engine`.
-    states: Vec<R::State>,
-    splits: Vec<u32>,
-    live: Live,
-    hit: Changed,
-    changed: Vec<u32>,
+    /// As in `Engine`; the classes are by slot.
+    kept: Kept<R, A>,
 }
 
 impl Grouped {
     /// The groups that the haplotypes of `p` fall into over the sites
     /// `sites`: its distinct haplotypes there.
     pub fn distinct(p: &Panel, sites: Range<usize>) -> usize {
-        let mut engine = Grouped::<Alleles>::new(p, Grouping::ON);
+        let mut engine = Grouped::<Alleles, ()>::new(p, Grouping::ON);
         for (step, site) in sites.enumerate() {
             engine.step(p.row(site), p.n1[site] as usize, step, 0, 0);
         }
@@ -410,9 +395,9 @@ impl Grouped {
     }
 }
 
-impl<R: GroupRule> Grouped<R> {
+impl<R: GroupRule, A: Areas<R>> Grouped<R, A> {
     /// One group of all haplotypes of `p`, before step 0.
-    pub fn new(p: &Panel, grouping: Grouping) -> Grouped<R> {
+    pub fn new(p: &Panel, grouping: Grouping) -> Grouped<R, A> {
         const { assert!(R::Alphabet::SYMBOLS == 2) };
         let m = p.m;
         let split = if R::Alphabet::FIRST {
@@ -432,9 +417,6 @@ impl<R: GroupRule> Grouped<R> {
             table,
             slots: 1,
             free: Vec::new(),
-            alleles: VecDeque::new(),
-            first_word: 0,
-            spare: Vec::new(),
             a: vec![0],
             d: vec![0],
             next_a: Vec::new(),
@@ -449,11 +431,7 @@ impl<R: GroupRule> Grouped<R> {
             mergeable: 0,
             waste: 0,
             most: 1,
-            states: Vec::new(),
-            splits: Vec::new(),
-            live: Live::default(),
-            hit: Changed::default(),
-            changed: Vec::new(),
+            kept: Kept::new(),
         }
     }
 
@@ -468,7 +446,7 @@ impl<R: GroupRule> Grouped<R> {
     pub fn crowded(&self) -> bool {
         let leave = self.grouping.leave.unwrap_or(R::LEAVE);
         self.groups() * leave > self.m
-            || leave > 0 && self.alleles.len() * self.slots > ALLELE_WORDS * self.m
+            || leave > 0 && self.kept.classes.len() * self.slots > ALLELE_WORDS * self.m
     }
 
     /// What this scan did, `left` if it goes on without groups.
@@ -483,16 +461,11 @@ impl<R: GroupRule> Grouped<R> {
     /// Step `step`, whose haplotypes with allele 1 are the `n1` bits of
     /// `row`; cores as in `LazyEngine::advance`.
     fn step(&mut self, row: &[u64], n1: usize, step: usize, lo: usize, ncores: usize) {
-        self.changed.clear();
+        self.kept.begin();
         if self.waste * MERGE_SHARE > self.m {
             self.merge(lo);
         }
-        while self.first_word < lo / 64
-            && let Some(word) = self.alleles.pop_front()
-        {
-            self.spare.push(word);
-            self.first_word += 1;
-        }
+        self.kept.leave(lo);
         // Every group could be cut.
         let room = self.slots + self.a.len();
         if self.table.len() < room {
@@ -675,7 +648,7 @@ impl<R: GroupRule> Grouped<R> {
         for cut in &self.cuts {
             self.table[cut.old as usize][TO] = cut.old;
         }
-        for word in &mut self.alleles {
+        for word in self.kept.classes.iter_mut() {
             if word.len() < self.slots {
                 word.resize(self.slots, 0);
             }
@@ -746,41 +719,17 @@ impl<R: GroupRule> Grouped<R> {
         zeros
     }
 
-    /// `Engine::take_splits` over the entries: a family's haplotypes and
-    /// carriers come from `sums`, and its classes at 64 cores are a word of
-    /// its first group's `alleles`.
+    /// `Kept::take_splits` over the entries: a family's haplotypes and
+    /// carriers come from `sums`, and its class is that of its first group.
     #[inline(never)]
     fn take_splits(&mut self, lo: usize, top: usize) {
-        let Grouped {
-            a,
-            d,
-            sums,
-            first,
-            runs,
-            starts,
-            links,
-            alleles,
-            first_word,
-            states,
-            splits,
-            live,
-            hit,
-            changed,
-            ..
-        } = self;
-        let live = live.words();
-        let mut links = links[1..].iter();
-        walk::for_each_segment(
-            d,
-            d.len(),
-            &runs[1..*starts],
-            live,
-            lo,
-            top,
+        let (sums, first) = (&self.sums, &self.first);
+        self.kept.take_splits(
+            (&self.a, &self.d),
+            (&self.runs[1..self.starts], &self.links[1..]),
+            (lo, top),
             #[inline(always)]
-            |_, _| links.next().map_or(0, |&l| l as usize),
-            #[inline(always)]
-            |left, right, from, to| {
+            |left, right| {
                 let ([h0, c0], [h1, c1]) = (sums[left], sums[right]);
                 let carriers = c1 - c0;
                 let of_first = if R::Alphabet::FIRST {
@@ -789,63 +738,31 @@ impl<R: GroupRule> Grouped<R> {
                 } else {
                     [0; 2]
                 };
-                let lost = R::lost_of([h1 - h0 - carriers, carriers], of_first);
-                let slot = a[left] as usize;
-                cores::words(
-                    |w| live[w],
-                    from,
-                    to,
-                    #[inline(always)]
-                    |w, mut bits| {
-                        hit.add(w, bits);
-                        let class = if R::CLASSES {
-                            alleles[w - *first_word][slot]
-                        } else {
-                            0
-                        };
-                        while bits != 0 {
-                            let t = bits.trailing_zeros() as usize;
-                            bits &= bits - 1;
-                            R::apply(&mut states[w * 64 + t], || (class >> t & 1) as usize, lost);
-                            if counters::ENABLED {
-                                splits[w * 64 + t] += 1;
-                            }
-                        }
-                    },
-                );
+                R::lost_of([h1 - h0 - carriers, carriers], of_first)
             },
         );
-        hit.drain(lo, top, changed);
     }
 
     /// The core of the step just taken, `c`: entries from `zeros` on carry
     /// allele 1, `n1` haplotypes, `first_ones` of the first population.
     #[inline(never)]
     fn open(&mut self, c: usize, zeros: usize, n1: usize, first_ones: usize) {
-        if R::CLASSES && c.is_multiple_of(64) {
-            let mut word = self.spare.pop().unwrap_or_default();
-            word.clear();
-            word.resize(self.slots, 0);
-            self.alleles.push_back(word);
-        }
-        if R::CLASSES {
-            let word = self.alleles.back_mut().expect("the core's word is open");
+        if R::CLASSES > 1 {
+            if c.is_multiple_of(64) {
+                self.kept.classes.open(self.slots);
+            }
+            let word = self.kept.classes.last();
             for &s in &self.a[zeros..] {
                 word[s as usize] |= 1 << (c % 64);
             }
         }
-        self.live.open(c);
-        self.hit.open(c);
-        self.states.push(R::state(Totals {
+        self.kept.open(R::state(Totals {
             n: self.m,
             ones: n1,
             first: self.split,
             first_ones,
             ..Totals::default()
         }));
-        if counters::ENABLED {
-            self.splits.push(0);
-        }
     }
 
     /// Merge each entry that agrees with the one before it from `lo` on into
@@ -879,7 +796,7 @@ impl<R: GroupRule> Grouped<R> {
     /// The plain engine in this one's place: the haplotypes in the order of
     /// their groups, agreeing since before `lo` within one (divergence 0),
     /// and the cores as they are.
-    pub fn ungroup(mut self) -> Engine<R> {
+    pub fn ungroup(mut self) -> Engine<R, A> {
         let (mut order, mut divergences) = (vec![0; self.m], vec![0; self.m]);
         let mut at = vec![0; self.slots.max(NARROW)];
         let mut k = 0;
@@ -891,25 +808,24 @@ impl<R: GroupRule> Grouped<R> {
         each_width!(&mut self.labels, place_members(&mut at, &mut order));
         let mut columns = Columns::sized(self.alphabet, self.m);
         columns.pbwt = Pbwt::with_column(order, divergences);
-        Engine {
-            columns,
-            changes: Vec::new(),
-            links: Vec::new(),
-            states: self.states,
-            splits: self.splits,
-            live: self.live,
-            hit: self.hit,
-            changed: self.changed,
-            cur: 0,
-        }
+        self.kept.classes = self.kept.classes.unread();
+        Engine::with(columns, self.kept)
     }
 }
 
-impl<R: GroupRule> LazyEngine for Grouped<R> {
+impl<R: GroupRule, A: Areas<R>> LazyEngine for Grouped<R, A> {
     type Sums = R::Sums;
+    type Until = R::Until;
+    type Areas = A;
+    type At = A::At;
 
-    fn for_panel(p: &Panel) -> Grouped<R> {
+    fn for_panel(p: &Panel) -> Grouped<R, A> {
         Grouped::new(p, Grouping::current())
+    }
+
+    #[inline(always)]
+    fn at(&mut self, at: A::At) {
+        self.kept.at = at;
     }
 
     #[inline(always)]
@@ -920,27 +836,30 @@ impl<R: GroupRule> LazyEngine for Grouped<R> {
 
     #[inline(always)]
     fn changed(&self) -> &[u32] {
-        &self.changed
+        &self.kept.changed
     }
 
     #[inline(always)]
     fn retire(&mut self, c: usize) {
-        self.live.retire(c);
+        self.kept.retire(c);
     }
 
     #[inline(always)]
-    fn sums(&mut self, c: usize) -> (R::Sums, u64) {
-        debug_assert!(self.live.contains(c), "core {c} is retired");
-        let visited = if counters::ENABLED {
-            std::mem::take(&mut self.splits[c]) as u64
-        } else {
-            0
-        };
-        let (a, table) = (&self.a, &self.table);
-        let sums = R::read_groups(&mut self.states[c], c, &self.d, |i| {
-            table[a[i] as usize][WEIGHT]
-        });
-        (sums, visited)
+    fn until(&mut self, c: usize, until: R::Until) {
+        self.kept.until(c, until);
+    }
+
+    #[inline(always)]
+    fn sums(&mut self, c: usize) -> (R::Sums, A) {
+        debug_assert!(self.kept.is_live(c), "core {c} is retired");
+        let Grouped { a, d, table, .. } = self;
+        let weight = |i: usize| table[a[i] as usize][WEIGHT];
+        self.kept.read_groups(c, d, weight)
+    }
+
+    #[inline(always)]
+    fn count(&mut self, newest: Option<usize>) {
+        self.kept.count(newest);
     }
 }
 

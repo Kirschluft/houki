@@ -1559,20 +1559,29 @@ mod tests {
             ..ihs_params(500_000)
         };
         let plain = scan(&p, &plan_chunks(&p, 1, prm.reach()), 1, &prm);
-        // A map of exactly twice the physical positions, gap scaling off:
-        // every iHH exactly twice (the stop is physical, so the same sites).
+        // Gap scaling off: a map of exactly twice the physical positions
+        // gives every iHH exactly twice that along a map of those positions
+        // (the stop is physical, so the same sites). Without a map the
+        // integrals are summed in integers instead of along the map
+        // (`integrate::sums`), equal but for rounding.
         let off = Params {
             gaps: Gaps::off(),
             alt: false,
             ..prm
         };
         let base = scan(&p, &plan_chunks(&p, 1, off.reach()), 1, &off);
-        let mut doubled = random_panel(11, 40, 200);
-        doubled.genetic = Some(doubled.coord.iter().map(|x| 2.0 * x).collect());
-        let got = scan(&doubled, &plan_chunks(&doubled, 1, off.reach()), 1, &off);
-        for (g, b) in got.iter().zip(&base) {
-            assert_eq!((g.ihh1(), g.ihh0()), (2.0 * b.ihh1(), 2.0 * b.ihh0()));
-            assert_eq!(g.truncated, b.truncated);
+        let [once, twice] = [1.0, 2.0].map(|by| {
+            let mut p = random_panel(11, 40, 200);
+            p.genetic = Some(p.coord.iter().map(|x| by * x).collect());
+            scan(&p, &plan_chunks(&p, 1, off.reach()), 1, &off)
+        });
+        for ((two, one), b) in twice.iter().zip(&once).zip(&base) {
+            assert_eq!(
+                (two.ihh1(), two.ihh0()),
+                (2.0 * one.ihh1(), 2.0 * one.ihh0())
+            );
+            assert!(close(one.ihh1(), b.ihh1()) && close(one.ihh0(), b.ihh0()));
+            assert_eq!([two.truncated, one.truncated], [b.truncated; 2]);
         }
         // A map equal to the physical positions, gap scaling on: selscan's
         // g * min(1, scale / g) against --pmap's min(g, scale), equal but for

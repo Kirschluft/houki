@@ -15,8 +15,12 @@
 //!   pairs: every non-singleton family for the family walk (`FamilyWalk`, the
 //!   engine of the trace build), only the families that split
 //!   for the incremental engine (`Incremental`, the default).
+//! * `core_reads` -- the times an integrator was given a core's pairs: at
+//!   all of those pairs where its curves are summed stepwise, and where the
+//!   engine sums them (`integrate::sums`) only at the core's first site and
+//!   where a curve ends.
 //!
-//! The last two decided whether an incremental engine would pay: the
+//! The second and third decided whether an incremental engine would pay: the
 //! incremental engine replaced a walk over every family with work proportional
 //! to the families that actually split. On dense the walk made 3.42e9 visits;
 //! the splits are 1.91e7.
@@ -36,6 +40,7 @@ pub struct Counts {
     pub pbwt_updates: u64,
     pub core_site_evals: u64,
     pub families_walked: u64,
+    pub core_reads: u64,
 }
 
 // Only the counting build accumulates; `Default` covers the rest.
@@ -45,22 +50,25 @@ impl Counts {
         pbwt_updates: 0,
         core_site_evals: 0,
         families_walked: 0,
+        core_reads: 0,
     };
 
     fn add(&mut self, other: &Counts) {
         self.pbwt_updates += other.pbwt_updates;
         self.core_site_evals += other.core_site_evals;
         self.families_walked += other.families_walked;
+        self.core_reads += other.core_reads;
     }
 }
 
 impl Counts {
     /// The fields in reporting order, for one `key=value` line.
-    pub fn fields(&self) -> [(&'static str, u64); 3] {
+    pub fn fields(&self) -> [(&'static str, u64); 4] {
         [
             ("pbwt_updates", self.pbwt_updates),
             ("core_site_evals", self.core_site_evals),
             ("families_walked", self.families_walked),
+            ("core_reads", self.core_reads),
         ]
     }
 }
@@ -90,13 +98,23 @@ mod imp {
         });
     }
 
-    /// One evaluated (core, site) pair that walked `families` of them.
+    /// `sites` evaluated (core, site) pairs that walked `families` in all.
     #[inline(always)]
-    pub fn core_site(families: u64) {
+    pub fn core_sites(sites: u64, families: u64) {
         LOCAL.with(|c| {
             let mut v = c.get();
-            v.core_site_evals += 1;
+            v.core_site_evals += sites;
             v.families_walked += families;
+            c.set(v);
+        });
+    }
+
+    /// An integrator reads a core.
+    #[inline(always)]
+    pub fn core_read() {
+        LOCAL.with(|c| {
+            let mut v = c.get();
+            v.core_reads += 1;
             c.set(v);
         });
     }
@@ -121,7 +139,10 @@ mod imp {
     pub fn pbwt_update() {}
 
     #[inline(always)]
-    pub fn core_site(_families: u64) {}
+    pub fn core_sites(_sites: u64, _families: u64) {}
+
+    #[inline(always)]
+    pub fn core_read() {}
 
     #[inline(always)]
     pub fn flush() {}
@@ -131,4 +152,4 @@ mod imp {
     }
 }
 
-pub use imp::{core_site, flush, pbwt_update, total};
+pub use imp::{core_read, core_sites, flush, pbwt_update, total};

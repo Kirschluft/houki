@@ -5,40 +5,58 @@
 
 use crate::counters;
 use crate::engine::LazyEngine;
-use crate::incremental::{Engine, GroupRule, Grouped, Grouping};
-use crate::integrate::{LazyIntegrator, Steps};
+use crate::incremental::{Areas, Engine, GroupRule, Grouped, Grouping, Rule, sooner};
+use crate::integrate::sums::Curve;
+use crate::integrate::{LazyIntegrator, LengthOf, Now, StepsOf, SumsOf};
 use crate::panel::Panel;
+use crate::team::Split;
+
+/// What a member reads of a core: the pairs that agree, and the sums of its
+/// integrals (`incremental::Areas`).
+pub type Read<M> = (<<M as Members>::Rule as Split>::Sums, <M as Members>::Areas);
 
 /// What the lazy scan drives in one direction: one statistic's cores
 /// (`Lazy`), or several statistics' sharing one PBWT and one engine (a pair
 /// of them). Core `c` is the core opened at step `c`.
 pub trait Members {
     /// What the engine counts and every member reads.
-    type Pairs: Copy;
-    /// The engine, shared by every member.
-    type Engine: LazyEngine<Sums = Self::Pairs>;
+    type Rule: Rule;
+    /// What it sums for the members' integrals.
+    type Areas: Areas<Self::Rule>;
     /// The scan reached panel `site`.
     fn site(&mut self, p: &Panel, site: usize);
-    /// Open the core at panel `site`, step `step` of `nsteps`.
-    fn open(&mut self, p: &Panel, site: usize, step: usize, nsteps: usize);
+    /// What the sums need of that step.
+    fn at(&self) -> <Self::Areas as Areas<Self::Rule>>::At;
+    /// Open the core at panel `site`, step `step`.
+    fn open(&mut self, p: &Panel, site: usize, step: usize);
     /// Core `c` needs no more sites from any member.
     fn done(&self, c: usize) -> bool;
-    /// Core `c` has new pair counts at `step` (panel `site`). Called only
-    /// while `done(c)` is false; a member of several whose own core `c` is
-    /// done ignores them.
-    fn change(&mut self, p: &Panel, c: usize, step: usize, site: usize, pairs: Self::Pairs);
-    /// After the changes at `step`: the stops that come without a change.
-    fn after(&mut self, p: &Panel, step: usize, site: usize);
+    /// Core `c` at `step` (panel `site`), where its pairs changed or which is
+    /// its first. Called only while `done(c)` is false; a member of several
+    /// whose own core `c` is done ignores it.
+    fn change(&mut self, p: &Panel, c: usize, step: usize, site: usize, read: Read<Self>);
+    /// When core `c`, which has `pairs` and is not done, must be seen next.
+    fn until(&self, c: usize, pairs: <Self::Rule as Split>::Sums) -> <Self::Rule as Rule>::Until;
+    /// After the changes at `step`: the stops that come without a change, of
+    /// cores read by `read` and then added to `stopped`.
+    fn after(
+        &mut self,
+        p: &Panel,
+        step: usize,
+        site: usize,
+        read: &mut impl FnMut(usize) -> Read<Self>,
+        stopped: &mut Vec<u32>,
+    );
     /// The range ended at `last`; cores from `lo` on that are not done end
     /// there.
-    fn finish(&mut self, lo: usize, last: usize);
+    fn finish(&mut self, lo: usize, last: usize, read: &mut impl FnMut(usize) -> Read<Self>);
 }
 
 /// One lazy integrator's cores in one direction, with its step lengths.
 pub struct Lazy<'a, L: LazyIntegrator> {
     integ: &'a L,
-    pub cores: Vec<L::Core>,
-    steps: Steps,
+    cores: Vec<L::Core>,
+    steps: StepsOf<L>,
     prev: Option<L::At>,
     /// Oldest core whose max-extend step may still come.
     reach: usize,
@@ -49,37 +67,39 @@ impl<'a, L: LazyIntegrator> Lazy<'a, L> {
         Lazy {
             integ,
             cores: Vec::with_capacity(ncores),
-            steps: Steps::with_capacity(nsteps),
+            steps: StepsOf::<L>::new(nsteps, L::UNIT),
             prev: None,
             reach: 0,
         }
     }
 
     /// What a locus needs of each core, in step order.
-    fn halves(&self) -> Vec<L::Half> {
-        self.cores.iter().map(|c| self.integ.result(c)).collect()
+    fn halves(&self) -> impl Iterator<Item = L::Half> {
+        self.cores.iter().map(|c| self.integ.result(c))
     }
 }
 
 impl<L: LazyIntegrator> Members for Lazy<'_, L> {
-    type Pairs = L::Pairs;
-    type Engine = L::Engine;
+    type Rule = L::Rule;
+    type Areas = SumsOf<L>;
 
     #[inline]
     fn site(&mut self, p: &Panel, site: usize) {
-        let here = self.integ.at(p, site);
         let integ = self.integ;
-        self.steps
-            .push(self.prev.map_or(0.0, |prev| integ.step(prev, here)));
-        if L::BARRIERS {
-            let barrier = self.prev.is_some_and(|prev| integ.barrier(prev, here));
-            self.steps.push_barrier(barrier);
-        }
+        let here = integ.at(p, site);
+        let step =
+            |prev| -> (LengthOf<L>, bool) { (integ.length(prev, here), integ.barrier(prev, here)) };
+        self.steps.push(self.prev.map(step));
         self.prev = Some(here);
     }
 
+    #[inline(always)]
+    fn at(&self) -> <SumsOf<L> as Areas<L::Rule>>::At {
+        L::Curve::at::<L::Rule>(&self.steps.along)
+    }
+
     #[inline]
-    fn open(&mut self, p: &Panel, site: usize, step: usize, _nsteps: usize) {
+    fn open(&mut self, p: &Panel, site: usize, step: usize) {
         self.cores.push(self.integ.begin(p, site, step));
     }
 
@@ -91,13 +111,25 @@ impl<L: LazyIntegrator> Members for Lazy<'_, L> {
     // Inlined at both of `drive`'s call sites, as the integration was before
     // `Members`; left to the inliner it became a call (+8% instructions).
     #[inline(always)]
-    fn change(&mut self, p: &Panel, c: usize, step: usize, site: usize, pairs: L::Pairs) {
-        self.integ
-            .change(p, &mut self.cores[c], step, site, pairs, &self.steps);
+    fn change(&mut self, p: &Panel, c: usize, step: usize, site: usize, read: Read<Self>) {
+        let now = now(&self.steps, step, read);
+        self.integ.change(p, &mut self.cores[c], site, &now);
+    }
+
+    #[inline(always)]
+    fn until(&self, c: usize, pairs: <L::Rule as Split>::Sums) -> <L::Rule as Rule>::Until {
+        self.integ.until(&self.cores[c], pairs)
     }
 
     #[inline]
-    fn after(&mut self, p: &Panel, step: usize, site: usize) {
+    fn after(
+        &mut self,
+        p: &Panel,
+        step: usize,
+        site: usize,
+        read: &mut impl FnMut(usize) -> Read<Self>,
+        stopped: &mut Vec<u32>,
+    ) {
         // Max-extend: cores sit in scan order, so they reach it in order.
         let integ = self.integ;
         while self.reach < self.cores.len() && self.reach < step {
@@ -106,27 +138,43 @@ impl<L: LazyIntegrator> Members for Lazy<'_, L> {
                 if !integ.reached(p, core, step, site) {
                     break;
                 }
-                integ.stop(core, step, &self.steps);
+                integ.stop(core, &now(&self.steps, step, read(self.reach)));
+                stopped.push(self.reach as u32);
             }
             self.reach += 1;
         }
     }
 
-    fn finish(&mut self, lo: usize, last: usize) {
+    fn finish(&mut self, lo: usize, last: usize, read: &mut impl FnMut(usize) -> Read<Self>) {
         let integ = self.integ;
-        for core in self.cores.iter_mut().skip(lo) {
+        for (c, core) in self.cores.iter_mut().enumerate().skip(lo) {
             if !integ.done(core) {
-                integ.finish(core, last, &self.steps);
+                integ.finish(core, &now(&self.steps, last, read(c)));
             }
         }
     }
 }
 
+/// `read` of a core at `step`, for its integrator.
+#[inline(always)]
+fn now<L: LazyIntegrator>(
+    steps: &StepsOf<L>,
+    step: usize,
+    (pairs, sums): (<L::Rule as Split>::Sums, SumsOf<L>),
+) -> Now<'_, L> {
+    Now {
+        step,
+        pairs,
+        sums,
+        steps,
+    }
+}
+
 /// Two members on one scan: each sees every change, and a core is done once
 /// it is done for both.
-impl<A: Members, B: Members<Pairs = A::Pairs>> Members for (A, B) {
-    type Pairs = A::Pairs;
-    type Engine = A::Engine;
+impl<A: Members, B: Members<Rule = A::Rule>> Members for (A, B) {
+    type Rule = A::Rule;
+    type Areas = (A::Areas, B::Areas);
 
     #[inline]
     fn site(&mut self, p: &Panel, site: usize) {
@@ -134,10 +182,15 @@ impl<A: Members, B: Members<Pairs = A::Pairs>> Members for (A, B) {
         self.1.site(p, site);
     }
 
+    #[inline(always)]
+    fn at(&self) -> <Self::Areas as Areas<A::Rule>>::At {
+        (self.0.at(), self.1.at())
+    }
+
     #[inline]
-    fn open(&mut self, p: &Panel, site: usize, step: usize, nsteps: usize) {
-        self.0.open(p, site, step, nsteps);
-        self.1.open(p, site, step, nsteps);
+    fn open(&mut self, p: &Panel, site: usize, step: usize) {
+        self.0.open(p, site, step);
+        self.1.open(p, site, step);
     }
 
     #[inline]
@@ -146,25 +199,51 @@ impl<A: Members, B: Members<Pairs = A::Pairs>> Members for (A, B) {
     }
 
     #[inline]
-    fn change(&mut self, p: &Panel, c: usize, step: usize, site: usize, pairs: A::Pairs) {
+    fn change(&mut self, p: &Panel, c: usize, step: usize, site: usize, read: Read<Self>) {
+        let (pairs, (a, b)) = read;
         if !self.0.done(c) {
-            self.0.change(p, c, step, site, pairs);
+            self.0.change(p, c, step, site, (pairs, a));
         }
         if !self.1.done(c) {
-            self.1.change(p, c, step, site, pairs);
+            self.1.change(p, c, step, site, (pairs, b));
+        }
+    }
+
+    #[inline(always)]
+    fn until(&self, c: usize, pairs: <A::Rule as Split>::Sums) -> <A::Rule as Rule>::Until {
+        match (self.0.done(c), self.1.done(c)) {
+            (true, _) => self.1.until(c, pairs),
+            (_, true) => self.0.until(c, pairs),
+            _ => sooner(self.0.until(c, pairs), self.1.until(c, pairs)),
         }
     }
 
     #[inline]
-    fn after(&mut self, p: &Panel, step: usize, site: usize) {
-        self.0.after(p, step, site);
-        self.1.after(p, step, site);
+    fn after(
+        &mut self,
+        p: &Panel,
+        step: usize,
+        site: usize,
+        read: &mut impl FnMut(usize) -> Read<Self>,
+        stopped: &mut Vec<u32>,
+    ) {
+        let (a, b) = (&mut self.0, &mut self.1);
+        a.after(p, step, site, &mut |c| first(read(c)), stopped);
+        b.after(p, step, site, &mut |c| second(read(c)), stopped);
     }
 
-    fn finish(&mut self, lo: usize, last: usize) {
-        self.0.finish(lo, last);
-        self.1.finish(lo, last);
+    fn finish(&mut self, lo: usize, last: usize, read: &mut impl FnMut(usize) -> Read<Self>) {
+        self.0.finish(lo, last, &mut |c| first(read(c)));
+        self.1.finish(lo, last, &mut |c| second(read(c)));
     }
+}
+
+/// What the first or the second member reads of a core of both.
+fn first<S, A, B>((pairs, (a, _)): (S, (A, B))) -> (S, A) {
+    (pairs, a)
+}
+fn second<S, A, B>((pairs, (_, b)): (S, (A, B))) -> (S, B) {
+    (pairs, b)
 }
 
 /// The lazy scan of one direction: the PBWT and the incremental engine,
@@ -176,13 +255,13 @@ impl<A: Members, B: Members<Pairs = A::Pairs>> Members for (A, B) {
 #[inline(never)]
 pub fn drive<M: Members>(p: &Panel, order: &[usize], ncores: usize, members: &mut M) {
     let mut at = Reached::default();
-    let mut engine = M::Engine::for_panel(p);
+    let mut engine = Engine::<M::Rule, M::Areas>::for_panel(p);
     steps(&mut engine, p, order, ncores, members, &mut at, |_| false);
-    members.finish(at.lo, at.last);
+    members.finish(at.lo, at.last, &mut |c| read(&mut engine, c));
 }
 
 /// `drive`, over groups of haplotypes where `Grouping` takes the panel.
-pub fn drive_by_width<R: GroupRule, M: Members<Engine = Engine<R>, Pairs = R::Sums>>(
+pub fn drive_by_width<M: Members<Rule: GroupRule>>(
     p: &Panel,
     order: &[usize],
     ncores: usize,
@@ -197,14 +276,14 @@ pub fn drive_by_width<R: GroupRule, M: Members<Engine = Engine<R>, Pairs = R::Su
 
 /// `drive` over groups of haplotypes, and without them from the step at
 /// which they are too many (`Grouped`).
-fn drive_grouped<R: GroupRule, M: Members<Engine = Engine<R>, Pairs = R::Sums>>(
+fn drive_grouped<M: Members<Rule: GroupRule>>(
     p: &Panel,
     order: &[usize],
     ncores: usize,
     members: &mut M,
 ) {
     let mut at = Reached::default();
-    let mut engine = Grouped::<R>::for_panel(p);
+    let mut engine = Grouped::<M::Rule, M::Areas>::for_panel(p);
     steps(&mut engine, p, order, ncores, members, &mut at, |e| {
         e.crowded()
     });
@@ -213,8 +292,10 @@ fn drive_grouped<R: GroupRule, M: Members<Engine = Engine<R>, Pairs = R::Sums>>(
     if left {
         let mut engine = engine.ungroup();
         steps(&mut engine, p, order, ncores, members, &mut at, |_| false);
+        members.finish(at.lo, at.last, &mut |c| read(&mut engine, c));
+    } else {
+        members.finish(at.lo, at.last, &mut |c| read(&mut engine, c));
     }
-    members.finish(at.lo, at.last);
 }
 
 /// How far one direction's scan has come.
@@ -228,10 +309,17 @@ struct Reached {
     last: usize,
 }
 
+/// What a member reads of core `c`.
+#[inline(always)]
+fn read<E: LazyEngine>(engine: &mut E, c: usize) -> (E::Sums, E::Areas) {
+    counters::core_read();
+    engine.sums(c)
+}
+
 /// `drive`'s steps from `at` on, with `engine`: to the end, or up to the
 /// step after which `stop(engine)` is true.
 #[inline(always)]
-fn steps<E: LazyEngine<Sums = M::Pairs>, M: Members>(
+fn steps<E, M: Members>(
     engine: &mut E,
     p: &Panel,
     order: &[usize],
@@ -239,11 +327,19 @@ fn steps<E: LazyEngine<Sums = M::Pairs>, M: Members>(
     members: &mut M,
     at: &mut Reached,
     stop: impl Fn(&E) -> bool,
-) {
+) where
+    E: LazyEngine<
+            Sums = <M::Rule as Split>::Sums,
+            Until = <M::Rule as Rule>::Until,
+            Areas = M::Areas,
+            At = <M::Areas as Areas<M::Rule>>::At,
+        >,
+{
     let nsites = order.len();
     let ncores = ncores.min(nsites);
     let mut lo = at.lo;
     let mut last = at.last;
+    let mut stopped = Vec::new();
     for step in at.step..nsites {
         while lo < ncores && lo < step && members.done(lo) {
             lo += 1;
@@ -255,34 +351,51 @@ fn steps<E: LazyEngine<Sums = M::Pairs>, M: Members>(
         last = step;
         members.site(p, site);
 
+        engine.at(members.at());
         engine.advance(p, order, step, lo, ncores);
         counters::pbwt_update();
         if step < ncores {
-            members.open(p, site, step, nsites);
+            members.open(p, site, step);
+            if members.done(step) {
+                engine.retire(step);
+            }
         }
 
         // A core's first step counts as a change even without a split: an
         // allele with fewer than two copies goes from EHH 1 at the core to 0.
+        // Its own call and the loop's are written out: in one closure for
+        // both, the compiler left them a call (iHH12 +25% instructions).
         let newest = step.wrapping_sub(1);
-        if step > 0 && newest < ncores && !members.done(newest) {
-            let (pairs, visited) = engine.sums(newest);
-            counters::core_site(visited);
-            members.change(p, newest, step, site, pairs);
+        let first = step > 0 && newest < ncores && !members.done(newest);
+        engine.count(first.then_some(newest));
+        if first {
+            let read = read(engine, newest);
+            members.change(p, newest, step, site, read);
+            if members.done(newest) {
+                engine.retire(newest);
+            } else if !M::Areas::EVERY {
+                engine.until(newest, members.until(newest, read.0));
+            }
         }
         for j in 0..engine.changed().len() {
             let c = engine.changed()[j] as usize;
             if c == newest {
                 continue;
             }
+            let read = read(engine, c);
+            members.change(p, c, step, site, read);
             if members.done(c) {
                 engine.retire(c);
-                continue;
+            } else if !M::Areas::EVERY {
+                engine.until(c, members.until(c, read.0));
             }
-            let (pairs, visited) = engine.sums(c);
-            counters::core_site(visited);
-            members.change(p, c, step, site, pairs);
         }
-        members.after(p, step, site);
+        members.after(p, step, site, &mut |c| read(engine, c), &mut stopped);
+        for c in stopped.drain(..) {
+            if members.done(c as usize) {
+                engine.retire(c as usize);
+            }
+        }
         if stop(engine) {
             at.step = step + 1;
             break;
@@ -297,9 +410,9 @@ fn steps<E: LazyEngine<Sums = M::Pairs>, M: Members>(
 fn drive_here<M: Members>(p: &Panel, order: &[usize], ncores: usize, members: &mut M) {
     let team = crate::team::size();
     if team > 1 {
-        M::Engine::drive_team(p, order, ncores, members, team);
+        crate::team::drive_team(p, order, ncores, members, team);
     } else {
-        M::Engine::drive_alone(p, order, ncores, members);
+        M::Rule::drive_alone(p, order, ncores, members);
     }
 }
 
@@ -313,11 +426,11 @@ pub fn halves<L: LazyIntegrator>(
 ) -> Vec<L::Half> {
     let mut lazy = Lazy::new(integ, ncores.min(order.len()), order.len());
     drive_here(p, order, ncores, &mut lazy);
-    lazy.halves()
+    lazy.halves().collect()
 }
 
 /// `halves` of two integrators sharing one direction's scan.
-pub fn pair_halves<A: LazyIntegrator, B: LazyIntegrator<Pairs = A::Pairs>>(
+pub fn pair_halves<A: LazyIntegrator, B: LazyIntegrator<Rule = A::Rule>>(
     p: &Panel,
     order: &[usize],
     ncores: usize,
@@ -329,11 +442,7 @@ pub fn pair_halves<A: LazyIntegrator, B: LazyIntegrator<Pairs = A::Pairs>>(
         Lazy::new(b, ncores.min(order.len()), order.len()),
     );
     drive_here(p, order, ncores, &mut both);
-    let (x, y) = (&both.0.cores, &both.1.cores);
-    x.iter()
-        .zip(y)
-        .map(|(x, y)| (a.result(x), b.result(y)))
-        .collect()
+    both.0.halves().zip(both.1.halves()).collect()
 }
 
 /// `halves` of three integrators sharing one direction's scan.
@@ -347,8 +456,8 @@ pub fn triple_halves<A, B, C>(
 ) -> Vec<(A::Half, B::Half, C::Half)>
 where
     A: LazyIntegrator,
-    B: LazyIntegrator<Pairs = A::Pairs>,
-    C: LazyIntegrator<Pairs = A::Pairs>,
+    B: LazyIntegrator<Rule = A::Rule>,
+    C: LazyIntegrator<Rule = A::Rule>,
 {
     let n = ncores.min(order.len());
     let mut all = (
@@ -356,10 +465,6 @@ where
         (Lazy::new(b, n, order.len()), Lazy::new(c, n, order.len())),
     );
     drive_here(p, order, ncores, &mut all);
-    let (x, (y, z)) = (&all.0.cores, (&all.1.0.cores, &all.1.1.cores));
-    x.iter()
-        .zip(y)
-        .zip(z)
-        .map(|((x, y), z)| (a.result(x), b.result(y), c.result(z)))
-        .collect()
+    let (x, (y, z)) = (all.0.halves(), (all.1.0.halves(), all.1.1.halves()));
+    x.zip(y).zip(z).map(|((x, y), z)| (x, y, z)).collect()
 }

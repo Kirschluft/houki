@@ -135,13 +135,13 @@ plain step, which other processors use.
 The pair-count engines implement [`LazyEngine`](../src/engine.rs#L20). At
 each site, they update the pair counts of every active core and report
 which cores changed. One engine,
-[`Engine`](../src/incremental/mod.rs#L110), does this for every statistic,
-and a [`Rule`](../src/incremental/mod.rs#L84) says what a core keeps and
+[`Engine`](../src/incremental/mod.rs#L174), does this for every statistic,
+and a [`Rule`](../src/incremental/mod.rs#L93) says what a core keeps and
 what a split takes away. On wide panels every statistic on phased
 haplotypes uses a second engine, which works on groups of haplotypes and
 is described below. The rule for
 iHS and nSL,
-[`Alleles`](../src/incremental/alleles.rs#L15), keeps each core's pair
+[`Alleles`](../src/incremental/alleles.rs#L59), keeps each core's pair
 count per allele and subtracts what each split loses. At each site, before
 the PBWT update, it works on the previous order (`a`, `d`).
 
@@ -178,7 +178,7 @@ the oldest core whose curve is still being integrated. Neighbours whose
 core has a family that ends between them. From 2,000 haplotypes on, iHS,
 nSL, iHH12, XP-EHH, XP-nSL and Rsb keep one entry for each such group, with
 its size, and for each haplotype only the number of its group
-([`Grouped`](../src/incremental/grouped.rs#L351)).
+([`Grouped`](../src/incremental/grouped.rs#L346)).
 
 At a site, the scan counts the carriers of the rarer allele in each group
 and cuts the groups that hold both alleles in two. It then updates the
@@ -201,65 +201,86 @@ such alleles and go on with groups up to a third.
 ### Integrating only where EHH changes
 
 A core's EHH changes only at its first step and at the sites where its
-pair counts change. Between those sites it is constant, so each step adds
-EHH × the step's length to the area. The step's length (the distance
-between neighbouring sites, gap-scaled) is the same for every core. The
-scan therefore keeps one running sum of step lengths per direction, in
-double-double precision, and visits a core only in three cases.
+pair counts change, so a curve's integral is a sum over those sites. By
+parts, twice that integral times the pairs the EHH is over is
 
-- Where its pair counts change, it adds EHH × the length since its last
-  change, then that step.
-- At the step where it reaches `--max-extend`. Cores reach it in position
-  order, so one pointer finds them.
-- At the end of the range.
+```text
+2 P[end] X[end] - 2 P[core] X[core] + sum over the splits of lost (X[k-1] + X[k])
+```
+
+with P the pairs that agree, X the position along the scan and `lost` what
+a split takes. A split's term is the same for every core whose family it
+is, so the engine adds it where it subtracts the pairs
+([`Areas`](../src/incremental/kept.rs#L23)), and nothing is done at the
+sites between. X counts 2^-52 of a base pair, or of a site where a step is
+one, so every term is a whole number. The sums are exact. They do not
+depend on the order the splits arrive in or on where a chunk begins, and
+one division at the end of a curve gives the integral as the nearest
+`f64` ([`ratio`](../src/integrate/sums.rs#L66)). They are taken modulo
+2^128, which the largest panel's integral still fits
+([`fits`](../src/integrate/sums.rs#L45)).
+
+The integrators are then called only where a curve ends. A core says how
+many pairs a class may keep before it must be looked at again, and a class
+whose curve has ended takes no more splits. A curve also ends at the step
+where it reaches `--max-extend`, which cores do in position order, so one
+pointer finds them, and at the end of the range.
+
+Along a genetic map (`--map`) the steps are no multiples of any unit.
+There the integral is summed in floating point, a stretch of constant EHH
+at a time: the scan keeps one running sum of step lengths per direction,
+in double-double precision, and a core adds EHH × the length since its
+last change where its pair counts change. iHH12 is summed the same way,
+since its EHH12 follows the two largest families and not the pairs alone.
 
 The rules of each statistic live in an integrator. The scan uses
-[`LazyIntegrator`](../src/integrate/mod.rs#L442). The trace build and the
-tests use [`Integrator`](../src/integrate/mod.rs#L262), which visits every
-core at every step. [`Steps`](../src/integrate/steps.rs#L9) holds the
-shared step lengths, and [`halves`](../src/scan/drive.rs#L59) runs one
+[`LazyIntegrator`](../src/integrate/mod.rs#L540). The trace build and the
+tests use [`Integrator`](../src/integrate/mod.rs#L327), which visits every
+core at every step. [`Steps`](../src/integrate/steps.rs#L11) holds the
+shared step lengths, and [`halves`](../src/scan/drive.rs#L77) runs one
 direction of a chunk. Each allele's curve stops at the EHH cutoff, the
 core stops when both have, and gap scaling, `--max-extend` and truncation
 at chromosome ends apply as in a step-by-step integration.
 
-[`Ihs`](../src/integrate/ihs.rs#L125) holds the iHS rules. The distance of
-a step comes from a [`Distance`](../src/integrate/ihs.rs#L43), which is
-[`Physical`](../src/integrate/ihs.rs#L63) in Mb, or
-[`Genetic`](../src/integrate/ihs.rs#L82) from `--map`. How far a curve may
-reach is always physical. [`Nsl`](../src/integrate/nsl.rs#L71) counts
+[`Ihs`](../src/integrate/ihs.rs#L157) holds the iHS rules. The distance of
+a step comes from a [`Distance`](../src/integrate/ihs.rs#L47), which is
+[`Physical`](../src/integrate/ihs.rs#L78) in Mb, or
+[`Genetic`](../src/integrate/ihs.rs#L107) from `--map`. How far a curve may
+reach is always physical. [`Nsl`](../src/integrate/nsl.rs#L74) counts
 steps in sites. Every statistic shares one
-[`Gaps`](../src/integrate/mod.rs#L25). `--gap-scale` shortens a step
+[`Gaps`](../src/integrate/mod.rs#L31). `--gap-scale` shortens a step
 across a long gap, with a formula that depends on what the step measures,
 and a curve that crosses a gap over `--max-gap` is not reported. A
-[`Homozygosity`](../src/integrate/mod.rs#L124) type forms EHH from the
+[`Homozygosity`](../src/integrate/mod.rs#L152) type forms EHH from the
 engines' pair counts, `Binomial` by default and `Squared` with `--alt`.
 Each integrator is compiled once for each type, so the default scan never
 tests the option. `--wagh` changes only XP's per-population normaliser,
 which is set once per core.
 
-Summing a constant stretch as one product instead of step by step changes
-iHH only in rounding, by at most 1e-14 relative on the benchmark panels. A
-printed six-decimal value moves by one unit where it sits exactly on a
-decimal tie. Such ties occur because positions are whole base pairs and
-EHH is a simple ratio, and they affect 3.8e-4 of the printed iHH values on
-the chicken panel. The trace build integrates step by step.
+An integral that lies exactly halfway between two six-decimal values is
+printed as the `f64` nearest to it prints, whatever the threads, the teams
+or the statistics that share the pass. Such ties are common, because
+positions are whole base pairs and EHH is a simple ratio: about one
+printed integral in a thousand, and more for unphased iHS. The trace build
+integrates step by step, so it can print such a tie as the other of the
+two values.
 
 ### Several statistics in one pass
 
 iHS and nSL count the same pairs, by the core's allele, so
-`houki --ihs --nsl` scans once ([`IhsNsl`](../src/integrate/ihs.rs#L450)).
+`houki --ihs --nsl` scans once ([`IhsNsl`](../src/integrate/ihs.rs#L495)).
 One PBWT and one engine per direction ([`drive`](../src/scan/drive.rs#L1))
 hand each core's changed counts to both integrators
-([`Members`](../src/scan/drive.rs#L15), a pair of
-[`Lazy`](../src/scan/drive.rs#L38)), each with its own step lengths and
+([`Members`](../src/scan/drive.rs#L21), a pair of
+[`Lazy`](../src/scan/drive.rs#L56)), each with its own step lengths and
 stops. A core leaves the engine when both are done with it. The chunk
-overlap covers both reaches ([`Reach`](../src/integrate/mod.rs#L331)`::Both`,
+overlap covers both reaches ([`Reach`](../src/integrate/mod.rs#L396)`::Both`,
 the reach in bp and in sites). The output is byte-identical to separate
 passes (`--separate-passes`). XP-EHH, XP-nSL and Rsb count the same pairs
 too, within each population, and share a pass the same way, any two or all
 three ([`XpJoint`](../src/integrate/xpehh.rs#L145),
-[`XpRsb`](../src/integrate/rsb.rs#L121),
-[`XpJointRsb`](../src/integrate/rsb.rs#L156)).
+[`XpRsb`](../src/integrate/rsb.rs#L124),
+[`XpJointRsb`](../src/integrate/rsb.rs#L159)).
 
 The shared pass saves the second PBWT pass and the engine work on cores
 that both statistics still need. It costs memory, because the totals of
@@ -270,17 +291,17 @@ sites), that is 172 MiB plus about 3–7 MiB per thread.
 ### Statistics with other needs
 
 - **XP-EHH and XP-nSL** count pairs within each of two populations and
-  pooled. The rule is [`Pops`](../src/incremental/pops.rs#L16), and the
-  statistic's rules are in [`XpEhh`](../src/integrate/xpehh.rs#L281). The
+  pooled. The rule is [`Pops`](../src/incremental/pops.rs#L73), and the
+  statistic's rules are in [`XpEhh`](../src/integrate/xpehh.rs#L289). The
   populations are counted along the new order, where the haplotypes of
   each allele lie together. One running count of the first population then
   gives its zeros and its ones in any family.
 - **iHH12** needs, at each step of each core, its identical pairs over all
   haplotypes and the sizes of its two largest families
-  ([`Ihh12`](../src/integrate/ihh12.rs#L83)). Its rule,
+  ([`Ihh12`](../src/integrate/ihh12.rs#L85)). Its rule,
   [`LargestFamilies`](../src/incremental/top.rs#L15), counts pairs over
   all haplotypes, and each split also updates the core's
-  [`Top`](../src/incremental/top.rs#L186). `Top` holds the sizes of eight
+  [`Top`](../src/incremental/top.rs#L203). `Top` holds the sizes of eight
   families, the largest ones, and a bound that no other family exceeds.
   Families only shrink, so a split of a family below the bound cannot
   change the two largest and costs one comparison. When the second largest
@@ -291,7 +312,7 @@ sites), that is 172 MiB plus about 3–7 MiB per thread.
   [`Individuals`](../src/pbwt.rs#L138) has three symbols, and the rule
   [`Genotypes`](../src/incremental/geno.rs#L20) splits a family into up to
   three parts. The statistic's rules are in
-  [`Unphased`](../src/integrate/unphased.rs#L163).
+  [`Unphased`](../src/integrate/unphased.rs#L171).
 - **H12** and its relatives (H1, H123, H2/H1) need the distinct haplotypes
   of a window and their counts. The windows' starts and ends cut the
   sites into blocks. Over a block, two haplotypes get the same label
@@ -430,10 +451,10 @@ integrator steps. The incremental scan makes 1.91 × 10⁷ split updates and
 
 ## The family walk
 
-[`FamilyWalk`](../src/engine.rs#L98) lists every family of every active
+[`FamilyWalk`](../src/engine.rs#L86) lists every family of every active
 core at every site instead of updating counts. It is kept for the work
 trace and for statistics that need the family lists themselves, and it
-implements [`PairEngine`](../src/engine.rs#L71). At each site, it does
+implements [`PairEngine`](../src/engine.rs#L59). At each site, it does
 five things.
 
 1. **Update the PBWT.**

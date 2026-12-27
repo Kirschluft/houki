@@ -13,14 +13,22 @@ use crate::pbwt::Pbwt;
 use crate::trace;
 
 /// What the lazy scan (`scan::drive`) needs of an engine: per core, pair
-/// sums that change only where a split takes pairs, the cores they changed
-/// for at the last step, and the sums. `Sums` is what an integrator reads:
-/// pairs by core allele for iHS and nSL (`Incremental`), within each of two
-/// populations and pooled for XP-EHH.
+/// sums that change only where a split takes pairs, the sums of its
+/// integrals that go with them, and the cores to look at after each step.
+/// `Sums` is what an integrator reads: pairs by core allele for iHS and nSL
+/// (`Incremental`), within each of two populations and pooled for XP-EHH.
 pub trait LazyEngine {
     type Sums: Copy;
+    /// Counts of pairs by class (`Rule::Until`).
+    type Until: Copy;
+    /// The integrals' sums, and what they need of a step
+    /// (`incremental::Areas`).
+    type Areas: Copy;
+    type At: Copy;
     /// An engine for the haplotypes of `p`, before step 0.
     fn for_panel(p: &crate::panel::Panel) -> Self;
+    /// What the integrals' sums need of the step to come.
+    fn at(&mut self, at: Self::At);
     /// Advance to step `step` of `order` (panel sites in step order), where
     /// cores before step `lo` are retired and steps from `ncores` on are not
     /// cores.
@@ -32,40 +40,20 @@ pub trait LazyEngine {
         lo: usize,
         ncores: usize,
     );
-    /// Cores whose sums changed at the last `advance`, each once.
+    /// Cores whose pairs fell below their `until` at the last `advance`, or
+    /// changed at all if some statistic is summed stepwise, each once.
     fn changed(&self) -> &[u32];
     /// Core `c` is done for good: no more splits are applied to it, later
     /// steps do not list it in `changed`, and its sums are not read again.
     fn retire(&mut self, c: usize);
-    /// The sums of the core of step `c`, which is not retired, and the splits
-    /// applied to it at the last step (counted only in a counters build).
-    fn sums(&mut self, c: usize) -> (Self::Sums, u64);
-    /// Scan with this engine on the calling thread: `scan::drive`, unless
-    /// the engine has a cheaper equal for the panel.
-    fn drive_alone<M: crate::scan::Members<Engine = Self, Pairs = Self::Sums>>(
-        p: &crate::panel::Panel,
-        order: &[usize],
-        ncores: usize,
-        members: &mut M,
-    ) where
-        Self: Sized,
-    {
-        crate::scan::drive(p, order, ncores, members)
-    }
-    /// `scan::drive` with this engine on a team of `k` threads that split
-    /// the haplotypes (src/team.rs). An engine without a team step runs on
-    /// the calling thread alone.
-    fn drive_team<M: crate::scan::Members<Engine = Self, Pairs = Self::Sums>>(
-        p: &crate::panel::Panel,
-        order: &[usize],
-        ncores: usize,
-        members: &mut M,
-        _k: usize,
-    ) where
-        Self: Sized,
-    {
-        crate::scan::drive(p, order, ncores, members)
-    }
+    /// The pairs below which core `c` is to be listed next.
+    fn until(&mut self, c: usize, until: Self::Until);
+    /// The pairs of the core of step `c`, which is not retired, and its
+    /// integrals' sums.
+    fn sums(&mut self, c: usize) -> (Self::Sums, Self::Areas);
+    /// Count the work of the last step (a counters build only), the core
+    /// `newest` being looked at whether it changed or not.
+    fn count(&mut self, _newest: Option<usize>) {}
 }
 
 pub trait PairEngine {

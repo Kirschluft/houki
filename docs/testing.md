@@ -81,8 +81,11 @@ whole and chunked), gap scaling, a single derived copy, and nSL's step.
 **Each statistic** (each statistic's file in `src/integrate/`, brute
 forces in `src/testutil.rs`). The scan equals a brute force on random
 panels, for iHS, nSL, iHS and nSL together, XP-EHH, iHH12 and the
-unphased statistics. Lazy integration equals eager integration up to
-rounding (`src/scan/eager.rs`).
+unphased statistics. The brute forces count in exact fractions, and the
+scan equals them bit for bit every way a panel can be scanned: whole
+columns with either PBWT pass, groups of haplotypes to the end and left on
+the way, chunks on several threads, and teams. Lazy integration equals
+eager integration up to rounding (`src/scan/eager.rs`).
 
 **Chunks and threads** (`src/schedule.rs`). Chunked scans equal whole
 scans for every statistic, with and without a map, and the shared queue
@@ -312,7 +315,7 @@ counts the work itself and prints it alongside `--timing`.
 ```sh
 cargo build --release --features counters
 ./target/release/houki --ihs panel.vcf --out /dev/null --threads 1 --timing
-COUNTERS pbwt_updates=300244 core_site_evals=16689448 families_walked=19137750
+COUNTERS pbwt_updates=300244 core_site_evals=10308408 families_walked=12031883 core_reads=895297
 ```
 
 - `pbwt_updates` counts column updates, one per site per direction per
@@ -322,6 +325,9 @@ COUNTERS pbwt_updates=300244 core_site_evals=16689448 families_walked=19137750
 - `core_site_evals` counts the (core, site) pairs whose EHH was evaluated.
 - `families_walked` counts iterations of the block-sum loop, summed over
   those pairs.
+- `core_reads` counts the times an integrator was given a core's pairs.
+  Where the engine sums the integrals, that is at the core's first site
+  and where a curve ends.
 
 The counts are exact and the same on every machine, so `make bench-work`
 uses them as the gate for a refactor. It counts iHS alone and then the four

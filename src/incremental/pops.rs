@@ -1,11 +1,68 @@
 //! XP-EHH and XP-nSL: pairs within each of two populations and pooled.
 
-use super::{AtomicSums, Engine, GroupRule, Rule};
+use super::kept::{opened, term};
+use super::{Areas, AtomicSums, Core, GroupRule, Rule, one_class};
 use crate::families::choose2;
 use crate::panel::Panel;
 use crate::pbwt::TwoPops;
 use crate::scan::{Members, drive_by_width};
 use crate::team::{Prefix, Split, Totals};
+
+/// `Rule` but for the pairs of a new core, for a rule that counts pairs
+/// within a first and a second population and pooled. The curves summed are
+/// the populations' own; the pooled pairs end them.
+macro_rules! two_populations {
+    () => {
+        type State = [u64; 3];
+
+        #[inline(always)]
+        fn apply(state: &mut [u64; 3], _class: usize, lost: [u64; 3]) {
+            let ([a, b, both], [x, y, z]) = (*state, lost);
+            *state = [a - x, b - y, both - z];
+        }
+
+        #[inline(always)]
+        fn read_state(state: &mut [u64; 3], _c: usize, _d: &[u32]) -> [u64; 3] {
+            *state
+        }
+
+        type Sum = [u128; 2];
+        type Terms = [u128; 2];
+        const ZERO: [u128; 2] = [0; 2];
+
+        fn open_sum(state: &[u64; 3], x: u128) -> [u128; 2] {
+            [opened(state[0], x), opened(state[1], x)]
+        }
+
+        #[inline(always)]
+        fn terms(lost: [u64; 3], twice_mid: u128) -> [u128; 2] {
+            [term(lost[0], twice_mid), term(lost[1], twice_mid)]
+        }
+
+        #[inline(always)]
+        fn add(sum: &mut [u128; 2], _class: usize, terms: [u128; 2]) {
+            sum[0] = sum[0].wrapping_add(terms[0]);
+            sum[1] = sum[1].wrapping_add(terms[1]);
+        }
+
+        type Until = [u64; 3];
+        const NEVER: [u64; 3] = [0; 3];
+
+        #[inline(always)]
+        fn below(&[a, b, both]: &[u64; 3], until: &[u64; 3], _class: usize) -> bool {
+            (a < until[0]) | (b < until[1]) | (both < until[2])
+        }
+
+        fn follow<A: Areas<Self>>(core: &mut Core<Self, A>, sums: [u64; 3], at: A::At) -> bool {
+            let lost = std::array::from_fn(|k| core.state[k] - sums[k]);
+            core.areas.remember(std::iter::once(lost));
+            core.split(0, lost, A::terms(lost, at))
+        }
+
+        one_class!();
+    };
+}
+pub(super) use two_populations;
 
 /// Haplotypes `0..split` are the first population (`Panel::split`), the
 /// rest the second. A family can hold both, so a core keeps the pairs that
@@ -16,8 +73,6 @@ use crate::team::{Prefix, Split, Totals};
 pub struct Pops;
 
 impl Rule for Pops {
-    type State = [u64; 3];
-
     /// A new core: pairs that agree at its own site, within the alleles.
     fn state(t: Totals) -> [u64; 3] {
         let within = |n: usize, ones: usize| choose2((n - ones) as u64) + choose2(ones as u64);
@@ -28,20 +83,10 @@ impl Rule for Pops {
         ]
     }
 
-    #[inline(always)]
-    fn apply(state: &mut [u64; 3], _class: impl FnOnce() -> usize, lost: [u64; 3]) {
-        for (s, l) in state.iter_mut().zip(lost) {
-            *s -= l;
-        }
-    }
-
-    #[inline(always)]
-    fn read_state(state: &mut [u64; 3], _c: usize, _d: &[u32]) -> [u64; 3] {
-        *state
-    }
+    two_populations!();
 
     /// Over groups of haplotypes where the panel is wide enough.
-    fn drive_alone<M: Members<Engine = Engine<Pops>, Pairs = [u64; 3]>>(
+    fn drive_alone<M: Members<Rule = Pops>>(
         p: &Panel,
         order: &[usize],
         ncores: usize,
@@ -52,8 +97,6 @@ impl Rule for Pops {
 }
 
 impl GroupRule for Pops {
-    const CLASSES: bool = false;
-
     #[inline(always)]
     fn lost_of(parts: [u32; 2], first: [u32; 2]) -> [u64; 3] {
         let ([z, o], [za, oa]) = (parts.map(u64::from), first.map(u64::from));

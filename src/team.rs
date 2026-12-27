@@ -23,7 +23,7 @@
 //! its own, as `drive` does.
 
 use crate::counters;
-use crate::incremental::cores;
+use crate::incremental::{Areas, Core, NONE, Rule, cores};
 use crate::incremental::{BIG, big_maxima, reach_left_big, reach_right_big};
 use crate::panel::Panel;
 #[cfg(target_arch = "x86_64")]
@@ -806,6 +806,11 @@ impl<E: Split> Shared<'_, E> {
         c.prev().1
     }
 
+    /// Core `c` takes no more splits (between steps).
+    fn retire(&self, c: usize) {
+        self.live[c / 64].fetch_and(!(1 << (c % 64)), Ordering::Relaxed);
+    }
+
     /// The helpers leave (they wait at the start barrier).
     fn quit(&self) {
         own(&self.cmd).quit = true;
@@ -828,23 +833,25 @@ impl Drop for AbortOnUnwind<'_> {
 /// integrates, `k - 1` helpers join each step's partition and splits. The
 /// classes of a core's sequences are the engine's own (`Split::split`),
 /// which every member of its statistics shares.
-pub fn drive_team<E: Split, M: Members<Pairs = E::Sums>>(
+pub fn drive_team<M: Members>(
     p: &Panel,
     order: &[usize],
     ncores: usize,
     members: &mut M,
     k: usize,
 ) {
-    let (n, nsites) = (E::Alphabet::seqs(p), order.len());
+    let (n, nsites) = (<M::Rule as Split>::Alphabet::seqs(p), order.len());
     let ncores = ncores.min(nsites);
     let k = k.clamp(1, n.max(1));
-    let mut store = Storage::new::<E>(n);
-    let sh = Shared::<E>::new(p, order, n, k, ncores, &mut store);
+    let mut store = Storage::new::<M::Rule>(n);
+    let sh = Shared::<M::Rule>::new(p, order, n, k, ncores, &mut store);
     let sh = &sh;
     std::thread::scope(|scope| {
         sh.spawn_helpers(scope);
         let _abort = AbortOnUnwind(&sh.barrier);
         let mut changed: Vec<u32> = Vec::new();
+        let mut cores: Vec<Core<M::Rule, M::Areas>> = Vec::new();
+        let mut stopped = Vec::new();
         let (mut lo, mut last) = (0usize, 0usize);
         for (step, &site) in order.iter().enumerate() {
             while lo < ncores && lo < step && members.done(lo) {
@@ -877,88 +884,117 @@ pub fn drive_team<E: Split, M: Members<Pairs = E::Sums>>(
                         totals.ones,
                         totals.twos
                     ],
-                    E::Alphabet::counts(p, site)
+                    <M::Rule as Split>::Alphabet::counts(p, site)
                 );
-                E::open(&sh.cores[step], totals);
-                sh.live[step / 64].fetch_or(1 << (step % 64), Ordering::Relaxed);
+                M::Rule::open(&sh.cores[step], totals);
+                cores.push(Core::open(M::Rule::state(totals), members.at()));
+                members.open(p, site, step);
+                if !members.done(step) {
+                    sh.live[step / 64].fetch_or(1 << (step % 64), Ordering::Relaxed);
+                }
             }
             counters::pbwt_update();
-            if step < ncores {
-                members.open(p, site, step, nsites);
+            integrate_changed(sh, members, &mut cores, (step, site), &changed, committed);
+            members.after(
+                p,
+                step,
+                site,
+                &mut |c| read(sh, &cores, c, committed),
+                &mut stopped,
+            );
+            for c in stopped.drain(..) {
+                if members.done(c as usize) {
+                    sh.retire(c as usize);
+                }
             }
-            integrate_changed(sh, members, step, site, &changed, committed);
-            members.after(p, step, site);
         }
         sh.quit();
-        members.finish(lo, last);
+        let committed = peek(&sh.cols).prev().1;
+        members.finish(lo, last, &mut |c| read(sh, &cores, c, committed));
     });
     // The storage outlives every pointer into it.
     drop(store);
 }
 
+/// What the members read of core `c` between steps: its pairs, from the
+/// column's divergences `d` where they need them, and the sums the leader
+/// keeps in `cores`.
+fn read<R: Rule, A: Areas<R>>(
+    sh: &Shared<R>,
+    cores: &[Core<R, A>],
+    c: usize,
+    d: &[u32],
+) -> (R::Sums, A) {
+    counters::core_read();
+    (R::read(&sh.cores[c], c, d), cores[c].areas)
+}
+
 /// The leader integrates, as `drive` does, the cores whose pairs changed
 /// at `step` (`changed`) and the newest core, whose first step counts as a
 /// change; those that need the whole column (`Split::needs_pass`) get a
-/// pass over `committed` on the team first.
-fn integrate_changed<E: Split, M: Members<Pairs = E::Sums>>(
-    sh: &Shared<E>,
+/// pass over `committed` on the team first. The sums of the integrals are
+/// the leader's alone: it takes a core's splits of the step together, from
+/// its pairs before and after.
+fn integrate_changed<M: Members>(
+    sh: &Shared<M::Rule>,
     members: &mut M,
-    step: usize,
-    site: usize,
+    cores: &mut [Core<M::Rule, M::Areas>],
+    (step, site): (usize, usize),
     changed: &[u32],
     committed: &[u32],
 ) {
     let (p, n, ncores) = (sh.p, sh.n, sh.cores.len());
     let newest = step.wrapping_sub(1);
-    let reads_newest = step > 0 && newest < ncores && !members.done(newest);
+    let first = step > 0 && newest < ncores && !members.done(newest);
     let list = own(&sh.pass);
     list.clear();
     let reads = changed
         .iter()
         .map(|&c| c as usize)
-        .filter(|&c| c != newest && !members.done(c))
-        .chain(reads_newest.then_some(newest));
+        .filter(|&c| c != newest)
+        .chain(first.then_some(newest));
     list.extend(
         reads
-            .filter(|&c| E::needs_pass(&sh.cores[c]))
+            .clone()
+            .filter(|&c| M::Rule::needs_pass(&sh.cores[c]))
             .map(|c| c as u32),
     );
     let list = peek(&sh.pass);
     if !list.is_empty() {
-        sh.run_pass(|j, parts| E::finish_pass(&sh.cores[list[j] as usize], n, parts));
+        sh.run_pass(|j, parts| M::Rule::finish_pass(&sh.cores[list[j] as usize], n, parts));
     }
 
-    let sums = |c: usize| {
-        debug_assert!(
-            sh.live[c / 64].load(Ordering::Relaxed) & (1 << (c % 64)) != 0,
-            "core {c} is retired"
-        );
-        let s = E::read(&sh.cores[c], c, committed);
-        let visited = if counters::ENABLED {
-            sh.splits[c].swap(0, Ordering::Relaxed) as u64
-        } else {
-            0
-        };
-        (s, visited)
-    };
-    if reads_newest {
-        let (pairs, visited) = sums(newest);
-        counters::core_site(visited);
-        members.change(p, newest, step, site, pairs);
-    }
-    for &c in changed {
-        let c = c as usize;
-        if c == newest {
-            continue;
+    let at = members.at();
+    for c in reads {
+        if counters::ENABLED {
+            counters::core_sites(1, sh.splits[c].swap(0, Ordering::Relaxed) as u64);
         }
+        let core = &mut cores[c];
+        if !M::Areas::EVERY {
+            let pairs = M::Rule::read(&sh.cores[c], c, committed);
+            if !M::Rule::follow(core, pairs, at) && c != newest {
+                continue;
+            }
+        }
+        let sums = read(sh, cores, c, committed);
+        members.change(p, c, step, site, sums);
         if members.done(c) {
-            sh.live[c / 64].fetch_and(!(1 << (c % 64)), Ordering::Relaxed);
-            continue;
+            sh.retire(c);
+        } else {
+            cores[c].until = never_none(members.until(c, sums.0));
         }
-        let (pairs, visited) = sums(c);
-        counters::core_site(visited);
-        members.change(p, c, step, site, pairs);
     }
+}
+
+/// `until`, with the classes that matter no more (`incremental::NONE`)
+/// waited for no more: a team goes on taking their splits.
+fn never_none<U: AsMut<[u64]>>(mut until: U) -> U {
+    for u in until.as_mut() {
+        if *u == NONE {
+            *u = 0;
+        }
+    }
+    until
 }
 
 /// The column storage a team works in, owned by the leader; `Shared` holds

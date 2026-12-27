@@ -97,7 +97,8 @@ pub fn scan_direction<I: Integrator, E: PairEngine>(
             // Every family shares its class at the core, so one lookup per
             // family splits the pairs by class.
             let (pairs, families) = engine.pairs(|hap| integ.class(p, core_site, hap));
-            counters::core_site(families);
+            counters::core_sites(1, families);
+            counters::core_read();
             trace::core_site(c_step, families);
             integ.extend(p, &mut cores[c_step], core_site, site, pairs);
             if trace::ENABLED && integ.done(&cores[c_step]) {

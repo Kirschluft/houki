@@ -3,8 +3,8 @@
 
 Wall time and peak RSS belong to a machine, not to houki, so `bench/baseline.json`
 can only be compared against itself on the same hardware. The work counters
-cannot drift that way: `pbwt_updates`, `core_site_evals` and `families_walked`
-are a deterministic function of the panel, the thread count and the parameters.
+cannot drift that way: `pbwt_updates`, `core_site_evals`, `families_walked` and
+`core_reads` (src/counters.rs) are a deterministic function of the panel, the thread count and the parameters.
 The same binary gives the same integers on any machine, so they can be
 committed and gated on *exact equality* -- no margin, no noise, no baseline to
 re-record when the hardware changes.

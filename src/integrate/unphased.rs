@@ -37,20 +37,27 @@
 //! n_k² and (n - n_k)², :129-132): a class of one individual has a curve
 //! (EHH 1 for ever), so "fewer than two" above becomes "none".
 //!
-//! One step of selscan's loop is `step_exact`. The lazy scan integrates
-//! constant stretches by spans instead, which is exact whenever every
-//! complement has an EHH; a core with a complement of fewer than two
-//! individuals (binomial; possible only in samples of at most 20
+//! A complement's pairs that agree are those of the other two classes, so
+//! its integral is the sum of theirs through the core's end, and at the first
+//! step the pairs across the two more (`Unphased::end_core`).
+//!
+//! Along a genetic map one step of selscan's loop is `step_exact`. The lazy
+//! scan integrates constant stretches by spans instead, which is exact
+//! whenever every complement has an EHH; a core with a complement of fewer
+//! than two individuals (binomial; possible only in samples of at most 20
 //! individuals at a MAF of 0.05), or of none (--alt), takes every step
 //! through `step_exact`.
 
-use super::ihs::Distance;
+use super::ihs::{Distance, Genetic};
+use super::steps::{Lengths, Whole};
+use super::sums::{Exact, Stepwise, sites_fit};
 use super::xpehh::SiteSteps;
 use super::{
-    Gaps, Homozygosity, LazyIntegrator, Limit, Norm, Reach, Steps, with_distance, with_homozygosity,
+    Gaps, Homozygosity, LazyIntegrator, Limit, Norm, Now, Reach, Steps, decayed_pairs,
+    with_distance, with_homozygosity,
 };
 use crate::families::choose2;
-use crate::incremental::IncrementalGeno;
+use crate::incremental::Genotypes;
 use crate::panel::Panel;
 use crate::scan::{Join, Locus, Statistic, halves};
 use crate::schedule::Teams;
@@ -90,6 +97,7 @@ impl Statistic for UnphasedParams {
         let params = *self;
         with_homozygosity!(params.alt, |hom| {
             if params.nsl {
+                assert!(sites_fit(p), "too many haplotypes and sites for nSL's sums");
                 let distance = SiteSteps;
                 return halves(
                     p,
@@ -169,9 +177,190 @@ pub struct Unphased<D: Distance, H: Homozygosity> {
     pub hom: H,
 }
 
+impl UnphasedParams {
+    /// Whether a core with these individuals of each genotype is scored: not
+    /// all of one, nor more than 1 - maf of them heterozygous.
+    fn scores(&self, genotypes: [u64; 3]) -> bool {
+        let n: u64 = genotypes.iter().sum();
+        !genotypes.contains(&n) && genotypes[1] as f64 / n as f64 <= 1.0 - self.maf
+    }
+}
+
 /// One core in one direction. Index 0 is the homozygous-ancestral class
 /// (genotype 0), index 1 the homozygous-derived one (genotype 2).
 pub struct UnphasedCore {
+    /// iHH and complement iHH of each class, once its curve has ended.
+    ihh: [f64; 2],
+    cihh: [f64; 2],
+    /// Individuals by genotype.
+    genotypes: [u32; 3],
+    /// The pairs at which each class's EHH is at or below the cutoff; 0
+    /// for a class without an EHH, whose curve ends at its first step.
+    decayed: [i64; 2],
+    /// The max-extend cap's base (`Limit`).
+    base: u64,
+    first: u32,
+    /// Whether each class's own curve goes on. Its pairs count for the
+    /// other's complement until the core is done.
+    open: [bool; 2],
+    done: bool,
+    /// The range ended before a stop (without --trunc-ok), a gap over
+    /// --max-gap was crossed, or the core is not scored.
+    truncated: bool,
+}
+
+/// How the pairs of a class of `n` individuals give its EHH.
+fn whole<H: Homozygosity>(n: u32) -> Option<Whole> {
+    Norm::new::<H>(n as u64).whole::<H>()
+}
+
+impl<D: Distance<Curve = Exact>, H: Homozygosity> Unphased<D, H> {
+    /// Class `k`'s own curve ends at `now`.
+    #[inline]
+    fn end(&self, core: &mut UnphasedCore, k: usize, now: &Now<Self>) {
+        let end = now.end(core.first, 2 * k, now.pairs[2 * k]);
+        let along = &now.steps.along;
+        core.ihh[k] = along.integral(whole::<H>(core.genotypes[2 * k]), end);
+        core.open[k] = false;
+    }
+
+    /// The core ends at `now`, and with it the complements' curves. Twice a
+    /// complement's integral over pairs is the sum of the other two classes';
+    /// but its EHH starts at 1, as if the pairs across those agreed too, all
+    /// of which are lost at the first step.
+    fn end_core(&self, core: &mut UnphasedCore, now: &Now<Self>, at_end: bool) {
+        for k in 0..2 {
+            if core.open[k] {
+                self.end(core, k, now);
+            }
+        }
+        let first = core.first as usize;
+        let along = &now.steps.along;
+        let step = along.x((first + 1).min(now.step)) - along.x(first);
+        for k in 0..2 {
+            let others = [1, 2 - 2 * k];
+            let [a, b] = others.map(|c| core.genotypes[c]);
+            let mut end = now.end(core.first, 1, now.pairs[others[0]] + now.pairs[others[1]]);
+            let across = (a as u128 * b as u128).wrapping_mul(step);
+            end.area = others.iter().fold(across, |sum, &c| {
+                sum.wrapping_add(now.end(core.first, c, 0).area)
+            });
+            core.cihh[k] = along.integral(whole::<H>(a + b), end);
+        }
+        core.done = true;
+        let gaps = &self.params.gaps;
+        core.truncated = gaps.cut(now.steps, first, now.step, at_end);
+    }
+}
+
+impl<D: Distance<Curve = Exact>, H: Homozygosity> LazyIntegrator for Unphased<D, H> {
+    type Core = UnphasedCore;
+    type Half = UnphasedHalf;
+    type Rule = Genotypes;
+    type Curve = Exact;
+    /// What the distance needs, and the position in bp (--max-gap).
+    type At = (D::At, u64);
+    const UNIT: u64 = D::UNIT;
+
+    #[inline]
+    fn at(&self, p: &Panel, site: usize) -> Self::At {
+        self.distance.point(p, site)
+    }
+
+    #[inline]
+    fn length(&self, prev: Self::At, here: Self::At) -> u128 {
+        self.distance.length(prev, here, &self.params.gaps)
+    }
+
+    #[inline]
+    fn barrier(&self, prev: Self::At, here: Self::At) -> bool {
+        self.params.gaps.crosses(prev.1, here.1)
+    }
+
+    #[inline]
+    fn done(&self, core: &UnphasedCore) -> bool {
+        core.done
+    }
+
+    fn begin(&self, p: &Panel, site: usize, step: usize) -> UnphasedCore {
+        let genotypes = genotype_counts(p, site);
+        UnphasedCore {
+            ihh: [0.0; 2],
+            cihh: [0.0; 2],
+            decayed: [genotypes[0], genotypes[2]].map(|n| {
+                if whole::<H>(n).is_some() {
+                    decayed_pairs::<H>(n as u64, self.params.cutoff)
+                } else {
+                    0
+                }
+            }),
+            genotypes,
+            base: self.limit.base(p, step, site),
+            first: step as u32,
+            open: [true; 2],
+            done: !self.params.scores(genotypes.map(u64::from)),
+            truncated: true,
+        }
+    }
+
+    /// The stops, after integrating the step: iHS where both classes' EHH is
+    /// at or below the cutoff, either where every individual is distinct.
+    #[inline(always)]
+    fn change(&self, p: &Panel, core: &mut UnphasedCore, site: usize, now: &Now<Self>) {
+        for k in 0..2 {
+            let below = now.pairs[2 * k] as i64 <= core.decayed[k];
+            if !D::SITES && core.open[k] && below {
+                self.end(core, k, now);
+            }
+        }
+        if core.open == [false; 2]
+            || now.pairs == [0; 3]
+            || self.limit.reached(p, now.step, site, core.base)
+        {
+            self.end_core(core, now, false);
+        }
+    }
+
+    /// iHS: where a class's curve falls to the cutoff. nSL, and iHS with
+    /// --alt: where a class's last pair goes, which may be the core's.
+    #[inline]
+    fn until(&self, core: &UnphasedCore, _pairs: [u64; 3]) -> [u64; 3] {
+        let last_pair = (D::SITES || H::SQUARED) as u64;
+        let decayed = |k: usize| {
+            if D::SITES || !core.open[k] {
+                0
+            } else {
+                (core.decayed[k] + 1) as u64
+            }
+        };
+        let [mut until, own] = [[last_pair; 3], [decayed(0), 0, decayed(1)]];
+        for (until, own) in until.iter_mut().zip(own) {
+            *until = own.max(*until);
+        }
+        until
+    }
+
+    #[inline]
+    fn reached(&self, p: &Panel, core: &UnphasedCore, step: usize, site: usize) -> bool {
+        self.limit.reached(p, step, site, core.base)
+    }
+
+    fn stop(&self, core: &mut UnphasedCore, now: &Now<Self>) {
+        self.end_core(core, now, false);
+    }
+
+    fn finish(&self, core: &mut UnphasedCore, now: &Now<Self>) {
+        self.end_core(core, now, true);
+    }
+
+    fn result(&self, core: &UnphasedCore) -> UnphasedHalf {
+        (core.ihh, core.cihh, core.truncated)
+    }
+}
+
+/// One core in one direction along a genetic map. Index 0 is the homozygous-ancestral class
+/// (genotype 0), index 1 the homozygous-derived one (genotype 2).
+pub struct MapCore {
     /// iHH and complement iHH of each class.
     pub ihh: [f64; 2],
     pub cihh: [f64; 2],
@@ -203,11 +392,11 @@ pub struct UnphasedCore {
     pub truncated: bool,
 }
 
-impl<D: Distance, H: Homozygosity> Unphased<D, H> {
+impl<H: Homozygosity> Unphased<Genetic, H> {
     /// One step of selscan's loop at length `d`; `pairs` (by class 0, 1, 2)
     /// where the families changed, None where they did not.
     #[inline]
-    fn step_exact(&self, c: &mut UnphasedCore, d: f64, pairs: Option<[u64; 3]>) {
+    fn step_exact(&self, c: &mut MapCore, d: f64, pairs: Option<[u64; 3]>) {
         let cutoff = self.params.cutoff;
         // The class EHH and the complements' after this step.
         let (new_v, new_cv) = match pairs {
@@ -222,7 +411,7 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
             None => (c.v, c.cv),
         };
         for k in 0..2 {
-            if D::SITES || c.prev[k] > cutoff {
+            if c.prev[k] > cutoff {
                 if c.norm[k].defined() {
                     c.v[k] = new_v[k];
                     c.ihh[k] += (c.v[k] + c.prev[k]) * 0.5 * d;
@@ -244,16 +433,16 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
 
     /// `step_exact` with `pairs`, for a core whose complements both have an
     /// EHH (binomial). A class of fewer than two individuals has no pairs
-    /// and an infinite normaliser here (`UnphasedCore::over`), so its EHH is
+    /// and an infinite normaliser here (`MapCore::over`), so its EHH is
     /// 0 from its first step on, as `step_exact` has it.
     #[inline(always)]
-    fn step_binomial(&self, c: &mut UnphasedCore, d: f64, [p0, p1, p2]: [u64; 3]) {
+    fn step_binomial(&self, c: &mut MapCore, d: f64, [p0, p1, p2]: [u64; 3]) {
         // Counts are below 2^63, and a signed conversion is one instruction.
         let f = |pairs: u64| pairs as i64 as f64;
         let ehh = [f(p0) / c.over[0], f(p2) / c.over[1]];
         let cehh = [f(p1 + p2) / c.cover[0], f(p0 + p1) / c.cover[1]];
         for k in 0..2 {
-            if D::SITES || c.prev[k] > self.params.cutoff {
+            if c.prev[k] > self.params.cutoff {
                 c.ihh[k] += (ehh[k] + c.prev[k]) * 0.5 * d;
                 c.prev[k] = ehh[k];
             }
@@ -265,7 +454,7 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
     /// Steps `last+1 ..= b`, none of which changes the core's families (the
     /// first step always does: the scan calls `change` there).
     #[inline]
-    fn run_to(&self, c: &mut UnphasedCore, b: usize, steps: &Steps) {
+    fn run_to(&self, c: &mut MapCore, b: usize, steps: &Lengths) {
         let a = c.last as usize;
         if a >= b {
             return;
@@ -280,7 +469,7 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
             // first step.
             let span = steps.span(a, b);
             for k in 0..2 {
-                if D::SITES || c.prev[k] > self.params.cutoff {
+                if c.prev[k] > self.params.cutoff {
                     c.ihh[k] += c.prev[k] * span;
                 }
                 c.cihh[k] += c.cv[k] * span;
@@ -292,7 +481,7 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
     /// Whether the core is at or past its reach at panel `site`, step
     /// `step`.
     #[inline]
-    fn out_of_reach(&self, p: &Panel, c: &UnphasedCore, step: usize, site: usize) -> bool {
+    fn out_of_reach(&self, p: &Panel, c: &MapCore, step: usize, site: usize) -> bool {
         self.limit.reached(p, step, site, c.base)
     }
 
@@ -300,7 +489,7 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
     /// fewer than two has none, and its previous value is tested (selscan
     /// 3.2.0, B11), 1 before its first step and 0 after.
     #[inline]
-    fn decayed(&self, c: &UnphasedCore) -> bool {
+    fn decayed(&self, c: &MapCore) -> bool {
         let ehh = |k: usize| {
             if c.norm[k].defined() {
                 c.v[k]
@@ -308,23 +497,23 @@ impl<D: Distance, H: Homozygosity> Unphased<D, H> {
                 c.prev[k]
             }
         };
-        !D::SITES && (0..2).all(|k| ehh(k) <= self.params.cutoff)
+        (0..2).all(|k| ehh(k) <= self.params.cutoff)
     }
 
     #[inline]
-    fn stop_at(&self, c: &mut UnphasedCore, step: usize, steps: &Steps) {
+    fn stop_at(&self, c: &mut MapCore, step: usize, steps: &Steps<Lengths>) {
         c.done = true;
         c.truncated = self.params.gaps.cut(steps, c.first as usize, step, false);
     }
 }
 
-impl<D: Distance, H: Homozygosity> LazyIntegrator for Unphased<D, H> {
-    type Core = UnphasedCore;
+impl<H: Homozygosity> LazyIntegrator for Unphased<Genetic, H> {
+    type Core = MapCore;
     type Half = UnphasedHalf;
-    type Pairs = [u64; 3];
-    type Engine = IncrementalGeno;
+    type Rule = Genotypes;
+    type Curve = Stepwise;
     /// What the distance needs, and the position in bp (--max-gap).
-    type At = (D::At, u64);
+    type At = (<Genetic as Distance>::At, u64);
 
     #[inline]
     fn at(&self, p: &Panel, site: usize) -> Self::At {
@@ -332,11 +521,9 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Unphased<D, H> {
     }
 
     #[inline]
-    fn step(&self, prev: Self::At, here: Self::At) -> f64 {
+    fn length(&self, prev: Self::At, here: Self::At) -> f64 {
         self.distance.step(prev.0, here.0, &self.params.gaps)
     }
-
-    const BARRIERS: bool = true;
 
     #[inline]
     fn barrier(&self, prev: Self::At, here: Self::At) -> bool {
@@ -344,11 +531,11 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Unphased<D, H> {
     }
 
     #[inline]
-    fn done(&self, c: &UnphasedCore) -> bool {
+    fn done(&self, c: &MapCore) -> bool {
         c.done
     }
 
-    fn begin(&self, p: &Panel, site: usize, step: usize) -> UnphasedCore {
+    fn begin(&self, p: &Panel, site: usize, step: usize) -> MapCore {
         let [n0, het, n2] = genotype_counts(p, site).map(|x| x as u64);
         let n = n0 + het + n2;
         let norm = [Norm::new::<H>(n0), Norm::new::<H>(n2)];
@@ -360,7 +547,7 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Unphased<D, H> {
                 f64::INFINITY
             }
         };
-        let mut c = UnphasedCore {
+        let mut c = MapCore {
             ihh: [0.0; 2],
             cihh: [0.0; 2],
             // 1, or 0/0 = NaN for a class without an EHH, as selscan's.
@@ -378,25 +565,16 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Unphased<D, H> {
             exact: cnorm.iter().any(|x| !x.defined()),
             truncated: true,
         };
-        // Not scored: one genotype, or too many heterozygotes. (The decay
-        // test cannot stop a core before its first step: every EHH is 1.)
-        let one = [n0, het, n2].contains(&n);
-        if one || het as f64 / n as f64 > 1.0 - self.params.maf {
-            c.done = true;
-        }
+        // (The decay test cannot stop a core before its first step: every EHH
+        // is 1.)
+        c.done = !self.params.scores([n0, het, n2]);
         c
     }
 
     #[inline(always)]
-    fn change(
-        &self,
-        p: &Panel,
-        c: &mut UnphasedCore,
-        step: usize,
-        site: usize,
-        pairs: [u64; 3],
-        steps: &Steps,
-    ) {
+    fn change(&self, p: &Panel, c: &mut MapCore, site: usize, now: &Now<Self>) {
+        let (step, steps) = (now.step, &now.steps.along);
+        let pairs = now.pairs;
         self.run_to(c, step - 1, steps);
         let d = steps.step(step);
         let decayed = if H::SQUARED || c.exact {
@@ -405,31 +583,34 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Unphased<D, H> {
         } else {
             self.step_binomial(c, d, pairs);
             let cutoff = self.params.cutoff;
-            !D::SITES && c.prev[0] <= cutoff && c.prev[1] <= cutoff
+            c.prev[0] <= cutoff && c.prev[1] <= cutoff
         };
         c.last = step as u32;
         let [p0, p1, p2] = pairs;
         if p0 | p1 | p2 == 0 || self.out_of_reach(p, c, step, site) || decayed {
-            self.stop_at(c, step, steps);
+            self.stop_at(c, step, now.steps);
         }
     }
 
     #[inline]
-    fn reached(&self, p: &Panel, c: &UnphasedCore, step: usize, site: usize) -> bool {
+    fn reached(&self, p: &Panel, c: &MapCore, step: usize, site: usize) -> bool {
         self.out_of_reach(p, c, step, site)
     }
 
-    fn stop(&self, c: &mut UnphasedCore, step: usize, steps: &Steps) {
-        self.run_to(c, step, steps);
-        self.stop_at(c, step, steps);
+    fn stop(&self, c: &mut MapCore, now: &Now<Self>) {
+        self.run_to(c, now.step, &now.steps.along);
+        self.stop_at(c, now.step, now.steps);
     }
 
-    fn finish(&self, c: &mut UnphasedCore, step: usize, steps: &Steps) {
-        self.run_to(c, step, steps);
-        c.truncated = self.params.gaps.cut(steps, c.first as usize, step, true);
+    fn finish(&self, c: &mut MapCore, now: &Now<Self>) {
+        self.run_to(c, now.step, &now.steps.along);
+        c.truncated = self
+            .params
+            .gaps
+            .cut(now.steps, c.first as usize, now.step, true);
     }
 
-    fn result(&self, c: &UnphasedCore) -> UnphasedHalf {
+    fn result(&self, c: &MapCore) -> UnphasedHalf {
         (c.ihh, c.cihh, c.truncated)
     }
 }
@@ -437,7 +618,7 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Unphased<D, H> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{brute_unphased, close, random_panel};
+    use crate::testutil::{as_by_hand, brute_unphased, random_panel};
 
     #[test]
     fn unphased_scan_matches_selscans_loop() {
@@ -488,12 +669,7 @@ mod tests {
                 for (s, (g, w)) in got.iter().zip(&want).enumerate() {
                     let ok = match (g.unphased_scores(), w.truncated) {
                         (None, true) => true,
-                        (Some(_), false) => {
-                            close(g.ihh1_left, w.ihh1_left)
-                                && close(g.ihh1_right, w.ihh1_right)
-                                && close(g.ihh0_left, w.ihh0_left)
-                                && close(g.ihh0_right, w.ihh0_right)
-                        }
+                        (Some(_), false) => as_by_hand(g, w, &prm.gaps),
                         // Not truncated, but an integral of 0: not written.
                         (None, false) => g.truncated == w.truncated,
                         _ => false,

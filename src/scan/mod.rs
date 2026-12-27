@@ -16,7 +16,7 @@ use crate::panel::Panel;
 use crate::schedule::Teams;
 
 /// Finished iHH for one core, both directions.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Locus {
     pub ihh1_left: f64,
     pub ihh1_right: f64,

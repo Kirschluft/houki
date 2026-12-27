@@ -2,35 +2,41 @@
  "cases": {
   "dense": {
    "1": {
-    "core_site_evals": 16689448,
-    "families_walked": 19137750,
+    "core_reads": 895297,
+    "core_site_evals": 10308408,
+    "families_walked": 12031883,
     "pbwt_updates": 300244
    },
    "4": {
-    "core_site_evals": 16689448,
-    "families_walked": 19137750,
+    "core_reads": 895297,
+    "core_site_evals": 10308408,
+    "families_walked": 12031883,
     "pbwt_updates": 350386
    }
   },
   "dense one": {
    "1": {
-    "core_site_evals": 26471016,
-    "families_walked": 30746976,
+    "core_reads": 10973922,
+    "core_site_evals": 25071540,
+    "families_walked": 29210457,
     "pbwt_updates": 600488
    },
    "4": {
-    "core_site_evals": 26471016,
-    "families_walked": 30746976,
+    "core_reads": 10973922,
+    "core_site_evals": 25071540,
+    "families_walked": 29210457,
     "pbwt_updates": 654092
    }
   },
   "dense unph": {
    "1": {
+    "core_reads": 1636896,
     "core_site_evals": 9487278,
     "families_walked": 21157249,
     "pbwt_updates": 600488
    },
    "4": {
+    "core_reads": 1636896,
     "core_site_evals": 9487278,
     "families_walked": 21157249,
     "pbwt_updates": 612799
@@ -38,11 +44,13 @@
   },
   "dense uxp": {
    "1": {
+    "core_reads": 1826171,
     "core_site_evals": 8246352,
     "families_walked": 15337314,
     "pbwt_updates": 536276
    },
    "4": {
+    "core_reads": 1826171,
     "core_site_evals": 8246352,
     "families_walked": 15337314,
     "pbwt_updates": 537352
@@ -50,11 +58,13 @@
   },
   "dense xp": {
    "1": {
+    "core_reads": 2027505,
     "core_site_evals": 22018435,
     "families_walked": 23242934,
     "pbwt_updates": 536276
    },
    "4": {
+    "core_reads": 2027505,
     "core_site_evals": 22018435,
     "families_walked": 23242934,
     "pbwt_updates": 540355
@@ -62,35 +72,41 @@
   },
   "small": {
    "1": {
-    "core_site_evals": 1559361,
-    "families_walked": 1749522,
+    "core_reads": 84689,
+    "core_site_evals": 1049148,
+    "families_walked": 1192577,
     "pbwt_updates": 28310
    },
    "4": {
-    "core_site_evals": 1559361,
-    "families_walked": 1749522,
+    "core_reads": 84689,
+    "core_site_evals": 1049148,
+    "families_walked": 1192577,
     "pbwt_updates": 52185
    }
   },
   "small one": {
    "1": {
-    "core_site_evals": 2598094,
-    "families_walked": 2939741,
+    "core_reads": 1151760,
+    "core_site_evals": 2407294,
+    "families_walked": 2734595,
     "pbwt_updates": 56620
    },
    "4": {
-    "core_site_evals": 2598094,
-    "families_walked": 2939741,
+    "core_reads": 1151760,
+    "core_site_evals": 2407294,
+    "families_walked": 2734595,
     "pbwt_updates": 84928
    }
   },
   "small unph": {
    "1": {
+    "core_reads": 148209,
     "core_site_evals": 912895,
     "families_walked": 1922753,
     "pbwt_updates": 56620
    },
    "4": {
+    "core_reads": 148209,
     "core_site_evals": 912895,
     "families_walked": 1922753,
     "pbwt_updates": 71154
@@ -98,11 +114,13 @@
   },
   "small uxp": {
    "1": {
+    "core_reads": 167789,
     "core_site_evals": 788072,
     "families_walked": 1398392,
     "pbwt_updates": 47292
    },
    "4": {
+    "core_reads": 167789,
     "core_site_evals": 788072,
     "families_walked": 1398392,
     "pbwt_updates": 48827
@@ -110,11 +128,13 @@
   },
   "small xp": {
    "1": {
+    "core_reads": 189804,
     "core_site_evals": 2099772,
     "families_walked": 2198049,
     "pbwt_updates": 47292
    },
    "4": {
+    "core_reads": 189804,
     "core_site_evals": 2099772,
     "families_walked": 2198049,
     "pbwt_updates": 52110
@@ -122,35 +142,41 @@
   },
   "tiny": {
    "1": {
-    "core_site_evals": 105852,
-    "families_walked": 110435,
+    "core_reads": 14956,
+    "core_site_evals": 102592,
+    "families_walked": 107084,
     "pbwt_updates": 5470
    },
    "4": {
-    "core_site_evals": 105852,
-    "families_walked": 110435,
+    "core_reads": 14956,
+    "core_site_evals": 102592,
+    "families_walked": 107084,
     "pbwt_updates": 10438
    }
   },
   "tiny one": {
    "1": {
-    "core_site_evals": 212315,
-    "families_walked": 221481,
+    "core_reads": 132568,
+    "core_site_evals": 210810,
+    "families_walked": 219961,
     "pbwt_updates": 10940
    },
    "4": {
-    "core_site_evals": 212315,
-    "families_walked": 221481,
+    "core_reads": 132568,
+    "core_site_evals": 210810,
+    "families_walked": 219961,
     "pbwt_updates": 20880
    }
   },
   "tiny unph": {
    "1": {
+    "core_reads": 27670,
     "core_site_evals": 108864,
     "families_walked": 143728,
     "pbwt_updates": 10940
    },
    "4": {
+    "core_reads": 27670,
     "core_site_evals": 108864,
     "families_walked": 143728,
     "pbwt_updates": 16410
@@ -158,11 +184,13 @@
   },
   "tiny uxp": {
    "1": {
+    "core_reads": 26806,
     "core_site_evals": 83120,
     "families_walked": 99852,
     "pbwt_updates": 7136
    },
    "4": {
+    "core_reads": 26806,
     "core_site_evals": 83120,
     "families_walked": 99852,
     "pbwt_updates": 9749
@@ -170,11 +198,13 @@
   },
   "tiny xp": {
    "1": {
+    "core_reads": 29991,
     "core_site_evals": 166754,
     "families_walked": 168762,
     "pbwt_updates": 7136
    },
    "4": {
+    "core_reads": 29991,
     "core_site_evals": 166754,
     "families_walked": 168762,
     "pbwt_updates": 13165
@@ -182,23 +212,27 @@
   },
   "twochrom": {
    "1": {
-    "core_site_evals": 13885,
-    "families_walked": 19191,
+    "core_reads": 2784,
+    "core_site_evals": 13550,
+    "families_walked": 18768,
     "pbwt_updates": 1050
    },
    "4": {
-    "core_site_evals": 13885,
-    "families_walked": 19191,
+    "core_reads": 2784,
+    "core_site_evals": 13550,
+    "families_walked": 18768,
     "pbwt_updates": 1623
    }
   },
   "twochrom one": {
    "1": {
+    "core_reads": 19111,
     "core_site_evals": 34375,
     "families_walked": 45116,
     "pbwt_updates": 2100
    },
    "4": {
+    "core_reads": 19111,
     "core_site_evals": 34375,
     "families_walked": 45116,
     "pbwt_updates": 3710
@@ -206,11 +240,13 @@
   },
   "twochrom unph": {
    "1": {
+    "core_reads": 5515,
     "core_site_evals": 20257,
     "families_walked": 29519,
     "pbwt_updates": 2100
    },
    "4": {
+    "core_reads": 5515,
     "core_site_evals": 20257,
     "families_walked": 29519,
     "pbwt_updates": 3113
@@ -218,11 +254,13 @@
   },
   "twochrom uxp": {
    "1": {
+    "core_reads": 4982,
     "core_site_evals": 12637,
     "families_walked": 17389,
     "pbwt_updates": 1340
    },
    "4": {
+    "core_reads": 4982,
     "core_site_evals": 12637,
     "families_walked": 17389,
     "pbwt_updates": 1734
@@ -230,11 +268,13 @@
   },
   "twochrom xp": {
    "1": {
+    "core_reads": 5347,
     "core_site_evals": 25261,
     "families_walked": 30567,
     "pbwt_updates": 1340
    },
    "4": {
+    "core_reads": 5347,
     "core_site_evals": 25261,
     "families_walked": 30567,
     "pbwt_updates": 2368

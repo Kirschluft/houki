@@ -1,6 +1,6 @@
 //! iHH12: pairs over all haplotypes, and each core's largest families.
 
-use super::{Engine, GroupRule, Rule};
+use super::{Areas, Core, GroupRule, Rule, one_class};
 use crate::families::choose2;
 use crate::panel::Panel;
 use crate::scan::{Members, drive_by_width};
@@ -24,7 +24,7 @@ impl Rule for LargestFamilies {
     }
 
     #[inline(always)]
-    fn apply(state: &mut (u64, Top), _class: impl FnOnce() -> usize, (n, z, o): (u32, u32, u32)) {
+    fn apply(state: &mut (u64, Top), _class: usize, (n, z, o): (u32, u32, u32)) {
         state.0 -= z as u64 * o as u64;
         state.1.split(n, z, o);
     }
@@ -41,8 +41,27 @@ impl Rule for LargestFamilies {
         }
     }
 
+    type Sum = [u128; 0];
+    type Terms = ();
+    const ZERO: [u128; 0] = [0; 0];
+    fn open_sum(_state: &Self::State, _x: u128) -> [u128; 0] {
+        []
+    }
+    fn terms(_lost: Self::Lost, _twice_mid: u128) {}
+    fn add(_sum: &mut [u128; 0], _class: usize, _terms: ()) {}
+    type Until = [u64; 0];
+    const NEVER: [u64; 0] = [];
+    fn below(_state: &Self::State, _until: &[u64; 0], _class: usize) -> bool {
+        false
+    }
+    fn follow<A: Areas<Self>>(_core: &mut Core<Self, A>, _sums: Self::Sums, _at: A::At) -> bool {
+        false
+    }
+
+    one_class!();
+
     /// Over groups of haplotypes where the panel is wide enough.
-    fn drive_alone<M: Members<Engine = Engine<LargestFamilies>, Pairs = PairsTop>>(
+    fn drive_alone<M: Members<Rule = LargestFamilies>>(
         p: &Panel,
         order: &[usize],
         ncores: usize,
@@ -53,8 +72,6 @@ impl Rule for LargestFamilies {
 }
 
 impl GroupRule for LargestFamilies {
-    const CLASSES: bool = false;
-
     #[inline(always)]
     fn lost_of([z, o]: [u32; 2], _first: [u32; 2]) -> (u32, u32, u32) {
         (z + o, z, o)
@@ -149,7 +166,7 @@ impl Split for LargestFamilies {
             std::hint::spin_loop();
         }
         // SAFETY: the lock is held.
-        LargestFamilies::apply(unsafe { &mut *core.cell.get() }, || class, lost);
+        LargestFamilies::apply(unsafe { &mut *core.cell.get() }, class, lost);
         core.lock.store(false, Ordering::Release);
     }
 

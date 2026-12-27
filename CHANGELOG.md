@@ -22,6 +22,29 @@ follow [Semantic Versioning](https://semver.org/).
   its windows start at least 30 sites apart, as they do by default. On
   wide panels this is several times faster and takes more memory (about
   100 MB at 1,000,000 haplotypes and 8 threads). The output is unchanged.
+- iHS, nSL, XP-EHH, XP-nSL, Rsb and unphased iHS and nSL sum their
+  integrals in whole numbers: every split adds its own share of the area,
+  and one division at the end of a curve gives the result. Narrow panels
+  gain most.
+
+### Output
+
+- The printed integrals of iHS, nSL, XP-EHH, XP-nSL, Rsb and unphased iHS
+  and nSL (`ihh1`, `ihh0`, `ihh2`, `sL1`, `sL2`, `ines1`, `ines2`,
+  `hom0_ihh`, `hom2_ihh`, their complements and their left and right
+  parts) can differ from 1.3.0 by one unit of the sixth decimal where the
+  integral lies exactly halfway between two printed values. Such values
+  are common, because positions are whole base pairs: about one printed
+  integral in a thousand, and more for unphased iHS. The value printed
+  there no longer depends on threads, `--team` or which statistics run
+  together.
+- A score can move by one unit of the sixth decimal where it lies within
+  about 1e-12 of such a halfway point, which was 2 loci among 18 million
+  on our panels. The new digit is the exact score's. A value that prints
+  as zero can change its sign, which 56 XP-nSL scores among 1.3 million
+  and one class score of unphased nSL did. No normalised score changes.
+- The integrals along a genetic map (`--map`), iHH12 and H12 are
+  unchanged.
 
 ## [1.3.0] - 2026-12-26
 

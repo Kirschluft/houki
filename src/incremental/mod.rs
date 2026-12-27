@@ -16,8 +16,12 @@
 //!
 //! Per step: O(m) for the column and the prefix counts, plus one update per
 //! split of a live core: a core its statistics are done with is retired and
-//! takes no more. A family's ends and its loss are found once for the run
-//! of cores that share it (`walk::for_each_segment`). A core sees at most m - 2 splits over its whole extension (it starts
+//! takes no more, and so is an allele whose curve has ended. A family's ends
+//! and its loss are found once for the run of cores that share it
+//! (`walk::for_each_segment`), and its class for 64 cores at once
+//! (`classes`). With the pairs, a split also takes its share of the core's
+//! integrals (`Areas`), and the integrators hear of a core only where a
+//! curve of it ends. A core sees at most m - 2 splits over its whole extension (it starts
 //! with two families and can never have more than m). The sums are integers,
 //! so they equal the family walk's exactly.
 //!
@@ -39,10 +43,12 @@
 //! place of haplotypes.
 
 mod alleles;
+mod classes;
 pub(crate) mod cores;
 mod geno;
 mod geno_pops;
 mod grouped;
+mod kept;
 mod pops;
 mod top;
 mod walk;
@@ -52,13 +58,15 @@ pub use geno::Genotypes;
 pub use geno_pops::GenotypePops;
 pub(crate) use grouped::Grouped;
 pub use grouped::{GroupRule, GroupedUse, Grouping};
+pub use kept::Core;
+pub use kept::{Area, Areas, At, Latest, NONE, sooner};
 pub use pops::Pops;
 pub use top::{LargestFamilies, PairsTop};
 pub(crate) use walk::{BIG, big_maxima, reach_left_big, reach_right_big};
 
-use cores::{Changed, Live};
+pub use classes::Classes;
+use kept::Kept;
 
-use crate::counters;
 use crate::engine::LazyEngine;
 use crate::panel::Panel;
 #[cfg(test)]
@@ -77,6 +85,7 @@ pub type IncrementalTop = Engine<LargestFamilies>;
 /// Unphased iHS and nSL's engine.
 pub type IncrementalGeno = Engine<Genotypes>;
 /// Unphased XP-EHH and XP-nSL's engine.
+#[cfg(test)]
 pub type IncrementalGenoPops = Engine<GenotypePops>;
 
 /// What one incremental engine counts, on one thread. The team side, and
@@ -87,15 +96,52 @@ pub trait Rule: Split {
     /// A new core, from the counts of its own column: the pairs that agree
     /// there.
     fn state(t: Totals) -> Self::State;
-    /// A family of the core splits, losing `lost` (`Split::lost`): take it
-    /// from `state`. `class()` is the family's class (`Split::class`),
-    /// computed only by the rules that call it.
-    fn apply(state: &mut Self::State, class: impl FnOnce() -> usize, lost: Self::Lost);
+    /// A family of class `class` splits, losing `lost` (`Split::lost`): take
+    /// it from `state`.
+    fn apply(state: &mut Self::State, class: usize, lost: Self::Lost);
     /// What an integrator reads of core `c`, with `d` the committed
     /// divergence column (iHH12 recounts a core from it).
     fn read_state(state: &mut Self::State, c: usize, d: &[u32]) -> Self::Sums;
-    /// `LazyEngine::drive_alone` of `Engine<Self>`.
-    fn drive_alone<M: Members<Engine = Engine<Self>, Pairs = Self::Sums>>(
+
+    /// The sums of a core's curves along one statistic's steps (`Area`), and
+    /// what a split adds to them.
+    type Sum: Copy + AsRef<[u128]>;
+    type Terms: Copy;
+    const ZERO: Self::Sum;
+    /// -2 P X of each curve, at a core with `state` at position `x`.
+    fn open_sum(state: &Self::State, x: u128) -> Self::Sum;
+    /// The loss times X[k-1] + X[k], modulo 2^128.
+    fn terms(lost: Self::Lost, twice_mid: u128) -> Self::Terms;
+    fn add(sum: &mut Self::Sum, class: usize, terms: Self::Terms);
+    /// The counts of pairs below which the integrators want to see a core
+    /// again, by class (`NONE`: the class matters to none any more).
+    type Until: Copy + AsMut<[u64]> + AsRef<[u64]>;
+    /// Not before the scan or the core's reach ends.
+    const NEVER: Self::Until;
+    /// After `apply` for class `class`: whether some count is below `until`.
+    fn below(state: &Self::State, until: &Self::Until, class: usize) -> bool;
+    /// The same of a core on a team, whose pairs now are `sums`: the split
+    /// or splits since the last step, taken from `core`.
+    fn follow<A: Areas<Self>>(core: &mut Core<Self, A>, sums: Self::Sums, at: A::At) -> bool;
+
+    /// How many classes of a core are retired apart, at most 2: one that no
+    /// statistic needs any more takes no more splits.
+    const CLASSES: usize = 1;
+    /// Whether a family's class is read off its alleles (`Words`).
+    const READS: bool = Self::CLASSES > 1;
+    /// The alleles of a family's first sequence at 64 cores, whence its
+    /// class; nothing where there is one class.
+    type Words: Copy;
+    fn words(classes: &Classes, w: usize, seq: usize) -> Self::Words;
+    /// The live cores (of `live(class)`, if classes are retired apart) for
+    /// which a family with `words()` has a class that is.
+    fn members(words: impl Fn() -> Self::Words, live: impl Fn(usize) -> u64) -> u64;
+    /// The family's class for core `t` of the 64.
+    fn class_at(words: Self::Words, t: u32) -> usize;
+
+    /// Scan with this rule on the calling thread: `scan::drive`, unless the
+    /// rule has a cheaper equal for the panel.
+    fn drive_alone<M: Members<Rule = Self>>(
         p: &Panel,
         order: &[usize],
         ncores: usize,
@@ -105,226 +151,126 @@ pub trait Rule: Split {
     }
 }
 
-/// The incremental engine of rule `R`: the PBWT columns, each core's state,
-/// and which cores changed at the last step.
-pub struct Engine<R: Rule> {
+/// `Rule`'s classes for a rule that has one.
+macro_rules! one_class {
+    () => {
+        type Words = ();
+        #[inline(always)]
+        fn words(_classes: &$crate::incremental::Classes, _w: usize, _seq: usize) {}
+        #[inline(always)]
+        fn members(_words: impl Fn(), live: impl Fn(usize) -> u64) -> u64 {
+            live(0)
+        }
+        #[inline(always)]
+        fn class_at(_words: (), _t: u32) -> usize {
+            0
+        }
+    };
+}
+use one_class;
+
+/// The incremental engine of rule `R`: the PBWT columns, and of each core
+/// the pairs that agree and, with `A`, the sums of its integrals (`Kept`).
+pub struct Engine<R: Rule, A: Areas<R> = ()> {
     columns: Columns<R::Alphabet>,
     /// Change boundaries of the current step, and their links.
     changes: Vec<u32>,
     links: Vec<u32>,
-    /// Each core's state, by core step.
-    states: Vec<R::State>,
-    /// Splits applied to each core at the current step (counters only).
-    splits: Vec<u32>,
-    /// The cores not retired, which splits are applied to.
-    live: Live,
-    /// Cores whose state changed at the current step: as bits while the
-    /// splits are taken, then listed once each.
-    hit: Changed,
-    changed: Vec<u32>,
+    kept: Kept<R, A>,
     /// The core `PairEngine::descend_to` moved to (the eager scan).
     cur: usize,
 }
 
-impl<R: Rule> Engine<R> {
-    fn with(columns: Columns<R::Alphabet>) -> Engine<R> {
+impl<R: Rule, A: Areas<R>> Engine<R, A> {
+    fn with(columns: Columns<R::Alphabet>, kept: Kept<R, A>) -> Engine<R, A> {
         Engine {
             columns,
             changes: Vec::new(),
             links: Vec::new(),
-            states: Vec::new(),
-            splits: Vec::new(),
-            live: Live::default(),
-            hit: Changed::default(),
-            changed: Vec::new(),
+            kept,
             cur: 0,
         }
     }
 
-    /// Advance to `step`: sequence `s` has symbol `symbol(s)`, `counts[v]`
-    /// have symbol v, and `class(c, s)` is the class of a family starting
-    /// with `s` for the core of step `c`. Cores before `lo` are retired;
-    /// steps from `ncores` on open none.
+    /// Advance to `step`, whose column is prepared. Cores before `lo` are
+    /// retired; steps from `ncores` on open none.
     #[inline(always)]
-    fn advance_with(
-        &mut self,
-        step: usize,
-        lo: usize,
-        ncores: usize,
-        symbol: impl Fn(usize) -> u8,
-        counts: [usize; 3],
-        class: impl Fn(usize, usize) -> usize,
-    ) {
-        self.columns
-            .prepare(step, symbol, counts, &mut self.changes);
-        self.columns.pbwt.list_links::<R::Alphabet>(
-            step,
-            &self.columns.ones[1..],
-            &self.changes,
-            &mut self.links,
-        );
-        self.finish(step, lo, ncores, class);
-    }
-
-    /// `advance_with`, once the column is prepared.
-    #[inline(always)]
-    fn finish(
-        &mut self,
-        step: usize,
-        lo: usize,
-        ncores: usize,
-        class: impl Fn(usize, usize) -> usize,
-    ) {
-        self.changed.clear();
+    fn finish(&mut self, step: usize, lo: usize, ncores: usize) {
+        self.kept.begin();
         // Cores that can lose pairs at this step: lo ..= top.
         let top = step.min(ncores).wrapping_sub(1);
         if step > 0 && lo <= top {
-            self.take_splits(lo, top, class);
+            let (pbwt, pre) = (&self.columns.pbwt, self.columns.prefix());
+            self.kept.take_splits(
+                (pbwt.order(), pbwt.divergences()),
+                (&self.changes, &self.links),
+                (lo, top),
+                #[inline(always)]
+                |left, right| R::lost(left, right, &pre),
+            );
         }
         let totals = self.columns.totals();
         self.columns.commit();
         if step < ncores {
-            self.open(totals);
-        }
-    }
-
-    /// Every split of the cores `lo ..= top` at `step`, taken from their
-    /// states; the cores that changed listed once each.
-    #[inline(always)]
-    fn take_splits(&mut self, lo: usize, top: usize, class: impl Fn(usize, usize) -> usize) {
-        let Engine {
-            columns,
-            changes,
-            links,
-            states,
-            splits,
-            live,
-            hit,
-            changed,
-            ..
-        } = self;
-        let (a, d, pre) = (
-            columns.pbwt.order(),
-            columns.pbwt.divergences(),
-            columns.prefix(),
-        );
-        let mut links = links.iter();
-        let live = live.words();
-        // Forced inline: left to LLVM, these closures became a call per
-        // split (one thread +2-5% cycles, 2026-11-20).
-        walk::for_each_segment(
-            d,
-            d.len(),
-            changes,
-            live,
-            lo,
-            top,
-            #[inline(always)]
-            |_, _| links.next().map_or(0, |&l| l as usize),
-            #[inline(always)]
-            |left, right, from, to| {
-                let lost = R::lost(left, right, &pre);
-                let seq = a[left] as usize;
-                cores::words(
-                    |w| live[w],
-                    from,
-                    to,
-                    #[inline(always)]
-                    |w, mut bits| {
-                        hit.add(w, bits);
-                        while bits != 0 {
-                            let c = w * 64 + bits.trailing_zeros() as usize;
-                            bits &= bits - 1;
-                            R::apply(&mut states[c], || class(c, seq), lost);
-                            if counters::ENABLED {
-                                splits[c] += 1;
-                            }
-                        }
-                    },
-                );
-            },
-        );
-        hit.drain(lo, top, changed);
-    }
-
-    /// A new core with the counts `totals` of its own column.
-    fn open(&mut self, totals: Totals) {
-        let c = self.states.len();
-        self.live.open(c);
-        self.hit.open(c);
-        self.states.push(R::state(totals));
-        if counters::ENABLED {
-            self.splits.push(0);
-        }
-    }
-
-    /// The splits applied to core `c` at the last step (counters only).
-    #[inline(always)]
-    fn visited(&mut self, c: usize) -> u64 {
-        if counters::ENABLED {
-            std::mem::take(&mut self.splits[c]) as u64
-        } else {
-            0
+            self.kept.open(R::state(totals));
         }
     }
 }
 
-impl<R: Rule> LazyEngine for Engine<R> {
+impl<R: Rule, A: Areas<R>> LazyEngine for Engine<R, A> {
     type Sums = R::Sums;
+    type Until = R::Until;
+    type Areas = A;
+    type At = A::At;
 
-    fn for_panel(p: &Panel) -> Engine<R> {
-        Engine::with(Columns::new(p))
+    fn for_panel(p: &Panel) -> Engine<R, A> {
+        Engine::with(Columns::new(p), Kept::new())
+    }
+
+    #[inline(always)]
+    fn at(&mut self, at: A::At) {
+        self.kept.at = at;
     }
 
     #[inline(always)]
     fn advance(&mut self, p: &Panel, order: &[usize], step: usize, lo: usize, ncores: usize) {
+        self.kept.leave(lo);
+        if R::READS {
+            self.kept.classes.read(p, order, step, ncores);
+        }
         let site = order[step];
         let row = p.row(site);
         let counts = R::Alphabet::counts(p, site);
         self.columns
             .prepare_row(step, row, counts, &mut self.changes, &mut self.links);
-        self.finish(step, lo, ncores, |c, s| R::class(p, order[c], s));
+        self.finish(step, lo, ncores);
     }
 
-    /// Core steps whose state changed at the last `advance`, each once, in
-    /// no particular order. A core's EHH changes only at these steps.
     #[inline(always)]
     fn changed(&self) -> &[u32] {
-        &self.changed
+        &self.kept.changed
     }
 
     #[inline(always)]
     fn retire(&mut self, c: usize) {
-        self.live.retire(c);
+        self.kept.retire(c);
     }
 
-    /// What the integrators read of the core of step `c`, and the splits
-    /// applied to it at the last step (counted only in a counters build).
     #[inline(always)]
-    fn sums(&mut self, c: usize) -> (R::Sums, u64) {
-        debug_assert!(self.live.contains(c), "core {c} is retired");
-        let visited = self.visited(c);
-        let d = self.columns.pbwt.divergences();
-        (R::read_state(&mut self.states[c], c, d), visited)
+    fn until(&mut self, c: usize, until: R::Until) {
+        self.kept.until(c, until);
     }
 
-    fn drive_alone<M: Members<Engine = Self, Pairs = Self::Sums>>(
-        p: &Panel,
-        order: &[usize],
-        ncores: usize,
-        members: &mut M,
-    ) {
-        R::drive_alone(p, order, ncores, members)
+    #[inline(always)]
+    fn sums(&mut self, c: usize) -> (R::Sums, A) {
+        debug_assert!(self.kept.is_live(c), "core {c} is retired");
+        let Engine { columns, kept, .. } = self;
+        kept.read(c, columns.pbwt.divergences())
     }
 
-    fn drive_team<M: Members<Engine = Self, Pairs = Self::Sums>>(
-        p: &Panel,
-        order: &[usize],
-        ncores: usize,
-        members: &mut M,
-        k: usize,
-    ) {
-        crate::team::drive_team::<R, M>(p, order, ncores, members, k)
+    #[inline(always)]
+    fn count(&mut self, newest: Option<usize>) {
+        self.kept.count(newest);
     }
 }
 
@@ -475,6 +421,7 @@ impl<const N: usize> Default for AtomicSums<N> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::cores::Live;
     use super::*;
     use crate::testutil::{Rng, columns};
     use std::fmt::Debug;
@@ -564,14 +511,12 @@ pub(crate) mod tests {
                         }
                     });
                     let mut got = Vec::new();
-                    let (words, len) = (marks.words(), d.len());
+                    let words = marks.words();
                     walk::for_each_segment(
                         d,
-                        len,
                         &changes,
-                        words,
-                        lo,
-                        top,
+                        |_, w| words[w],
+                        (lo, top),
                         link,
                         |l, r, c, to| {
                             cores::words(

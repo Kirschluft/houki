@@ -108,7 +108,12 @@ fn counters_are_absent_unless_the_feature_is_on() {
 mod on {
     use super::*;
 
-    const NAMES: [&str; 3] = ["pbwt_updates", "core_site_evals", "families_walked"];
+    const NAMES: [&str; 4] = [
+        "pbwt_updates",
+        "core_site_evals",
+        "families_walked",
+        "core_reads",
+    ];
 
     #[test]
     fn every_counter_is_reported_and_positive() {
@@ -187,7 +192,7 @@ mod on {
         let get = |c: &[(String, u64)], k: &str| {
             c.iter().find(|(n, _)| n == k).expect("missing counter").1
         };
-        for name in ["core_site_evals", "families_walked"] {
+        for name in ["core_site_evals", "families_walked", "core_reads"] {
             assert_eq!(
                 get(&one, name),
                 get(&four, name),

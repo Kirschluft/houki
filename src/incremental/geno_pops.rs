@@ -1,7 +1,9 @@
 //! Unphased XP-EHH and XP-nSL: pairs of individuals within each of two
 //! populations and pooled.
 
-use super::{AtomicSums, Rule};
+use super::kept::{opened, term};
+use super::pops::two_populations;
+use super::{Areas, AtomicSums, Core, Rule, one_class};
 use crate::families::choose2;
 use crate::pbwt::IndividualPops;
 use crate::team::{Prefix, Split, Totals};
@@ -15,8 +17,6 @@ use crate::team::{Prefix, Split, Totals};
 pub struct GenotypePops;
 
 impl Rule for GenotypePops {
-    type State = [u64; 3];
-
     /// A new core: pairs that agree at its own site, within the genotypes.
     fn state(t: Totals) -> [u64; 3] {
         let within = |n: usize, n1: usize, n2: usize| {
@@ -32,17 +32,7 @@ impl Rule for GenotypePops {
         ]
     }
 
-    #[inline(always)]
-    fn apply(state: &mut [u64; 3], _class: impl FnOnce() -> usize, lost: [u64; 3]) {
-        for (s, l) in state.iter_mut().zip(lost) {
-            *s -= l;
-        }
-    }
-
-    #[inline(always)]
-    fn read_state(state: &mut [u64; 3], _c: usize, _d: &[u32]) -> [u64; 3] {
-        *state
-    }
+    two_populations!();
 }
 
 impl Split for GenotypePops {

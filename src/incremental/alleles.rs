@@ -1,12 +1,56 @@
 //! iHS and nSL: pairs by the core's allele, over haplotypes.
 
-use super::{AtomicSums, Columns, Engine, GroupRule, Rule};
+use super::kept::{Kept, opened, term};
+use super::{Areas, AtomicSums, Classes, Columns, Core, Engine, GroupRule, Rule};
 use crate::engine::PairEngine;
 use crate::families::choose2;
 use crate::panel::Panel;
 use crate::pbwt::Haplotypes;
 use crate::scan::{Members, drive_by_width};
 use crate::team::{Prefix, Split, Totals};
+
+/// `Rule`'s sums for a rule that counts pairs by `$n` classes, each a curve.
+macro_rules! by_class {
+    ($n:literal) => {
+        type Sum = [u128; $n];
+        type Terms = u128;
+        const ZERO: [u128; $n] = [0; $n];
+
+        fn open_sum(state: &[u64; $n], x: u128) -> [u128; $n] {
+            state.map(|pairs| opened(pairs, x))
+        }
+
+        #[inline(always)]
+        fn terms(lost: u64, twice_mid: u128) -> u128 {
+            term(lost, twice_mid)
+        }
+
+        #[inline(always)]
+        fn add(sum: &mut [u128; $n], class: usize, term: u128) {
+            sum[class] = sum[class].wrapping_add(term);
+        }
+
+        type Until = [u64; $n];
+        const NEVER: [u64; $n] = [0; $n];
+
+        #[inline(always)]
+        fn below(state: &[u64; $n], until: &[u64; $n], class: usize) -> bool {
+            state[class] < until[class]
+        }
+
+        fn follow<A: Areas<Self>>(core: &mut Core<Self, A>, sums: [u64; $n], at: A::At) -> bool {
+            let mut below = false;
+            for (class, pairs) in sums.into_iter().enumerate() {
+                let lost = core.state[class] - pairs;
+                if lost > 0 {
+                    below |= core.split(class, lost, A::terms(lost, at));
+                }
+            }
+            below
+        }
+    };
+}
+pub(super) use by_class;
 
 /// The pairs of a core's haplotypes that agree, by the core's allele
 /// ([allele 0, allele 1]). A family splits into the haplotypes with the new
@@ -22,8 +66,8 @@ impl Rule for Alleles {
     }
 
     #[inline(always)]
-    fn apply(state: &mut [u64; 2], class: impl FnOnce() -> usize, lost: u64) {
-        state[class()] -= lost;
+    fn apply(state: &mut [u64; 2], class: usize, lost: u64) {
+        state[class] -= lost;
     }
 
     #[inline(always)]
@@ -31,8 +75,29 @@ impl Rule for Alleles {
         *state
     }
 
+    by_class!(2);
+
+    const CLASSES: usize = 2;
+    type Words = u64;
+
+    #[inline(always)]
+    fn words(classes: &Classes, w: usize, hap: usize) -> u64 {
+        classes.word(w, hap)
+    }
+
+    #[inline(always)]
+    fn members(ones: impl Fn() -> u64, live: impl Fn(usize) -> u64) -> u64 {
+        let ones = ones();
+        (live(0) & !ones) | (live(1) & ones)
+    }
+
+    #[inline(always)]
+    fn class_at(ones: u64, t: u32) -> usize {
+        (ones >> t & 1) as usize
+    }
+
     /// Over groups of haplotypes where the panel is wide enough.
-    fn drive_alone<M: Members<Engine = Engine<Alleles>, Pairs = [u64; 2]>>(
+    fn drive_alone<M: Members<Rule = Alleles>>(
         p: &Panel,
         order: &[usize],
         ncores: usize,
@@ -43,8 +108,6 @@ impl Rule for Alleles {
 }
 
 impl GroupRule for Alleles {
-    const CLASSES: bool = true;
-
     #[inline(always)]
     fn lost_of([z, o]: [u32; 2], _first: [u32; 2]) -> u64 {
         z as u64 * o as u64
@@ -110,9 +173,10 @@ impl Split for Alleles {
 /// the caller.
 impl PairEngine for Engine<Alleles> {
     fn new(m: usize) -> Engine<Alleles> {
-        Engine::with(Columns::sized(Haplotypes, m))
+        Engine::with(Columns::sized(Haplotypes, m), Kept::new())
     }
 
+    /// The class of a haplotype is its allele at the core.
     #[inline(always)]
     fn advance(
         &mut self,
@@ -121,11 +185,26 @@ impl PairEngine for Engine<Alleles> {
         ncores: usize,
         allele: impl Fn(usize) -> u8,
         n1: usize,
-        class: impl Fn(usize, usize) -> usize,
+        _class: impl Fn(usize, usize) -> usize,
     ) {
         let m = self.columns.pbwt.order().len();
         let n0 = m.checked_sub(n1).expect("more ones than haplotypes");
-        self.advance_with(step, lo, ncores, allele, [n0, n1, 0], class)
+        let classes = &mut self.kept.classes;
+        if step.is_multiple_of(64) {
+            classes.open(m);
+        }
+        for (h, word) in classes.last().iter_mut().enumerate() {
+            *word |= (allele(h) as u64) << (step % 64);
+        }
+        self.columns
+            .prepare(step, allele, [n0, n1, 0], &mut self.changes);
+        self.columns.pbwt.list_links::<Haplotypes>(
+            step,
+            &self.columns.ones[1..],
+            &self.changes,
+            &mut self.links,
+        );
+        self.finish(step, lo, ncores);
     }
 
     #[inline(always)]
@@ -135,8 +214,7 @@ impl PairEngine for Engine<Alleles> {
 
     #[inline(always)]
     fn pairs(&mut self, _class: impl Fn(usize) -> usize) -> ([u64; 2], u64) {
-        let c = self.cur;
-        (self.states[c], self.visited(c))
+        (self.kept.core(self.cur).state, 0)
     }
 }
 

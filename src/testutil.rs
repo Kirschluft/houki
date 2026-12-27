@@ -7,12 +7,14 @@ use crate::integrate::ihh12::Ihh12Params;
 use crate::integrate::ihs::Params;
 use crate::integrate::nsl::NslParams;
 use crate::integrate::rsb::RsbParams;
+use crate::integrate::unphased::{UnphasedParams, genotype, genotype_counts};
 use crate::integrate::xpehh::XpParams;
 use crate::integrate::{Gaps, Reach};
 use crate::panel::Panel;
 use crate::pbwt::{Alphabet, PrefixOut};
-use crate::scan::Locus;
+use crate::scan::{Locus, Statistic};
 use std::collections::HashMap;
+use std::sync::atomic::AtomicUsize;
 
 /// Held by tests that start teams of many threads (up to 64), so that no
 /// two run at once: the test harness runs tests in parallel, and several
@@ -130,6 +132,47 @@ pub fn over_groups(f: impl Fn()) {
     }
 }
 
+/// `stat` over the whole of `p` in every way a run can scan it: by whole
+/// columns (with either pass), by groups of haplotypes, to the end or left on
+/// the way, on teams, and each of them in chunks on several threads. `f` is
+/// given each result and its name.
+pub fn every_path<S: Statistic>(p: &Panel, stat: &S, f: impl Fn(&[S::Out], &str)) {
+    use crate::incremental::Grouping;
+    use crate::schedule::{Schedule, plan_panels, scan_panels};
+    let n = p.nsites();
+    let whole = || stat.scan_range(p, 0, n, 0, n);
+    let chunks = |workers: usize, team: usize| {
+        let panels = std::slice::from_ref(p);
+        let plans = plan_panels(panels, workers, stat.reach());
+        let schedule = Schedule::fixed(plans, workers, workers * team);
+        scan_panels(panels, &schedule, stat, &AtomicUsize::new(0), None).remove(0)
+    };
+    let left = |leave| Grouping {
+        leave: Some(leave),
+        ..Grouping::ON
+    };
+    f(&whole(), "whole columns");
+    f(&portable(whole), "whole columns, portable pass");
+    f(&chunks(4, 1), "chunks");
+    f(&left(0).with(whole), "groups");
+    f(&left(3).with(whole), "groups, left on the way");
+    f(&left(3).with(|| chunks(4, 1)), "groups in chunks");
+    f(&crate::team::with_size(3, whole), "a team");
+    f(&chunks(2, 3), "chunks on teams");
+}
+
+/// Whether `got` is what a brute force in fractions gave, to the bit. A locus
+/// that crosses a gap over --max-gap (`gaps`) is not written, and the brute
+/// force stops at the gap.
+pub fn as_by_hand(got: &Locus, want: &Locus, gaps: &Gaps) -> bool {
+    got.truncated == want.truncated
+        && (gaps.max_gap().is_some() && got.truncated
+            || same_integral(got.ihh1_left, want.ihh1_left)
+                && same_integral(got.ihh1_right, want.ihh1_right)
+                && same_integral(got.ihh0_left, want.ihh0_left)
+                && same_integral(got.ihh0_right, want.ihh0_right))
+}
+
 /// Haplotypes `h` and `g` carry the same alleles at every step `from..=to`.
 pub fn agree(x: &[Vec<u8>], h: usize, g: usize, from: usize, to: usize) -> bool {
     (from..=to).all(|j| x[j][h] == x[j][g])
@@ -241,6 +284,12 @@ pub fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-12
 }
 
+/// Whether an integral summed in integers is `want`, the nearest `f64` to
+/// it. In a trace build iHS is summed step by step, and is only near it.
+pub fn same_integral(got: f64, want: f64) -> bool {
+    got == want || crate::trace::ENABLED && close(got, want)
+}
+
 /// Every field of two loci, compared exactly.
 pub fn identical(a: &Locus, b: &Locus) -> bool {
     a.ihh1_left == b.ihh1_left
@@ -250,104 +299,272 @@ pub fn identical(a: &Locus, b: &Locus) -> bool {
         && a.truncated == b.truncated
 }
 
-/// iHS by definition: group haplotypes by their alleles over the core and
-/// every site out to `k`, then integrate with selscan's stopping rules
-/// (v3.2.0: a gap over --max-gap before the stop drops the locus).
-/// Quadratic, and independent of the PBWT.
+/// A fraction, exact and in lowest terms: what the brute forces of the
+/// statistics summed in integers (`integrate::sums::Exact`) count in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Frac {
+    num: u128,
+    den: u128,
+}
+
+impl Frac {
+    pub const ZERO: Frac = Frac { num: 0, den: 1 };
+    pub const ONE: Frac = Frac { num: 1, den: 1 };
+
+    pub fn new(num: u128, den: u128) -> Frac {
+        let (mut a, mut b) = (num, den);
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        assert!(den != 0, "{num} / 0");
+        Frac {
+            num: num / a,
+            den: den / a,
+        }
+    }
+
+    /// The nearest `f64`, to the even one of two: by long division, bit by
+    /// bit, on paper as it were.
+    pub fn nearest(self) -> f64 {
+        if self.num == 0 {
+            return 0.0;
+        }
+        // 2^e <= num / den < 2^(e + 1).
+        let mut e = self.den.leading_zeros() as i32 - self.num.leading_zeros() as i32;
+        let (mut rest, mut den) = (self.num, self.den);
+        if e >= 0 {
+            den <<= e
+        } else {
+            rest <<= -e
+        }
+        if rest < den {
+            e -= 1;
+            rest <<= 1;
+        }
+        let mut mantissa = 0u64;
+        for _ in 0..53 {
+            mantissa <<= 1;
+            if rest >= den {
+                rest -= den;
+                mantissa += 1;
+            }
+            rest <<= 1;
+        }
+        // What is left, against half of the last bit.
+        let up = rest > den || rest == den && mantissa % 2 == 1;
+        (mantissa + up as u64) as f64 * 2f64.powi(e - 52)
+    }
+}
+
+impl std::ops::Add for Frac {
+    type Output = Frac;
+    fn add(self, o: Frac) -> Frac {
+        // Over the least common denominator, which fits.
+        let den = Frac::new(self.den, o.den).num * o.den;
+        Frac::new(self.num * (den / self.den) + o.num * (den / o.den), den)
+    }
+}
+
+impl std::ops::Mul for Frac {
+    type Output = Frac;
+    fn mul(self, o: Frac) -> Frac {
+        let (a, b) = (Frac::new(self.num, o.den), Frac::new(o.num, self.den));
+        Frac::new(a.num * b.num, a.den * b.den)
+    }
+}
+
+impl std::ops::Sub for Frac {
+    type Output = Frac;
+    fn sub(self, o: Frac) -> Frac {
+        let den = Frac::new(self.den, o.den).num * o.den;
+        Frac::new(self.num * (den / self.den) - o.num * (den / o.den), den)
+    }
+}
+
+impl std::ops::Div for Frac {
+    type Output = Frac;
+    fn div(self, o: Frac) -> Frac {
+        let (a, b) = (Frac::new(self.num, o.num), Frac::new(o.den, self.den));
+        Frac::new(a.num * b.num, a.den * b.den)
+    }
+}
+
+/// What a brute force counts in: `Frac`, or `f64` where the fractions
+/// outgrow 128 bits.
+pub trait Number:
+    Copy
+    + std::ops::Add<Output = Self>
+    + std::ops::Sub<Output = Self>
+    + std::ops::Mul<Output = Self>
+    + std::ops::Div<Output = Self>
+{
+    fn over(num: u128, den: u128) -> Self;
+    /// `x`, at least 0 and below 1, a multiple of 2^-20 for `Frac`.
+    fn of(x: f64) -> Self;
+    fn nearest(self) -> f64;
+}
+
+impl Number for Frac {
+    fn over(num: u128, den: u128) -> Frac {
+        Frac::new(num, den)
+    }
+    fn of(x: f64) -> Frac {
+        let parts = x * (1 << 20) as f64;
+        assert_eq!(parts.fract(), 0.0);
+        Frac::new(parts as u128, 1 << 20)
+    }
+    fn nearest(self) -> f64 {
+        Frac::nearest(self)
+    }
+}
+
+impl Number for f64 {
+    fn over(num: u128, den: u128) -> f64 {
+        num as f64 / den as f64
+    }
+    fn of(x: f64) -> f64 {
+        x
+    }
+    fn nearest(self) -> f64 {
+        self
+    }
+}
+
+impl std::ops::AddAssign for Frac {
+    fn add_assign(&mut self, o: Frac) {
+        *self = *self + o;
+    }
+}
+
+/// The trapezoid of a step of length `dist` from `from` to `to`.
+fn trapezoid(from: Frac, to: Frac, dist: Frac) -> Frac {
+    Frac::new(1, 2) * (from + to) * dist
+}
+
+/// A step from `a` to `b` of panel `p`, in Mb: bp capped at the gap scale.
+fn step_in_mb(p: &Panel, gaps: &Gaps, a: usize, b: usize) -> Frac {
+    let gap = p.pos[a].abs_diff(p.pos[b]) as u128;
+    Frac::new(gap.min(gaps.scale_bp() as u128), 1_000_000)
+}
+
+/// The same in sites: 1, or scale / gap over a longer gap, to the nearest
+/// 2^-52, which is how nSL's step is defined (`integrate::sums`).
+fn step_in_sites(p: &Panel, gaps: &Gaps, a: usize, b: usize) -> Frac {
+    let gap = p.pos[a].abs_diff(p.pos[b]) as u128;
+    let scale = gaps.scale_bp() as u128;
+    if gap <= scale {
+        return Frac::ONE;
+    }
+    Frac::new(((scale << 53) + gap) / (2 * gap), 1 << 52)
+}
+
 /// selscan's homozygosity term of a group of `g` (`twice_num_pair_or_square`):
 /// g(g - 1), or g² with --alt. A class's EHH is the sum over its groups over
 /// the term of its size.
 fn hom_term(g: usize, alt: bool) -> f64 {
-    let g = g as f64;
-    if alt { g * g } else { g * (g - 1.0).max(0.0) }
+    whole_term(g, alt) as f64
+}
+
+fn whole_term(g: usize, alt: bool) -> u128 {
+    let g = g as u128;
+    if alt { g * g } else { g * g.saturating_sub(1) }
 }
 
 /// The EHH of a class of `n` whose groups' terms sum to `sum`: 0 where the
 /// class has none (binomial n < 2).
-fn hom_ehh(sum: f64, n: usize, alt: bool) -> f64 {
-    let den = hom_term(n, alt);
-    if den > 0.0 { sum / den } else { 0.0 }
+fn exact_ehh(sum: u128, n: usize, alt: bool) -> Frac {
+    match whole_term(n, alt) {
+        0 => Frac::ZERO,
+        den => Frac::new(sum, den),
+    }
 }
 
-pub fn brute_ihs(p: &Panel, prm: &Params) -> Vec<Locus> {
-    let Params {
-        cutoff,
-        max_extend_bp,
-        gaps,
-        alt,
-    } = *prm;
-    let (gap_scale_mb, max_gap_bp) = (gaps.scale_bp() / 1e6, gaps.max_gap());
-    let n = p.nsites();
-    let m = p.m;
-    let one_side = |core: usize, path: Vec<usize>| -> (f64, f64, bool) {
-        let n1 = p.n1[core] as usize;
-        let n0 = m - n1;
-        let (mut ihh1, mut ihh0) = (0.0, 0.0);
-        let (mut e1p, mut e0p) = (1.0, 1.0);
-        let mut pos_prev = p.coord[core];
-        let mut bp_prev = p.pos[core];
-        let mut keys: Vec<Vec<u8>> = (0..m).map(|h| vec![p.allele(core, h)]).collect();
-        for site in path {
-            if max_gap_bp.is_some_and(|g| p.pos[site].abs_diff(bp_prev) > g) {
-                return (ihh1, ihh0, true);
-            }
-            bp_prev = p.pos[site];
-            let mut groups: HashMap<&[u8], usize> = HashMap::new();
-            for (h, key) in keys.iter_mut().enumerate() {
-                key.push(p.allele(site, h));
-            }
-            for key in &keys {
-                *groups.entry(key.as_slice()).or_default() += 1;
-            }
-            let (mut s1, mut s0) = (0.0, 0.0);
-            for (key, &cnt) in &groups {
-                if key[0] == 1 {
-                    s1 += hom_term(cnt, alt)
-                } else {
-                    s0 += hom_term(cnt, alt)
-                }
-            }
-            let (e1, e0) = (hom_ehh(s1, n1, alt), hom_ehh(s0, n0, alt));
-            let dist = (p.coord[site] - pos_prev).abs().min(gap_scale_mb);
-            if e1p > cutoff {
-                ihh1 += 0.5 * (e1p + e1) * dist;
-                e1p = e1;
-            }
-            if e0p > cutoff {
-                ihh0 += 0.5 * (e0p + e0) * dist;
-                e0p = e0;
-            }
-            pos_prev = p.coord[site];
-            // Every haplotype distinct (selscan :750).
-            if (e1 <= cutoff && e0 <= cutoff)
-                || groups.len() == m
-                || p.pos[site].abs_diff(p.pos[core]) >= max_extend_bp
-            {
-                return (ihh1, ihh0, false);
-            }
-        }
-        (ihh1, ihh0, !gaps.trunc_ok())
-    };
+/// One haplotype's alleles from a core on, the core's first.
+type Key = Vec<u8>;
+
+/// The groups of equal `keys`: each one's key and size.
+fn groups(keys: &[Key]) -> HashMap<&[u8], usize> {
+    let mut groups: HashMap<&[u8], usize> = HashMap::new();
+    for key in keys {
+        *groups.entry(key.as_slice()).or_default() += 1;
+    }
+    groups
+}
+
+/// EHH0 and EHH1 of a core with `copies` of its alleles.
+fn ehh_by_allele(keys: &[Key], copies: [usize; 2], alt: bool) -> [Frac; 2] {
+    let mut sums = [0; 2];
+    for (key, n) in groups(keys) {
+        sums[key[0] as usize] += whole_term(n, alt);
+    }
+    [0, 1].map(|k| exact_ehh(sums[k], copies[k], alt))
+}
+
+/// Both sides of every core by `one_side(core, path)`, which gives the
+/// integrals of allele 1 and allele 0 and whether the core is truncated.
+fn both_sides(n: usize, one_side: impl Fn(usize, Vec<usize>) -> (Frac, Frac, bool)) -> Vec<Locus> {
     (0..n)
         .map(|c| {
             let (r1, r0, rt) = one_side(c, (c + 1..n).collect());
             let (l1, l0, lt) = one_side(c, (0..c).rev().collect());
             Locus {
-                ihh1_left: l1,
-                ihh1_right: r1,
-                ihh0_left: l0,
-                ihh0_right: r0,
+                ihh1_left: l1.nearest(),
+                ihh1_right: r1.nearest(),
+                ihh0_left: l0.nearest(),
+                ihh0_right: r0.nearest(),
                 truncated: rt || lt,
             }
         })
         .collect()
 }
 
-/// nSL by definition, as selscan's phased loop (v3.2.0, stats/ihs.cpp:470-768):
-/// group haplotypes by their alleles from the core out, step one site (scaled
-/// over gaps), with no EHH cutoff, and stop once every haplotype
-/// is unique or `max_extend_sites` out; a gap over --max-gap before that
-/// drops the locus. A core that runs out of sites first
+/// iHS by definition, in fractions: group haplotypes by their alleles over
+/// the core and every site out to `k`, then integrate with selscan's stopping
+/// rules (v3.2.0: a gap over --max-gap before the stop drops the locus).
+/// Quadratic, and independent of the PBWT. An EHH is compared with the
+/// cutoff as the nearest `f64`, which its quotient is.
+pub fn brute_ihs(p: &Panel, prm: &Params) -> Vec<Locus> {
+    let Params {
+        cutoff, gaps, alt, ..
+    } = *prm;
+    both_sides(p.nsites(), |core, path| {
+        let n1 = p.n1[core] as usize;
+        let mut ihh = [Frac::ZERO; 2];
+        let mut before = [Frac::ONE; 2];
+        let mut prev = core;
+        let mut keys: Vec<Key> = (0..p.m).map(|h| vec![p.allele(core, h)]).collect();
+        for site in path {
+            if gaps.crosses(p.pos[prev], p.pos[site]) {
+                return (ihh[1], ihh[0], true);
+            }
+            for (h, key) in keys.iter_mut().enumerate() {
+                key.push(p.allele(site, h));
+            }
+            let ehh = ehh_by_allele(&keys, [p.m - n1, n1], alt);
+            for k in 0..2 {
+                if before[k].nearest() > cutoff {
+                    ihh[k] += trapezoid(before[k], ehh[k], step_in_mb(p, &gaps, prev, site));
+                    before[k] = ehh[k];
+                }
+            }
+            prev = site;
+            // Every haplotype distinct (selscan :750).
+            if ehh.iter().all(|e| e.nearest() <= cutoff)
+                || groups(&keys).len() == p.m
+                || p.pos[site].abs_diff(p.pos[core]) >= prm.max_extend_bp
+            {
+                return (ihh[1], ihh[0], false);
+            }
+        }
+        (ihh[1], ihh[0], !gaps.trunc_ok())
+    })
+}
+
+/// nSL by definition, in fractions, as selscan's phased loop (v3.2.0,
+/// stats/ihs.cpp:470-768): group haplotypes by their alleles from the core
+/// out, step one site (scaled over gaps), with no EHH cutoff, and stop once
+/// every haplotype is unique or `max_extend_sites` out; a gap over --max-gap
+/// before that drops the locus. A core that runs out of sites first
 /// is truncated. Quadratic, and independent of the PBWT.
 pub fn brute_nsl(p: &Panel, prm: &NslParams) -> Vec<Locus> {
     let NslParams {
@@ -355,69 +572,38 @@ pub fn brute_nsl(p: &Panel, prm: &NslParams) -> Vec<Locus> {
         gaps,
         alt,
     } = *prm;
-    let (gap_scale_bp, max_gap_bp) = (gaps.scale_bp(), gaps.max_gap());
-    let n = p.nsites();
-    let m = p.m;
-    let one_side = |core: usize, path: Vec<usize>| -> (f64, f64, bool) {
+    both_sides(p.nsites(), |core, path| {
         let n1 = p.n1[core] as usize;
-        let n0 = m - n1;
-        let (mut sl1, mut sl0) = (0.0, 0.0);
-        let (mut e1p, mut e0p) = (1.0, 1.0);
+        let mut sl = [Frac::ZERO; 2];
+        let mut before = [Frac::ONE; 2];
         let mut prev = core;
-        let mut keys: Vec<Vec<u8>> = (0..m).map(|h| vec![p.allele(core, h)]).collect();
+        let mut keys: Vec<Key> = (0..p.m).map(|h| vec![p.allele(core, h)]).collect();
         for (k, site) in path.into_iter().enumerate() {
-            if max_gap_bp.is_some_and(|g| p.pos[site].abs_diff(p.pos[prev]) > g) {
-                return (sl1, sl0, true);
+            if gaps.crosses(p.pos[prev], p.pos[site]) {
+                return (sl[1], sl[0], true);
             }
-            let mut groups: HashMap<&[u8], usize> = HashMap::new();
             for (h, key) in keys.iter_mut().enumerate() {
                 key.push(p.allele(site, h));
             }
-            for key in &keys {
-                *groups.entry(key.as_slice()).or_default() += 1;
+            let ehh = ehh_by_allele(&keys, [p.m - n1, n1], alt);
+            for k in 0..2 {
+                sl[k] += trapezoid(before[k], ehh[k], step_in_sites(p, &gaps, prev, site));
             }
-            let (mut s1, mut s0) = (0.0, 0.0);
-            for (key, &cnt) in &groups {
-                if key[0] == 1 {
-                    s1 += hom_term(cnt, alt)
-                } else {
-                    s0 += hom_term(cnt, alt)
-                }
-            }
-            let (e1, e0) = (hom_ehh(s1, n1, alt), hom_ehh(s0, n0, alt));
-            let gap = p.pos[site].abs_diff(p.pos[prev]) as f64;
-            let dist = (gap_scale_bp / gap).min(1.0);
-            sl1 += 0.5 * (e1p + e1) * dist;
-            sl0 += 0.5 * (e0p + e0) * dist;
-            (e1p, e0p) = (e1, e0);
-            prev = site;
-            let all_unique = groups.len() == m;
+            (before, prev) = (ehh, site);
+            let all_unique = groups(&keys).len() == p.m;
             if all_unique || max_extend_sites.is_some_and(|x| k + 1 >= x) {
-                return (sl1, sl0, false);
+                return (sl[1], sl[0], false);
             }
         }
-        (sl1, sl0, !gaps.trunc_ok())
-    };
-    (0..n)
-        .map(|c| {
-            let (r1, r0, rt) = one_side(c, (c + 1..n).collect());
-            let (l1, l0, lt) = one_side(c, (0..c).rev().collect());
-            Locus {
-                ihh1_left: l1,
-                ihh1_right: r1,
-                ihh0_left: l0,
-                ihh0_right: r0,
-                truncated: rt || lt,
-            }
-        })
-        .collect()
+        (sl[1], sl[0], !gaps.trunc_ok())
+    })
 }
 
-/// XP-EHH by definition, as selscan's phased loop (stats/xpihh.cpp:354-590):
-/// each population's EHH over all its haplotypes, the pooled EHH for the
-/// stop, physical steps scaled over gaps, --max-gap and max-extend. A core
-/// that reaches a sequence end or crosses a gap over the limit is truncated.
-/// Quadratic, and independent of the PBWT.
+/// XP-EHH by definition, in fractions, as selscan's phased loop
+/// (stats/xpihh.cpp:354-590): each population's EHH over all its haplotypes,
+/// the pooled EHH for the stop, physical steps scaled over gaps, --max-gap
+/// and max-extend. A core that reaches a sequence end or crosses a gap over
+/// the limit is truncated. Quadratic, and independent of the PBWT.
 pub fn brute_xpehh(p: &Panel, prm: &XpParams) -> Vec<Locus> {
     // Unphased (selscan 3.2.0 xpihh.cpp:74-349): the samples are
     // individuals, haplotypes 2i and 2i+1, and their symbol the genotype.
@@ -427,127 +613,97 @@ pub fn brute_xpehh(p: &Panel, prm: &XpParams) -> Vec<Locus> {
     let symbol =
         |site: usize, i: usize| -> u8 { (0..ploidy).map(|j| p.allele(site, ploidy * i + j)).sum() };
     let alt = prm.alt;
-    let one_side = |core: usize, path: Vec<usize>| -> (f64, f64, bool) {
-        // Each population's terms summed over its groups and the pooled
-        // ones, and whether some pair of each population agrees.
-        let sums = |keys: &[Vec<u8>]| {
-            let mut groups: HashMap<&[u8], [usize; 2]> = HashMap::new();
-            for (h, key) in keys.iter().enumerate() {
-                groups.entry(key.as_slice()).or_default()[(h >= split) as usize] += 1;
+    // The terms summed over the groups of each population and of both, and
+    // whether some pair of each population agrees.
+    let sums = |keys: &[Key]| {
+        let mut sizes: HashMap<&[u8], [usize; 2]> = HashMap::new();
+        for (h, key) in keys.iter().enumerate() {
+            sizes.entry(key.as_slice()).or_default()[(h >= split) as usize] += 1;
+        }
+        let (mut sums, mut open) = ([0; 3], [false; 2]);
+        for [x, y] in sizes.into_values() {
+            for (sum, n) in sums.iter_mut().zip([x, y, x + y]) {
+                *sum += whole_term(n, alt);
             }
-            let (mut a, mut b, mut both) = (0.0, 0.0, 0.0);
-            let mut open = [false; 2];
-            for [x, y] in groups.values() {
-                a += hom_term(*x, alt);
-                b += hom_term(*y, alt);
-                both += hom_term(x + y, alt);
-                open[0] |= *x >= 2;
-                open[1] |= *y >= 2;
-            }
-            (a, b, both, open)
-        };
-        let mut keys: Vec<Vec<u8>> = (0..m).map(|h| vec![symbol(core, h)]).collect();
+            open = [open[0] | (x >= 2), open[1] | (y >= 2)];
+        }
+        (sums, open)
+    };
+    both_sides(p.nsites(), |core, path| {
+        let mut keys: Vec<Key> = (0..m).map(|h| vec![symbol(core, h)]).collect();
         // The denominators: all pairs of each population, or with --wagh
         // (Wagh et al. 2012) the pairs within its core alleles where it has
         // any; the pooled one all pairs either way.
-        let (core_a, core_b, _, _) = sums(&keys);
-        let wagh = |core_sum: f64, n: usize| {
-            if prm.wagh && core_sum > 0.0 {
-                core_sum
-            } else {
-                hom_term(n, alt)
+        let (at_core, _) = sums(&keys);
+        let mut over = [split, m - split, m].map(|n| whole_term(n, alt));
+        for (over, &at_core) in over.iter_mut().zip(&at_core[..2]) {
+            if prm.wagh && at_core > 0 {
+                *over = at_core;
             }
+        }
+        let ehh = |keys: &[Key]| {
+            let (sums, open) = sums(keys);
+            ([0, 1, 2].map(|k| Frac::new(sums[k], over[k])), open)
         };
-        let (den_a, den_b, den_p) = (
-            wagh(core_a, split),
-            wagh(core_b, m - split),
-            hom_term(m, alt),
-        );
-        let ehh = |keys: &[Vec<u8>]| {
-            let (a, b, both, open) = sums(keys);
-            (a / den_a, b / den_b, both / den_p, open)
-        };
-        let (mut ea, mut eb, mut pooled, mut open) = ehh(&keys);
-        let (mut ihh_a, mut ihh_b) = (0.0, 0.0);
+        let (mut before, mut open) = ehh(&keys);
+        let mut ihh = [Frac::ZERO; 2];
         // No variation: every sample of both populations has one symbol
         // (:711-732); the locus is not written.
         if keys.iter().all(|k| *k == keys[0]) {
-            return (0.0, 0.0, false);
+            return (Frac::ZERO, Frac::ZERO, false);
         }
         let mut prev = core;
-        let mut steps = 0usize;
-        let mut path = path.into_iter();
+        let mut path = path.into_iter().enumerate();
         loop {
-            if pooled <= prm.cutoff {
-                return (ihh_a, ihh_b, false);
+            if before[2].nearest() <= prm.cutoff {
+                return (ihh[0], ihh[1], false);
             }
-            let Some(site) = path.next() else {
-                return (ihh_a, ihh_b, !prm.gaps.trunc_ok());
+            let Some((i, site)) = path.next() else {
+                return (ihh[0], ihh[1], !prm.gaps.trunc_ok());
             };
-            if prm
-                .gaps
-                .max_gap()
-                .is_some_and(|g| p.pos[site].abs_diff(p.pos[prev]) > g)
-            {
-                return (ihh_a, ihh_b, true);
+            if prm.gaps.crosses(p.pos[prev], p.pos[site]) {
+                return (ihh[0], ihh[1], true);
             }
             // XP-nSL: one site, scaled over gaps; XP-EHH: Mb, capped at the
             // gap scale.
             let dist = if prm.sites() {
-                (prm.gaps.scale_bp() / p.pos[site].abs_diff(p.pos[prev]) as f64).min(1.0)
+                step_in_sites(p, &prm.gaps, prev, site)
             } else {
-                (p.coord[site] - p.coord[prev])
-                    .abs()
-                    .min(prm.gaps.scale_bp() / 1e6)
+                step_in_mb(p, &prm.gaps, prev, site)
             };
-            steps += 1;
             for (h, key) in keys.iter_mut().enumerate() {
                 key.push(symbol(site, h));
             }
-            let (na, nb, np, now) = ehh(&keys);
+            let (now, now_open) = ehh(&keys);
             // A population whose samples are all distinct is no longer
             // integrated (xpihh.cpp:329-336).
-            if open[0] {
-                ihh_a += 0.5 * (ea + na) * dist;
+            for k in 0..2 {
+                if open[k] {
+                    ihh[k] += trapezoid(before[k], now[k], dist);
+                }
             }
-            if open[1] {
-                ihh_b += 0.5 * (eb + nb) * dist;
-            }
-            (ea, eb, pooled, open) = (na, nb, np, now);
-            prev = site;
+            (before, open, prev) = (now, now_open, site);
             let reached = match prm.extend {
-                crate::integrate::Reach::Bp(bp) => p.pos[site].abs_diff(p.pos[core]) >= bp,
-                crate::integrate::Reach::Sites(k) => steps >= k,
+                Reach::Bp(bp) => p.pos[site].abs_diff(p.pos[core]) >= bp,
+                Reach::Sites(k) => i + 1 >= k,
                 _ => false,
             };
             if reached {
-                return (ihh_a, ihh_b, false);
+                return (ihh[0], ihh[1], false);
             }
         }
-    };
-    (0..p.nsites())
-        .map(|c| {
-            let (r1, r0, rt) = one_side(c, (c + 1..p.nsites()).collect());
-            let (l1, l0, lt) = one_side(c, (0..c).rev().collect());
-            Locus {
-                ihh1_left: l1,
-                ihh1_right: r1,
-                ihh0_left: l0,
-                ihh0_right: r0,
-                truncated: rt || lt,
-            }
-        })
-        .collect()
+    })
 }
 
-/// Rsb's INES by rehh 3.2.3's code (`integrate::rsb`): for each population
-/// and side, the groups of its haplotypes identical from the core on, nEHHS
-/// as calc_ehhs.c computes it, and integrate.c's interpolated area above the
-/// cutoff, step by step; plus houki's reach. INES of the first population in
+/// Rsb's INES by rehh 3.2.3's code (`integrate::rsb`), counted in `N`: for
+/// each population and side, the groups of its haplotypes identical from the
+/// core on, nEHHS, and integrate.c's interpolated area above the cutoff,
+/// step by step; plus houki's reach. INES of the first population in
 /// `ihh1_*`, of the second in `ihh0_*`. A locus whose curve crosses a gap
 /// over --max-gap or reaches a sequence end above the cutoff is truncated.
-/// Quadratic, and independent of the PBWT.
-pub fn brute_rsb(p: &Panel, prm: &RsbParams) -> Vec<Locus> {
+/// Quadratic, and independent of the PBWT. nEHHS is compared with the cutoff
+/// as calc_ehhs.c computes it.
+pub fn brute_rsb<N: Number>(p: &Panel, prm: &RsbParams) -> Vec<Locus> {
     // Unphased: the samples are individuals, haplotypes 2i and 2i+1, and
     // their symbol the genotype (`integrate::rsb`).
     let ploidy = if prm.unphased { 2 } else { 1 };
@@ -555,51 +711,43 @@ pub fn brute_rsb(p: &Panel, prm: &RsbParams) -> Vec<Locus> {
     let m = p.m / ploidy;
     let symbol =
         |site: usize, i: usize| -> u8 { (0..ploidy).map(|j| p.allele(site, ploidy * i + j)).sum() };
-    let floor = prm.cutoff;
-    // homozygosity.c:14-28, phased: sum g(g - 1) / (n (n - 1.0)), 0 below
-    // two haplotypes.
-    let homozygosity = |keys: &[Vec<u8>]| -> f64 {
-        let n = keys.len();
-        if n < 2 {
-            return 0.0;
-        }
-        let mut groups: HashMap<&[u8], usize> = HashMap::new();
-        for key in keys {
-            *groups.entry(key.as_slice()).or_default() += 1;
-        }
-        let sum: f64 = groups.values().map(|&g| g as f64 * (g as f64 - 1.0)).sum();
-        sum / (n as f64 * (n as f64 - 1.0))
-    };
+    let (floor, zero) = (N::of(prm.cutoff), N::over(0, 1));
+    let half = N::over(1, 2);
+    // Twice the pairs that agree: the sum of g(g - 1).
+    let agree = |keys: &[Key]| groups(keys).values().map(|&g| whole_term(g, false)).sum();
+    // homozygosity.c:14-28, phased: sum g(g - 1) / (n (n - 1.0)).
+    let homozygosity = |sum: u128, n: usize| -> f64 { sum as f64 / (n as f64 * (n as f64 - 1.0)) };
     // One side of one population's core: (area, cut).
-    let one_side = |core: usize, haps: std::ops::Range<usize>, path: &[usize]| -> (f64, bool) {
-        let mut keys: Vec<Vec<u8>> = haps.clone().map(|h| vec![symbol(core, h)]).collect();
-        // The homozygosity of the core's alleles; none where no allele
-        // occurs twice (calc_ehhs.c:113-116): INES 0.
-        let focal = homozygosity(&keys);
-        if focal == 0.0 {
-            return (0.0, false);
+    let one_side = |core: usize, haps: std::ops::Range<usize>, path: &[usize]| -> (N, bool) {
+        let mut keys: Vec<Key> = haps.clone().map(|h| vec![symbol(core, h)]).collect();
+        // None where no allele of the core occurs twice (calc_ehhs.c:113-116):
+        // INES 0.
+        let focal: u128 = agree(&keys);
+        if focal == 0 {
+            return (zero, false);
         }
-        let (mut y0, mut area, mut prev) = (1.0, 0.0, core);
+        let (mut y0, mut area, mut prev) = (N::over(1, 1), zero, core);
         for (k, &site) in path.iter().enumerate() {
             // integrate.c:18-24: a gap over --max-gap in the support.
             if prm.gaps.crosses(p.pos[prev], p.pos[site]) {
                 return (area, true);
             }
             // :25-27: the step capped at the gap scale (Mb).
-            let dx = (p.coord[site] - p.coord[prev])
-                .abs()
-                .min(prm.gaps.scale_bp() / 1e6);
+            let gap = p.pos[site].abs_diff(p.pos[prev]) as u128;
+            let dx = N::over(gap.min(prm.gaps.scale_bp() as u128), 1_000_000);
             for (key, h) in keys.iter_mut().zip(haps.clone()) {
                 key.push(symbol(site, h));
             }
             // calc_ehhs.c:30 and :61-62, then the stop at :71-78.
-            let y = homozygosity(&keys) / focal;
-            if y <= prm.cutoff {
+            let sum = agree(&keys);
+            let n = haps.len();
+            if homozygosity(sum, n) / homozygosity(focal, n) <= prm.cutoff {
                 // integrate.c:32: down to 0 from y0, the area above the floor.
-                area += dx * (y0 - floor) * (y0 - floor) / (2.0 * y0);
+                area = area + half * dx * (y0 - floor) * (y0 - floor) / y0;
                 return (area, false);
             }
-            area += dx * ((y0 + y) / 2.0 - floor);
+            let y = N::over(sum, focal);
+            area = area + dx * (half * (y0 + y) - floor);
             (y0, prev) = (y, site);
             let reached = match prm.extend {
                 Reach::Bp(bp) => p.pos[site].abs_diff(p.pos[core]) >= bp,
@@ -618,13 +766,7 @@ pub fn brute_rsb(p: &Panel, prm: &RsbParams) -> Vec<Locus> {
             // Unphased, a core where every individual has one genotype is
             // not scored (xpihh.cpp:716-724).
             if prm.unphased && (0..m).all(|i| symbol(c, i) == symbol(c, 0)) {
-                return Locus {
-                    ihh1_left: 0.0,
-                    ihh1_right: 0.0,
-                    ihh0_left: 0.0,
-                    ihh0_right: 0.0,
-                    truncated: false,
-                };
+                return Locus::default();
             }
             let right: Vec<usize> = (c + 1..p.nsites()).collect();
             let left: Vec<usize> = (0..c).rev().collect();
@@ -633,10 +775,10 @@ pub fn brute_rsb(p: &Panel, prm: &RsbParams) -> Vec<Locus> {
             let (r0, rt0) = one_side(c, split..m, &right);
             let (l0, lt0) = one_side(c, split..m, &left);
             Locus {
-                ihh1_left: l1,
-                ihh1_right: r1,
-                ihh0_left: l0,
-                ihh0_right: r0,
+                ihh1_left: l1.nearest(),
+                ihh1_right: r1.nearest(),
+                ihh0_left: l0.nearest(),
+                ihh0_right: r0.nearest(),
                 truncated: rt1 || lt1 || rt0 || lt0,
             }
         })
@@ -717,122 +859,78 @@ pub fn brute_ihh12(p: &Panel, prm: &Ihh12Params) -> Vec<Locus> {
 }
 
 /// Unphased iHS / nSL as selscan 3.2.0's loop reads (stats/ihs.cpp:73-428),
-/// step by step, groups by hashing each individual's genotypes from the core
-/// on.
+/// step by step and in fractions, groups by hashing each individual's
+/// genotypes from the core on.
 /// The locus as `scan` gives it: iHH2, ciHH2 in `ihh1_*`, iHH0, ciHH0 in
 /// `ihh0_*`, each the sum of both sides (in `_left`; `_right` the
 /// complement).
-pub fn brute_unphased(p: &Panel, prm: &crate::integrate::unphased::UnphasedParams) -> Vec<Locus> {
-    use crate::integrate::unphased::{genotype, genotype_counts};
+pub fn brute_unphased(p: &Panel, prm: &UnphasedParams) -> Vec<Locus> {
     let n = p.m / 2;
-    let tw = |x: u64| hom_term(x as usize, prm.alt); // selscan's twice_num_pair_or_square
-    // -> (iHH0, ciHH0, iHH2, ciHH2), or None when not written.
+    // The sides' iHH0, ciHH0, iHH2, ciHH2, or None when not written.
     let one_side = |core: usize, path: Vec<usize>| -> Option<[f64; 4]> {
-        let nc = genotype_counts(p, core).map(|x| x as u64);
-        if nc.contains(&(n as u64)) || nc[1] as f64 / n as f64 > 1.0 - prm.maf {
+        let nc = genotype_counts(p, core).map(|x| x as usize);
+        if nc.contains(&n) || nc[1] as f64 / n as f64 > 1.0 - prm.maf {
             return None;
         }
-        // Classes 0 and 2 as indices 0 and 1.
-        let cls = [0usize, 2];
-        let norm = cls.map(|k| tw(nc[k]));
-        let norm_not = cls.map(|k| tw(n as u64 - nc[k]));
-        let mut curr = norm;
-        let mut prev = [1.0f64; 2];
-        let mut prev_c = [1.0f64; 2];
-        let (mut ihh, mut cihh) = ([0.0f64; 2], [0.0f64; 2]);
-        let mut keys: Vec<Vec<u8>> = (0..n).map(|i| vec![genotype(p, core, i)]).collect();
+        // Classes 0 and 2 and their complements, as indices 0 to 3, and
+        // selscan's twice_num_pair_or_square of each: 0 for one that has no
+        // EHH.
+        let of = |i: usize, genotype: u8| match i {
+            0 | 2 => genotype as usize == i,
+            _ => genotype as usize != i - 1,
+        };
+        let size = [nc[0], n - nc[0], nc[2], n - nc[2]];
+        let norm = size.map(|n| whole_term(n, prm.alt));
+        let mut prev = [Frac::ONE; 4];
+        let mut ihh = [Frac::ZERO; 4];
+        let mut keys: Vec<Key> = (0..n).map(|i| vec![genotype(p, core, i)]).collect();
         let mut last = core;
-        let mut path = path.into_iter();
-        loop {
-            // A class of fewer than two has no EHH; selscan 3.2.0 tests its
-            // prev_ehh, 1 before the first step and 0 after.
-            let ehh = |j: usize| {
-                if norm[j] == 0.0 {
-                    prev[j]
-                } else {
-                    curr[j] / norm[j]
-                }
-            };
-            if !prm.nsl && (0..2).all(|j| ehh(j) <= prm.cutoff) {
-                break;
-            }
-            let Some(site) = path.next() else {
-                if prm.gaps.trunc_ok() {
-                    break;
-                }
+        for (k, site) in path.into_iter().enumerate() {
+            let gaps = &prm.gaps;
+            if gaps.crosses(p.pos[last], p.pos[site]) {
                 return None;
-            };
-            let gap = p.pos[site].abs_diff(p.pos[last]);
-            let scale = (prm.gaps.scale_bp() / gap as f64).min(1.0);
+            }
             let d = if prm.nsl {
-                scale
+                step_in_sites(p, gaps, last, site)
             } else {
-                (p.coord[site] - p.coord[last]).abs() * scale
+                step_in_mb(p, gaps, last, site)
             };
-            if prm.gaps.max_gap().is_some_and(|g| gap > g) {
-                return None;
-            }
             last = site;
             // A site where every individual has one genotype splits no group
             // and is otherwise an ordinary step (selscan 3.2.0, B42).
             for (i, key) in keys.iter_mut().enumerate() {
                 key.push(genotype(p, site, i));
             }
-            let mut groups: HashMap<&[u8], u64> = HashMap::new();
-            for key in &keys {
-                *groups.entry(key.as_slice()).or_default() += 1;
-            }
-            let (mut e, mut ce) = ([0.0f64; 2], [0.0f64; 2]);
-            for (key, &size) in &groups {
-                let g = tw(size);
-                match key[0] {
-                    0 => {
-                        e[0] += g;
-                        ce[1] += g;
-                    }
-                    1 => {
-                        ce[0] += g;
-                        ce[1] += g;
-                    }
-                    _ => {
-                        e[1] += g;
-                        ce[0] += g;
-                    }
-                }
-            }
-            for j in 0..2 {
-                if prev[j] > prm.cutoff || prm.nsl {
-                    curr[j] = e[j];
-                    if norm[j] != 0.0 {
-                        ihh[j] += (curr[j] / norm[j] + prev[j]) * 0.5 * d;
-                        prev[j] = curr[j] / norm[j];
+            let groups = groups(&keys);
+            for i in 0..4 {
+                // A class's own curve is frozen at the cutoff; one without an
+                // EHH goes from 1 to 0 at its first step.
+                let own = i % 2 == 0;
+                if !own || prm.nsl || prev[i].nearest() > prm.cutoff {
+                    let mine = groups.iter().filter(|(key, _)| of(i, key[0]));
+                    let sum = mine.map(|(_, &g)| whole_term(g, prm.alt)).sum();
+                    let now = if norm[i] > 0 {
+                        Frac::new(sum, norm[i])
                     } else {
-                        ihh[j] += prev[j] * 0.5 * d;
-                        prev[j] = 0.0;
-                    }
-                }
-                if norm_not[j] != 0.0 {
-                    cihh[j] += (ce[j] / norm_not[j] + prev_c[j]) * 0.5 * d;
-                    prev_c[j] = ce[j] / norm_not[j];
-                } else {
-                    cihh[j] += prev_c[j] * 0.5 * d;
-                    prev_c[j] = 0.0;
+                        Frac::ZERO
+                    };
+                    ihh[i] += trapezoid(prev[i], now, d);
+                    prev[i] = now;
                 }
             }
-            if groups.len() == n {
-                break;
-            }
-            let steps = path_len(core, site);
             let reached = match prm.extend {
-                crate::integrate::Reach::Bp(bp) => p.pos[site].abs_diff(p.pos[core]) >= bp,
-                crate::integrate::Reach::Sites(k) => steps >= k,
+                Reach::Bp(bp) => p.pos[site].abs_diff(p.pos[core]) >= bp,
+                Reach::Sites(sites) => k + 1 >= sites,
                 _ => false,
             };
-            if reached {
-                break;
+            // The last is tested at the top of selscan's loop: before the
+            // sequence end and the next gap.
+            let decayed = |i: usize| !prm.nsl && prev[i].nearest() <= prm.cutoff;
+            if groups.len() == n || reached || decayed(0) && decayed(2) {
+                return Some(ihh.map(Frac::nearest));
             }
         }
-        Some([ihh[0], cihh[0], ihh[1], cihh[1]])
+        prm.gaps.trunc_ok().then(|| ihh.map(Frac::nearest))
     };
     (0..p.nsites())
         .map(|c| {
@@ -853,11 +951,6 @@ pub fn brute_unphased(p: &Panel, prm: &crate::integrate::unphased::UnphasedParam
             }
         })
         .collect()
-}
-
-/// Sites from `core` to `site`, as selscan's |i - locus|.
-fn path_len(core: usize, site: usize) -> usize {
-    core.abs_diff(site)
 }
 
 /// `--density-norm`'s score for each locus of one chromosome, by its
