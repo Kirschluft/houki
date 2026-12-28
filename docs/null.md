@@ -57,7 +57,9 @@ settings, and that record is what the next step follows.
 
 Give the script the VCF, the directory of your scan (`--scan-output`), and
 what the simulation itself needs: a demography (`--demes`), a mutation rate
-(`--mu`) and a recombination rate (`--rec`) or map (`--map`).
+(`--mu`) and a recombination rate (`--rec`) or map (`--map`). The script
+runs houki itself, so houki has to be on your `PATH` or be given with
+`--houki PATH`.
 
 ```sh
 simnull.py --vcf flock.vcf.gz --demes flock.yaml --mu 1.91e-9 --rec 2.1e-8 \

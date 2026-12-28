@@ -79,6 +79,9 @@ every benchmark, measured again after the changes below.
   haplotypes with a reach of 5 Mb scans in less than half the time. On
   very long curves that is up to about 700 MB at 44 tasks.
 - Normalisation counts the extreme loci while it writes the rows.
+- `scripts/simnull.py` computes the errors of its cutoffs from one sort of
+  the pooled values, so the last step of a run with many regions no longer
+  takes longer than its scans. The cutoffs and errors are unchanged.
 - On x86-64 a build from a checkout starts every loop at a multiple of 64
   bytes (`.cargo/config.toml`), and so do the release binaries. The scan
   by groups of haplotypes has loops of about 34 bytes, and where a build
@@ -133,6 +136,20 @@ every benchmark, measured again after the changes below.
 - `--recommended` in `--houki-args` of `scripts/simnull.py`, given without a
   settings record, now reaches the normalisation of the simulated regions.
   Before, only their scans had it.
+- `scripts/simnull.py` reuses the regions in `--out` when `--houki-args`
+  differs only in options that `houki norm` alone reads, such as
+  `--win-rank`, and normalises them again. Before, it stopped.
+- `scripts/simnull.py` names the `houki norm` command that writes a missing
+  window file, writes no `windows.tsv` when no statistic has one, and removes
+  the `windows.tsv` an earlier run left in `--out`. It names the parts of a
+  split scan that have no window file while others have one, and says when
+  `--no-windows` in `--houki-args` leaves the null without windows.
+- `scripts/simnull.py` says why the raw measures of your panel and of the
+  null could not be compared.
+- `scripts/simnull.py` simulates the same regions from the same `--seed` for
+  a model with a population split that `--demes` or `--profile` gives it,
+  the chicken profile among them. Before, two runs could differ under
+  `--model fast`.
 
 ## [1.3.0] - 2026-12-26
 

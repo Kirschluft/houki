@@ -45,6 +45,9 @@ import time
 import numpy as np
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "bench"))
+import machine  # noqa: E402
+
 SCRIPT = REPO / "scripts" / "simnull.py"
 KGP = REPO / "data/bench/1kGP"
 DECODE = REPO / "bench/results/rec/rec_real/x7/decode_chr22.map"
@@ -372,6 +375,7 @@ def null_case(root: pathlib.Path, binary: str, name: str, spec: dict, threads: i
         out.mkdir(parents=True, exist_ok=True)
         cmd = [shutil.which("time") or "/usr/bin/time", "-v",
                "-o", str(out / "time.txt")] + cmd
+        machine.flush_disk()
     t0 = time.time()
     r = subprocess.run(cmd, capture_output=True, text=True)
     out.mkdir(parents=True, exist_ok=True)

@@ -171,6 +171,32 @@ def the_report_names_the_share_of_rows():
         assert said == want, said
 
 
+def a_timed_run_starts_from_a_flushed_disk():
+    """A timed case is timed like every other timing script of the
+    repository. Nothing is run or timed here."""
+    calls: list = []
+    real_run, machine = E.subprocess.run, getattr(E, "machine", None)
+    flush = machine.flush_disk if machine else None
+
+    def fake_run(cmd, **kw):
+        calls.append("run")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    E.subprocess.run = fake_run
+    if machine:
+        machine.flush_disk = lambda: calls.append("flush")
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            for timed, want in ((True, ["flush", "run"]), (False, ["run"])):
+                calls.clear()
+                E.null_case(pathlib.Path(d), "houki", f"c{timed}", {"args": []}, 1, timed=timed)
+                assert calls == want, (timed, calls)
+    finally:
+        E.subprocess.run = real_run
+        if machine:
+            machine.flush_disk = flush
+
+
 def main():
     binary = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / "target/release/houki")
     tests = [
@@ -179,6 +205,7 @@ def main():
         the_raw_measures_are_read_per_statistic,
         the_moments_are_taken_per_frequency_bin,
         the_report_names_the_share_of_rows,
+        a_timed_run_starts_from_a_flushed_disk,
         lambda: the_stages_run_a_small_case_and_resume(binary),
     ]
     for t in tests:

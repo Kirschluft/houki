@@ -907,6 +907,20 @@ def population_samples(args: argparse.Namespace, records: list) -> list[str]:
 # --- the demography and the recombination -------------------------------------
 
 
+def from_demes(graph):
+    """msprime's demography of a demes graph, with the demes of every split
+    in the model's own order of populations. msprime lists them in the order
+    of a Python set, which changes from one interpreter to the next, and the
+    trees of its SMCK model follow that order, so a seed would not repeat."""
+    msprime = need("msprime")
+
+    dem = msprime.Demography.from_demes(graph)
+    for event in dem.events:
+        if isinstance(event, msprime.demography.PopulationSplit):
+            event.derived = sorted(event.derived, key=lambda d: dem[d].id)
+    return dem
+
+
 def load_demography(p: dict) -> tuple:
     """(msprime.Demography, the demes it holds, mu, how each was chosen)."""
     msprime = need("msprime")
@@ -922,7 +936,7 @@ def load_demography(p: dict) -> tuple:
 
         prof = PROFILES[p["profile"]]
         graph = demes.loads(prof["demes"])
-        dem = msprime.Demography.from_demes(graph)
+        dem = from_demes(graph)
         chosen["demography"] = f"--profile {p['profile']}: {prof['about']}"
         if mu is None:
             mu, chosen["mu"] = prof["mu"], f"the {p['profile']} profile's rate"
@@ -931,7 +945,7 @@ def load_demography(p: dict) -> tuple:
 
         try:
             graph = demes.load(p["demes"])
-            dem = msprime.Demography.from_demes(graph)
+            dem = from_demes(graph)
         except Exception as e:  # the libraries raise many kinds
             raise Fail(f"--demes {p['demes']}: not a demes model ({type(e).__name__}: "
                        f"{' '.join(str(e).split())})") from None
@@ -1576,6 +1590,42 @@ def window_values(path: pathlib.Path, stat: str) -> dict:
     return out
 
 
+def leave_one_out(parts: list, rate: float):
+    """np.quantile(pooled values without parts[i], 1 - rate) for every i, from
+    one sort of the pool and one of each part."""
+    np = need("numpy")
+
+    pool = np.sort(np.concatenate(parts))
+    nans = np.isnan(pool).sum()
+    loo = np.empty(len(parts))
+    for i, part in enumerate(parts):
+        part = np.sort(part)
+        m = len(pool) - len(part)
+        if nans > np.isnan(part).sum():
+            loo[i] = np.nan
+            continue
+
+        def kth(k):
+            # The smallest pooled value that k + 1 of the other parts' values
+            # do not exceed.
+            lo, hi = 0, len(pool) - 1
+            while lo < hi:
+                mid = (lo + hi) // 2
+                v = pool[mid]
+                if pool.searchsorted(v, "right") - part.searchsorted(v, "right") > k:
+                    hi = mid
+                else:
+                    lo = mid + 1
+            return pool[lo]
+
+        at = (m - 1) * (1 - rate)
+        k = int(at)
+        a, b, t = kth(k), kth(min(k + 1, m - 1)), at - k
+        # numpy's _lerp, which works from the nearer end, to the same float.
+        loo[i] = a + (b - a) * t if t < 0.5 else b - (b - a) * (1 - t)
+    return loo
+
+
 def cutoff(parts: list, rate: float) -> tuple[float, float, int]:
     """The 1 - rate quantile of the pooled values, with the jackknife error
     over the replicates."""
@@ -1588,8 +1638,7 @@ def cutoff(parts: list, rate: float) -> tuple[float, float, int]:
     q = float(np.quantile(x, 1 - rate))
     se = float("nan")
     if len(parts) > 1:
-        loo = np.array([np.quantile(np.concatenate(parts[:i] + parts[i + 1:]), 1 - rate)
-                        for i in range(len(parts))])
+        loo = leave_one_out(parts, rate)
         k = len(parts)
         se = float(np.sqrt((k - 1) / k * ((loo - loo.mean()) ** 2).sum()))
     return q, se, len(x)
@@ -1649,7 +1698,7 @@ def thinning_advice(cfg: dict, st: str) -> str:
     if not cfg["thin"]:
         return 'See docs/null.md, "Limits".'
     reason = [s for s in cfg.get("stats") or [] if s in DENSITY_STATS]
-    if reason and st not in DENSITY_STATS:
+    if cfg["thin_by_stats"] and st not in DENSITY_STATS:
         return (f"The regions were thinned because {listed(reason)} depends on the marker "
                 f"density, and {st} is thinned with it. A null of {st} without it, which "
                 '--stats and another --out give, is not thinned (docs/null.md, "Limits").')
@@ -1913,7 +1962,7 @@ def scan_parts(root: str, stat: str, population: str | None = None) -> dict:
         mine = record_parts(d, rec, stat)
         if not mine:
             continue
-        scored = [rec["statistics"][stat].get(k) for k in SCORED]
+        scored = [part_settings(rec["statistics"][stat], k) for k in SCORED]
         if lead is None:
             lead = scored
         if scored != lead:
@@ -2285,7 +2334,14 @@ def compare_fit(cfg: dict, prefixes: list, log) -> None:
         panel = raw_median(mine, st)
         null = raw_median(files, st)
         if panel is None or null is None or null <= 0:
-            log(f"  {st}: the {measure} of both sides could not be compared")
+            columns = " and ".join(RAW[st][0])
+            if panel is None or null is None:
+                side = "your panel's" if panel is None else "the simulated regions'"
+                reason = (f"{side} files hold no value of it (no column {columns}, or no row "
+                          "with a number in it)")
+            else:
+                reason = f"its median in the null is {null:g}, so there is no factor to it"
+            log(f"  {st}: the {measure} of both sides could not be compared, because {reason}")
             continue
         ratio = panel / null
         said = (f"{st}: the median {measure} is {panel:.5g} in your panel and {null:.5g} "
@@ -2304,11 +2360,56 @@ def compare_fit(cfg: dict, prefixes: list, log) -> None:
             " recombination rates.")
 
 
-def write_windows(path: pathlib.Path, cfg: dict, scores: dict, log) -> None:
+def what_writes_windows(cfg: dict, st: str) -> str:
+    """What to do where no part of your own scan of a statistic has a window
+    file."""
+    found = scan_parts(cfg["scan_output"], st, cfg.get("population"))
+    outs = [pathlib.Path(cfg["scan_output"]) / name for name in found["outs"]]
+    entry = record_entry(cfg["scan_output"], st, cfg.get("population")) or {}
+    houki = cfg.get("houki") or "houki"
+    if outs and entry.get("norm_args") is not None and all(f.exists() for f in outs):
+        args = drop_args(entry["norm_args"], {"--no-windows"}, cfg.get("norm_takes") or {})
+        return ("This command writes one, and a further run of this script reads it.\n      "
+                + shlex.join([houki, "norm", STATS[st]["norm"], "--files", *map(str, outs),
+                              *without_defaults(args, houki)]))
+    return (f"`houki norm {STATS[st]['norm']} --files ...` on its outputs, without "
+            "--no-windows, writes one")
+
+
+def write_windows(path: pathlib.Path, cfg: dict, scores: dict, log) -> bool:
     """Every window of your own scan with the share of neutral windows that
     score as high (the empirical p of the simulated null)."""
     np = need("numpy")
 
+    stats = cfg["stats"]
+    # H12 writes its windows itself, so --no-windows leaves it those.
+    no_null = ([st for st in stats if STATS[st]["norm"]]
+               if "--no-windows" in (cfg.get("houki_args_list") or []) else [])
+    if no_null:
+        stats = [st for st in stats if st not in no_null]
+        log(f"  {listed(no_null)}: no window of your scan gets a p, because the null has no "
+            "windows: --no-windows reached the scans of its regions"
+            + ("" if stats else f", and {path.name} is not written")
+            + ". Run again without it in --houki-args, which keeps the regions.")
+        if not stats:
+            return False
+    found = {}
+    for st in stats:
+        read = scan_parts(cfg["scan_output"], st, cfg.get("population"))
+        found[st] = [w for _, w in read["parts"] if w is not None]
+        if not found[st]:
+            log(f"  {st}: no window file in --scan-output, skipped. "
+                + what_writes_windows(cfg, st))
+        elif len(found[st]) < len(read["parts"]):
+            without = [name for name, (_, w) in zip(read["outs"], read["parts"]) if w is None]
+            named = (listed(without) if len(without) <= 3
+                     else f"{', '.join(without[:3])} and {len(without) - 3} more")
+            log(f"  {st}: no window file for {len(without)} of the {len(read['parts'])} parts "
+                f"of your scan ({named}), so {path.name} does not hold their windows. "
+                + what_writes_windows(cfg, st))
+    if not any(found.values()):
+        log(f"  {path.name} is not written, because no statistic has a window file")
+        return False
     with open(path, "w") as fh:
         fh.write("# p is the share of the null's windows that reach this window's value,\n"
                  "# as (1 + as high) / (1 + null windows). Windows overlap and are\n"
@@ -2316,11 +2417,8 @@ def write_windows(path: pathlib.Path, cfg: dict, scores: dict, log) -> None:
                  "# ranked is yes in the rows of the measure that ranks the windows of\n"
                  "# your own scan.\n")
         fh.write("statistic\tchr\tstart\tend\tn_snps\tmeasure\tvalue\tp\tranked\n")
-        for st in cfg["stats"]:
-            files_read = scan_files(cfg["scan_output"], st, cfg.get("population"))
-            wins = [w for _, w in files_read if w is not None]
+        for st, wins in found.items():
             if not wins:
-                log(f"  {st}: no window file in --scan-output, skipped")
                 continue
             reals = [window_values(part, st) for part in wins]
             ranked = ranked_measure(cfg, st)
@@ -2351,6 +2449,7 @@ def write_windows(path: pathlib.Path, cfg: dict, scores: dict, log) -> None:
                         fh.write(f"{st}\t{chrom}\t{start}\t{end}\t{n}\t{measure}\t"
                                  f"{value:.6f}\t{p:.6g}\t"
                                  + ("yes" if ranks_them(ranked, measure) else "no") + "\n")
+    return True
 
 
 # --- putting the settings together --------------------------------------------
@@ -2505,6 +2604,8 @@ def resolve(args: argparse.Namespace) -> tuple[dict, dict]:
     if len(counts) != len(sampled):
         raise Fail(f"--samples gives {len(counts)} counts for {len(sampled)} demes")
     cfg["sample_counts"] = counts
+    # Whether the statistics asked for the thinning, not you.
+    cfg["thin_by_stats"] = cfg["thin"] is None and any(s in DENSITY_STATS for s in stats)
     if cfg["thin"] is None:
         cfg["thin"] = any(s in DENSITY_STATS for s in stats)
         chosen["thin"] = (f"on, because {', '.join(s for s in stats if s in DENSITY_STATS)} "
@@ -2778,6 +2879,16 @@ def written_settings(cfg: dict) -> dict:
 INPUT_FILES = ("demes", "map", "pop", "ref_pop", "pops")
 
 
+def scan_only(houki: str, raw) -> list[str]:
+    """--houki-args without the options `houki norm` alone reads, which decide
+    nothing about the regions or their scans. --layout, --recommended, --log,
+    --threads and the statistics are read by the scans too, so they stay."""
+    takes = houki_options(houki, ["norm"])
+    scans = {"--layout", "--recommended", "--log", "--threads",
+             *(flag for st in STATS.values() for flag in st["flags"])}
+    return drop_args(arg_words(raw), set(takes) - scans, takes)
+
+
 def fingerprints(cfg: dict) -> dict:
     """What a run's inputs held: the sha256 of every file among INPUT_FILES
     that was given, and houki's version."""
@@ -2814,6 +2925,10 @@ def reusable(out: pathlib.Path, cfg: dict, log) -> bool:
     was = record.get("settings", {})
     now = written_settings(cfg)
     differ = [k for k in REGION_SETTINGS if was.get(k) != now.get(k)]
+    # The regions are normalised again by every run.
+    if "houki_args" in differ and (scan_only(cfg["houki"], was.get("houki_args"))
+                                   == scan_only(cfg["houki"], now.get("houki_args"))):
+        differ.remove("houki_args")
     if differ:
         raise Fail(
             f"{out} holds regions simulated with other settings ("
@@ -2901,6 +3016,8 @@ def main(argv: list[str]) -> int:
         prefixes = sorted(run_pool(cfg, log))
         log(f"  {time.time() - t0:.0f} s for the regions and their scans")
         rows_lost(cfg, [f"{p}.rows.json" for p in prefixes], "the regions", log)
+    # An earlier run's table would be read as this normalisation's.
+    (out / "windows.tsv").unlink(missing_ok=True)
     log("normalising every region together, as houki norm does over a genome")
     scores = normalise(cfg, prefixes, log)
     rows = cutoff_rows(cfg, scores)
@@ -2915,11 +3032,12 @@ def main(argv: list[str]) -> int:
         said = set_by_the_sparsest(cfg, st, counts)
         if said:
             log(said)
+    wrote_windows = False
     if cfg.get("scan_output"):
         log("comparing your own windows with the null")
         compare_settings(cfg, prefixes, log)
         compare_fit(cfg, prefixes, log)
-        write_windows(out / "windows.tsv", cfg, scores, log)
+        wrote_windows = write_windows(out / "windows.tsv", cfg, scores, log)
     (out / "params.json").write_text(json.dumps(
         {"simnull": VERSION, "settings": written_settings(cfg), "inputs": cfg["inputs"],
          "chosen": chosen, "panel": {k: v for k, v in cfg["facts"].items() if k != "density"},
@@ -2929,7 +3047,7 @@ def main(argv: list[str]) -> int:
         {"simnull": VERSION, "settings": written_settings(cfg), "inputs": cfg["inputs"],
          "finished": True}, indent=1) + "\n")
     log(f"wrote {out}/cutoffs.tsv, params.json"
-        + (", windows.tsv" if cfg.get("scan_output") else "") + " and simnull.log")
+        + (", windows.tsv" if wrote_windows else "") + " and simnull.log")
     (out / "simnull.log").write_text("\n".join(lines) + "\n")
     return 0
 

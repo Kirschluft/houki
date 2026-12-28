@@ -9,6 +9,7 @@ the parameter round trip, and one small run from end to end. Runs in
 
 import importlib.util
 import json
+import os
 import pathlib
 import shlex
 import shutil
@@ -445,8 +446,11 @@ def the_windows_beyond_a_cutoff_are_placed_by_their_locus_count():
 def a_cutoff_set_by_the_sparsest_windows_is_named():
     """At least five windows beyond a cutoff and nine in ten of them among the
     sparsest: one warning per statistic, which names the measures."""
-    def said(thin=True, tenth=100, stat="ihh12", stats=("ihs", "ihh12"), **counts):
-        return S.set_by_the_sparsest({"thin": thin, "stats": list(stats)}, stat, {
+    def said(thin=True, tenth=100, stat="ihh12", stats=("ihs", "ihh12"), asked=False,
+             **counts):
+        cfg = {"thin": thin, "stats": list(stats),
+               "thin_by_stats": thin and not asked and "ihh12" in stats}
+        return S.set_by_the_sparsest(cfg, stat, {
             m: {"beyond": k, "sparsest": s, "tenth": tenth, "windows": 1000}
             for m, (s, k) in counts.items()})
 
@@ -476,10 +480,12 @@ def a_cutoff_set_by_the_sparsest_windows_is_named():
     assert "thinned because ihh12 depends on the marker density" in with_it, with_it
     assert "--stats" in with_it and "--out" in with_it, with_it
     assert 'docs/null.md, "Limits"' in with_it and ";" not in with_it, with_it
-    # Where no statistic of the run depends on the density, the thinning was
-    # asked for, and leaving it out is the advice again.
-    asked = said(stat="ihs", stats=("ihs", "nsl"), mean_score=(10, 10))
-    assert "--no-thin with another --out" in asked, asked
+    # Where the thinning was asked for, leaving it out is the advice, whether
+    # or not a statistic of the run depends on the density.
+    for stats in (("ihs", "nsl"), ("ihs", "ihh12")):
+        asked = said(stat="ihs", stats=stats, asked=True, mean_score=(10, 10))
+        assert "--no-thin with another --out" in asked, asked
+        assert "because" not in asked, asked
     # Where many windows tie at the fewest loci, the group that takes them all
     # in is no tenth, and most windows beyond a cutoff lie in it by chance.
     assert said(tenth=250, mean_score=(10, 10)) is not None
@@ -487,6 +493,88 @@ def a_cutoff_set_by_the_sparsest_windows_is_named():
     # Regions that were not thinned have no thinning to leave out.
     whole = said(thin=False, mean_score=(10, 10))
     assert "thin" not in whole and 'docs/null.md, "Limits"' in whole, whole
+
+
+def the_run_records_who_asked_for_the_thinning(binary):
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=20, rows=3000, missing=0.0, gq=(99,))
+        (d / "const.yaml").write_text(CONST)
+
+        def cfg(stats, *args):
+            return S.resolve(S.parser().parse_args(
+                ["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                 "--rec", "1e-8", "--out", str(d / "null"), "--houki", binary,
+                 "--length", "1000000", "--replicates", "2", "--stats", stats, *args]))[0]
+
+        for stats, args, thin, by_stats in (("ihs,ihh12", (), True, True),
+                                            ("ihs,ihh12", ("--thin",), True, False),
+                                            ("ihs", (), False, False),
+                                            ("ihs", ("--thin",), True, False)):
+            got = cfg(stats, *args)
+            assert (got["thin"], got["thin_by_stats"]) == (thin, by_stats), (stats, args)
+
+
+def jackknife_pools():
+    """Named lists of parts for the jackknife, with what makes order statistics
+    hard: repeats, a part that holds every copy of a value, parts of one value."""
+    rng = np.random.default_rng(17)
+    for k in (2, 3, 10, 40):
+        for digits in (2, 6):
+            sizes = rng.integers(1, 5001, k)
+            sizes[0], sizes[-1] = 1, 5000
+            yield (f"{k} parts, {digits} decimals",
+                   [np.round(rng.normal(size=n), digits) for n in sizes])
+    # Unrounded values: the two neighbours of a quantile differ, so the last
+    # bit of the interpolation shows.
+    for k in (40, 200):
+        yield (f"{k} parts, unrounded",
+               [rng.normal(size=n) for n in rng.integers(1, 200, k)])
+    # The largest value is in one part only, often enough to be the quantile.
+    top = [np.round(rng.random(n), 2) for n in (900, 1100, 700)]
+    top[1][:80] = 7.0
+    yield "one part holds every copy of the largest value", top
+    yield "one value each", [np.round(rng.normal(size=1), 2) for _ in range(40)]
+    yield "one value each, two parts", [np.array([1.5]), np.array([-0.25])]
+    yield "all values equal", [np.full(n, 0.3) for n in (1, 7, 1200, 3000)]
+    # The shares of extreme loci of windows: mostly exact 0.0, some exact 1.0.
+    for k in (3, 40):
+        shares = []
+        for n in rng.integers(20, 400, k):
+            loci = rng.integers(1, 40, n)
+            hit = rng.binomial(loci, rng.choice([0.0, 0.02, 1.0], n, p=[0.9, 0.095, 0.005]))
+            shares.append(hit / loci)
+        yield f"shares of extreme loci, {k} parts", shares
+    # np.quantile is nan where a value is.
+    yield "a nan in one part", [np.array([1.0, np.nan]), np.arange(50.0), np.arange(9.0)]
+
+
+def the_jackknife_is_the_quantile_without_each_part():
+    """`cutoff` finds the quantile without each region from order statistics,
+    and gives the floats that np.quantile of the remaining values gives."""
+    def reference(parts, rate):
+        x = np.concatenate(parts)
+        loo = np.array([np.quantile(np.concatenate(parts[:i] + parts[i + 1:]), 1 - rate)
+                        for i in range(len(parts))])
+        k = len(parts)
+        se = float(np.sqrt((k - 1) / k * ((loo - loo.mean()) ** 2).sum()))
+        return float(np.quantile(x, 1 - rate)), loo, se, len(x)
+
+    for name, parts in jackknife_pools():
+        for rate in S.LEVELS:
+            q, loo, se, n = reference(parts, rate)
+            got = S.leave_one_out(parts, rate)
+            assert np.array_equal(got, loo, equal_nan=True), (
+                name, rate, np.flatnonzero(got != loo), (got - loo)[got != loo])
+            assert np.array_equal(S.cutoff(parts, rate), (q, se, n), equal_nan=True), (
+                name, rate, S.cutoff(parts, rate), (q, se, n))
+    # Empty parts are dropped, one part has no error and no parts no cutoff.
+    assert S.cutoff([np.arange(5.0), [], np.arange(3.0)], 0.01) == S.cutoff(
+        [np.arange(5.0), np.arange(3.0)], 0.01)
+    q, se, n = S.cutoff([np.arange(5.0), []], 0.01)
+    assert (q, n) == (float(np.quantile(np.arange(5.0), 0.99)), 5) and np.isnan(se)
+    assert np.isnan(S.cutoff([[], []], 0.01)[0]) and S.cutoff([], 0.01)[2] == 0
 
 
 def too_few_values_are_named_once_per_level():
@@ -1282,6 +1370,247 @@ def a_second_call_reuses_the_regions(binary):
         assert r.returncode == 2 and "no settings.json" in r.stderr, r.stderr
 
 
+def only_norm_options_reuse_the_regions(binary):
+    """An option `houki norm` alone reads changes nothing about the regions or
+    their scans, so the same --out takes it and normalises again. An option
+    the scans read still stops the run, and so does one both read."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=20, rows=3000, missing=0.0, gq=(99,))
+        (d / "const.yaml").write_text(CONST)
+        scan = d / "scan"
+        scan.mkdir()
+        houki_run(binary, str(vcf), "--ihs", "--out", str(scan / "panel"))
+        out = d / "null"
+        base = ["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                "--rec", "1e-8", "--stats", "ihs", "--out", str(out), "--houki", binary,
+                "--length", "1000000", "--replicates", "2", "--seed", "31", "--threads", "2"]
+        r = run(base + ["--scan-output", str(scan)])
+        assert r.returncode == 0, r.stderr
+        done = {p: p.stat().st_mtime_ns for p in (out / "sim").glob("*.DONE")}
+
+        def ranked():
+            _, rows = S.table(out / "windows.tsv")
+            return {row[5] for row in rows if row[8] == "yes"}
+
+        def null_windows():
+            return [S.table(p) for p in sorted((out / "sim").glob("*.windows"))]
+
+        assert ranked() == {"extreme_share"}
+        before = null_windows()
+        more = ["--houki-args", "--win-rank mean --winsize=50000"]
+        r = run(base + more)
+        assert r.returncode == 0 and "reusing the 2 regions" in r.stderr, r.stderr
+        assert all(p.stat().st_mtime_ns == t for p, t in done.items()), "regions remade"
+        # The old normalisation's windows are gone, and so is the windows.tsv
+        # of the old null, which this run without --scan-output does not write.
+        assert len(null_windows()) == 2 and null_windows() != before
+        assert not list((out / "sim").glob("*.100kb.windows"))
+        assert not (out / "windows.tsv").exists()
+        # And back, to options without any.
+        r = run(base + ["--scan-output", str(scan)])
+        assert r.returncode == 0 and "reusing the 2 regions" in r.stderr, r.stderr
+        assert null_windows() == before and ranked() == {"extreme_share"}
+        # A scan option stops the run, also beside a norm option, and so does
+        # --layout, which the scans and `houki norm` both read.
+        for args in ("--win-rank mean --cutoff 0.2", "--layout plain"):
+            r = run(base + ["--houki-args", args])
+            assert r.returncode == 2 and "other settings" in r.stderr, (args, r.stderr)
+            assert "houki_args" in r.stderr, r.stderr
+
+
+def a_record_without_the_rank_is_read_as_share():
+    """houki 1.3.0 wrote no `win_rank` and ranked by the share. Its parts and
+    a newer houki's are one scan."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+
+        def part(prefix, windows, stamp):
+            scan_of(d, prefix, vcf=f"{prefix}.vcf")
+            path = d / f"{prefix}.settings.json"
+            rec = json.loads(path.read_text())
+            rec["statistics"]["ihs"]["windows"] = windows
+            path.write_text(json.dumps(rec))
+            os.utime(path, (stamp, stamp))
+
+        part("old", {"winsize": 100000}, 1000)
+        part("new", {"winsize": 100000, "win_rank": "share"}, 2000)
+        assert parts_of(d) == ["new.ihs.out.100bins.norm", "old.ihs.out.100bins.norm"]
+        part("new", {"winsize": 100000, "win_rank": "mean"}, 2000)
+        assert S.scan_parts(str(d), "ihs")["left_out"] == ["old.ihs.out"]
+        # The older record leading.
+        part("new", {"winsize": 100000, "win_rank": "share"}, 500)
+        assert S.scan_parts(str(d), "ihs")["left_out"] == []
+
+
+def a_missing_window_file_says_what_writes_one(binary):
+    """A statistic of your scan without a window file is skipped with the
+    command that writes one, and where none has one there is no windows.tsv."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=20, rows=3000, missing=0.0, gq=(99,))
+        (d / "const.yaml").write_text(CONST)
+        scan = d / "scan"
+        scan.mkdir()
+        out = d / "null"
+        args = ["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                "--rec", "1e-8", "--out", str(out), "--houki", binary, "--length",
+                "1000000", "--replicates", "2", "--seed", "3", "--threads", "2",
+                "--scan-output", str(scan)]
+        houki_run(binary, str(vcf), "--ihs", "--winsize", "50000", "--out", str(scan / "panel"))
+        for f in scan.glob("*.windows"):
+            f.unlink()
+        out.mkdir()
+        r = run(args)
+        assert r.returncode == 0, r.stderr
+        said = r.stderr.splitlines()
+        at = next(i for i, s in enumerate(said) if s.startswith("  ihs: no window file"))
+        command = said[at + 1].strip()
+        assert command == (f"{binary} norm --ihs --files {scan / 'panel.ihs.out'} "
+                           "--winsize 50000"), command
+        assert "windows.tsv is not written" in r.stderr, r.stderr
+        assert not (out / "windows.tsv").exists()
+        wrote = next(s for s in said if s.startswith("wrote "))
+        assert "windows.tsv" not in wrote, wrote
+        done = subprocess.run(shlex.split(command), capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        r = run(args)
+        assert r.returncode == 0 and "windows.tsv" in r.stderr.splitlines()[-1], r.stderr
+        assert S.table(out / "windows.tsv")[1]
+        # A scan with --no-windows: the command leaves the option out, and an
+        # earlier run's table does not stay behind.
+        shutil.rmtree(scan)
+        scan.mkdir()
+        houki_run(binary, str(vcf), "--ihs", "--no-windows", "--out", str(scan / "panel"))
+        r = run(args)
+        assert r.returncode == 0, r.stderr
+        assert not (out / "windows.tsv").exists(), "an earlier run's table is left behind"
+        said = r.stderr.splitlines()
+        at = next(i for i, s in enumerate(said) if s.startswith("  ihs: no window file"))
+        command = said[at + 1].strip()
+        assert command == f"{binary} norm --ihs --files {scan / 'panel.ihs.out'}", command
+        done = subprocess.run(shlex.split(command), capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        r = run(args)
+        assert r.returncode == 0, r.stderr
+        assert S.table(out / "windows.tsv")[1]
+
+
+def parts_without_a_window_file_are_named(binary):
+    """A scan in parts where some have a window file and some have not: the
+    table holds the parts that have one, and the run names the others."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=20, rows=3000, missing=0.0, gq=(99,), chroms=tuple("12345"))
+        (d / "const.yaml").write_text(CONST)
+        scan = d / "scan"
+        scan.mkdir()
+        for c in "12345":
+            houki_run(binary, str(vcf), "--ihs", "--region", c, "--out", str(scan / f"c{c}"))
+        out = d / "null"
+        args = ["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                "--rec", "1e-8", "--stats", "ihs", "--out", str(out), "--houki", binary,
+                "--length", "1000000", "--replicates", "2", "--seed", "3", "--threads", "2",
+                "--scan-output", str(scan)]
+
+        def held():
+            return {row[1] for row in S.table(out / "windows.tsv")[1]}
+
+        def said():
+            r = run(args)
+            assert r.returncode == 0, r.stderr
+            lines = r.stderr.splitlines()
+            found = [i for i, s in enumerate(lines) if "ihs: no window file" in s]
+            assert len(found) <= 1, r.stderr
+            return (lines[found[0]], lines[found[0] + 1].strip()) if found else (None, None)
+
+        for f in scan.glob("c2.*.windows"):
+            f.unlink()
+        line, _ = said()
+        assert line and "for 1 of the 5 parts of your scan (c2.ihs.out)" in line, line
+        assert held() == set("1345"), held()
+        for c in "345":
+            for f in scan.glob(f"c{c}.*.windows"):
+                f.unlink()
+        line, command = said()
+        assert "for 4 of the 5 parts of your scan (c2.ihs.out, c3.ihs.out, c4.ihs.out "\
+            "and 1 more)" in line, line
+        assert held() == {"1"}, held()
+        done = subprocess.run(shlex.split(command), capture_output=True, text=True)
+        assert done.returncode == 0, (command, done.stderr)
+        assert said() == (None, None) and held() == set("12345"), held()
+
+
+def no_windows_in_the_scan_options_is_said(binary):
+    """--no-windows in --houki-args leaves the null without windows. The run
+    says so once and writes no table without a row in it."""
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        vcf = d / "panel.vcf"
+        panel_vcf(vcf, n=20, rows=3000, missing=0.0, gq=(99,))
+        (d / "const.yaml").write_text(CONST)
+        scan = d / "scan"
+        scan.mkdir()
+        houki_run(binary, str(vcf), "--ihs", "--nsl", "--h12", "--out", str(scan / "panel"))
+
+        def go(stats, name, *more):
+            r = run(["--vcf", str(vcf), "--demes", str(d / "const.yaml"), "--mu", "2.5e-8",
+                     "--rec", "1e-8", "--stats", stats, "--out", str(d / name), "--houki",
+                     binary, "--length", "1000000", "--replicates", "2", "--seed", "3",
+                     "--threads", "2", "--scan-output", str(scan), *more])
+            assert r.returncode == 0, r.stderr
+            return r.stderr.splitlines()
+
+        off = ("--houki-args", "--no-windows")
+        go("ihs,nsl", "null")
+        assert (d / "null" / "windows.tsv").exists()
+        said = go("ihs,nsl", "null", *off)
+        line = [s for s in said if "the null has no windows" in s]
+        assert len(line) == 1 and "ihs and nsl" in line[0], said
+        assert "--no-windows" in line[0] and "windows.tsv is not written" in line[0], line
+        assert not (d / "null" / "windows.tsv").exists()
+        wrote = next(s for s in said if s.startswith("wrote "))
+        assert "windows.tsv" not in wrote, wrote
+        assert {row[1] for row in S.table(d / "null" / "cutoffs.tsv")[1]} == {"locus"}
+        # H12 writes its windows itself and keeps them.
+        said = go("ihs,h12", "with_h12", *off)
+        line = [s for s in said if "the null has no windows" in s]
+        assert len(line) == 1 and "ihs" in line[0] and "not written" not in line[0], said
+        rows = S.table(d / "with_h12" / "windows.tsv")[1]
+        assert {row[0] for row in rows} == {"h12"}, rows[:3]
+        assert "windows.tsv" in said[-1], said[-1]
+        # As the line says, a run without it keeps the regions.
+        said = go("ihs,h12", "with_h12")
+        assert any("reusing the 2 regions" in s for s in said), said
+        assert not any("the null has no windows" in s for s in said), said
+        rows = S.table(d / "with_h12" / "windows.tsv")[1]
+        assert {row[0] for row in rows} == {"ihs", "h12"}
+
+
+def the_reason_for_no_comparison_is_named():
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        mine, sim = d / "mine", d / "sim"
+        mine.mkdir()
+        sim.mkdir()
+        cfg = {"scan_output": str(mine), "stats": ["ihs"]}
+
+        def said(panel, null, n_panel=200, n_null=200):
+            ihs_norm(mine / "panel.ihs.out.norm", panel, n=n_panel)
+            ihs_norm(sim / "r0000.ihs.out.norm", null, n=n_null)
+            lines: list = []
+            S.compare_fit(cfg, [str(sim / "r0000")], lines.append)
+            assert len(lines) == 1 and "could not be compared, because" in lines[0], lines
+            return lines[0].split("because ")[1]
+
+        assert said(0.01, 0.01, n_panel=0).startswith("your panel's files hold no value")
+        assert said(0.01, 0.01, n_null=0).startswith("the simulated regions' files hold no value")
+        assert said(0.01, 0.0).startswith("its median in the null is 0")
+
+
 def there_are_two_help_pages(binary):
     """A short page for -h and for no arguments at all, as houki prints, and
     a long one for --help. Both list every option, from one definition."""
@@ -1917,6 +2246,44 @@ def the_human_profile_is_stdpopsims_out_of_africa(binary):
             assert says in r.stderr, (says, r.stderr)
 
 
+def a_split_model_gives_the_same_region_under_every_hash_seed():
+    """msprime.Demography.from_demes lists the demes a split gives in the
+    order of a Python set, and the fast model's trees follow that order. The
+    script's own demography must not, or a seed does not repeat a run."""
+    build = {
+        "script": "import importlib.util as u\n"
+                  "s = u.spec_from_file_location('simnull', sys.argv[1])\n"
+                  "m = u.module_from_spec(s); s.loader.exec_module(m)\n"
+                  "d = m.load_demography({'demes': sys.argv[2], 'mu': 1e-8})[0]\n",
+        "from_demes": "import demes\n"
+                      "d = msprime.Demography.from_demes(demes.load(sys.argv[2]))\n",
+    }
+    tail = ("ts = msprime.sim_ancestry({'A': 20, 'B': 20}, demography=d, sequence_length=1e6,\n"
+            "                          recombination_rate=1e-8, model=msprime.SMCK(1),\n"
+            "                          random_seed=12)\n"
+            "print([repr(e) for e in d.events], ts.num_trees)\n")
+    with tempfile.TemporaryDirectory() as d:
+        d = pathlib.Path(d)
+        (d / "two.yaml").write_text(SPLIT)
+
+        def under(how: str, seed: str) -> str:
+            # No -I or -E: they would ignore PYTHONHASHSEED.
+            r = subprocess.run(
+                [sys.executable, "-c", "import sys, msprime\n" + build[how] + tail, str(SCRIPT),
+                 str(d / "two.yaml")],
+                capture_output=True, text=True, cwd=d,
+                env={**os.environ, "PYTHONHASHSEED": seed})
+            assert r.returncode == 0, r.stderr
+            return r.stdout
+
+        if under("from_demes", "4") == under("from_demes", "5"):
+            print("note: from_demes no longer differs between PYTHONHASHSEED 4 and 5, so the "
+                  "order of a split's demes was not tested")
+            return
+        four, five = under("script", "4"), under("script", "5")
+        assert four == five, (four, five)
+
+
 def two_populations_are_sampled_for_the_xp_statistics(binary):
     """XP-EHH needs two demes; the scans get the sample lists the script
     writes, and the pilot run must find them too."""
@@ -2540,6 +2907,8 @@ def main():
         the_measures_of_a_window_follow_its_statistic,
         the_windows_beyond_a_cutoff_are_placed_by_their_locus_count,
         a_cutoff_set_by_the_sparsest_windows_is_named,
+        lambda: the_run_records_who_asked_for_the_thinning(binary),
+        the_jackknife_is_the_quantile_without_each_part,
         too_few_values_are_named_once_per_level,
         lambda: the_measures_follow_houkis_own_ranking(binary),
         lambda: the_preset_is_houkis_own(binary),
@@ -2553,6 +2922,12 @@ def main():
         lambda: the_regions_are_normalised_by_the_preset_and_in_detail(binary),
         lambda: a_scan_without_the_mean_is_told_how_to_write_it(binary),
         lambda: a_second_call_reuses_the_regions(binary),
+        lambda: only_norm_options_reuse_the_regions(binary),
+        a_record_without_the_rank_is_read_as_share,
+        lambda: a_missing_window_file_says_what_writes_one(binary),
+        the_reason_for_no_comparison_is_named,
+        lambda: parts_without_a_window_file_are_named(binary),
+        lambda: no_windows_in_the_scan_options_is_said(binary),
         lambda: there_are_two_help_pages(binary),
         lambda: the_map_reaches_the_scans_only_when_asked(binary),
         lambda: scanning_on_the_map_needs_a_map(binary),
@@ -2568,6 +2943,7 @@ def main():
         lambda: missing_calls_cost_the_rows_the_vcf_loses(binary),
         lambda: a_run_that_phased_its_own_genotypes_is_refused(binary),
         lambda: the_human_profile_is_stdpopsims_out_of_africa(binary),
+        a_split_model_gives_the_same_region_under_every_hash_seed,
         lambda: two_populations_are_sampled_for_the_xp_statistics(binary),
         lambda: both_tails_of_a_window_get_a_cutoff(binary),
         lambda: your_own_windows_get_an_empirical_p(binary),
