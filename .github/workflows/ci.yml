@@ -78,8 +78,9 @@ jobs:
       - name: make test-bench
         run: make test-bench
 
-  # The other platforms (Linux arm64, macOS, Windows) are tested by
-  # release.yml on every tag; a push tests Linux only, to keep CI small.
+  # Linux on both architectures: arm64 has no AVX2, so its tests take the
+  # portable code everywhere. macOS and Windows are tested by release.yml on
+  # every tag only, to keep CI small.
   test:
     name: Test (Linux, ${{ matrix.name }})
     strategy:
@@ -88,11 +89,17 @@ jobs:
         include:
           - name: stable, release and debug
             toolchain: stable
+            os: ubuntu-latest
             debug: true
           - name: Rust 1.88, release
             toolchain: "1.88"
+            os: ubuntu-latest
             debug: false
-    runs-on: ubuntu-latest
+          - name: arm64, release
+            toolchain: stable
+            os: ubuntu-22.04-arm
+            debug: false
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -104,6 +111,7 @@ jobs:
       # .cargo/config.toml starts every loop at a multiple of 64 bytes. The
       # binary the tests just built says whether this compiler did.
       - name: the scan's loops are aligned
+        if: runner.arch == 'X64'
         run: python3 scripts/check_layout.py target/release/houki
       - name: cargo test (debug build, overflow checks)
         if: matrix.debug

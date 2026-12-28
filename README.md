@@ -1,6 +1,8 @@
 # houki (箒)
 
-[![CI](https://github.com/Kirschluft/houki/actions/workflows/ci.yml/badge.svg)](https://github.com/Kirschluft/houki/actions/workflows/ci.yml)
+[![CI](https://github.com/Kirschluft/houki/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kirschluft/houki/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Kirschluft/houki)](https://github.com/Kirschluft/houki/releases/latest)
+[![Linux, macOS and Windows, x86_64 and arm64](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)](#install)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange.svg)](#install)
 [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg)](LICENSE)
 

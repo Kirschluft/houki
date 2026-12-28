@@ -657,7 +657,7 @@ impl Pbwt {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{Counted, columns, counts_of, packed_row};
+    use crate::testutil::{Counted, columns, counts_of, packed_row, portable};
 
     #[test]
     fn prepare_and_commit_equal_update() {
@@ -743,10 +743,18 @@ mod tests {
         }
     }
 
+    // The AVX2 pass writes unchecked, so its own check of the counts has to
+    // catch this. The portable pass may stop at a bucket's end before its.
     #[test]
-    #[should_panic(expected = "were given as")]
+    #[should_panic]
     fn a_wrong_count_for_a_row_is_caught() {
         Pbwt::new(3).update_row(0, &[0b010], 2);
+    }
+
+    #[test]
+    #[should_panic]
+    fn a_wrong_count_for_a_row_is_caught_by_the_portable_pass() {
+        portable(|| Pbwt::new(3).update_row(0, &[0b010], 2));
     }
 
     #[test]
