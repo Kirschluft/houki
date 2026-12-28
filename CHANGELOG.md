@@ -4,7 +4,7 @@ All notable changes to houki are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-28
 
 ### Added
 
@@ -43,7 +43,8 @@ follow [Semantic Versioning](https://semver.org/).
 ### Speed
 
 [docs/benchmarks.md](docs/benchmarks.md) has the times of this version on
-every benchmark, measured again after the changes below.
+every benchmark, measured again after the changes below. The page calls
+them 1.3.0, the number the code still had when they were taken.
 
 - On x86-64 processors with AVX2 the scan's step from one site to the next
   takes eight haplotypes at a time, for every statistic and with any number

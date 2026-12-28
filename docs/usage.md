@@ -681,7 +681,7 @@ Each run prints a report on stderr and writes a fuller one to
 `<PREFIX>.log`. This is the report for one chicken chromosome.
 
 ```
-houki 1.3.0
+houki 1.4.0
   statistics    iHS, nSL, iHH12, H12
   input         chr16.vcf
   output        ex.*  (log: ex.log)
@@ -753,7 +753,7 @@ written to be read by people.
 
 ```json
 {
-  "houki": "1.3.0",
+  "houki": "1.4.0",
   "format": 1,
   "command": "scan",
   "input": { "vcf": "flock.vcf.gz", "pop": null, "regions": [] },
