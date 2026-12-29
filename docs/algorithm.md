@@ -336,7 +336,7 @@ Chromosomes are independent. Each is split into chunks, and each chunk
 into two tasks, one per direction, because a core's rightward and leftward
 curves share nothing until its locus is joined. The tasks of all
 chromosomes share one queue in output order
-([`scan_panels`](../src/schedule.rs#L891)), so a thread moves on to another
+([`scan_panels`](../src/schedule.rs#L879)), so a thread moves on to another
 chromosome instead of waiting behind a short one. Of a chunk's two
 directions, the longer is taken first.
 
@@ -363,7 +363,7 @@ bound and runs on one thread.
 
 A task works on about 20 bytes per haplotype, for the PBWT's columns and
 the prefix counts. No more tasks run at once than the last-level cache
-holds ([`Schedule`](../src/schedule.rs#L343)). Beyond that, they compete
+holds ([`Schedule`](../src/schedule.rs#L332)). Beyond that, they compete
 for memory bandwidth, and more threads would be slower. A task that scans
 groups of haplotypes reads the labels of a site's carriers, not whole
 columns. From 10,000 haplotypes on it is counted as 2 bytes per haplotype,
@@ -374,16 +374,19 @@ are at least a quarter of the overlap.
 When the cache, or a short input, leaves at least a team's worth or half
 of the threads idle, and there are at least 100,000 haplotypes, a team of
 threads shares one task instead
-([`choose_teams`](../src/schedule.rs#L707)). On 8 threads and a 36 MB
+([`choose_teams`](../src/schedule.rs#L700)). On 8 threads and a 36 MB
 cache, which holds one task of 1,000,000 haplotypes, that is one team of
-8. iHS and nSL take teams only on a short input whose haplotypes fall into
-many groups, which the plan finds by counting the distinct haplotypes over
-64 sites in four places, and under `--team`. iHH12, XP-EHH, XP-nSL and
-Rsb on phased haplotypes take teams only under `--team`, since they scan
-groups faster than a team scans columns. The team splits the PBWT
-order into blocks, one per thread
-([`team.rs`](../src/team.rs)), and at each site every thread does three
-things.
+8. iHS and nSL take teams only where the haplotypes fall into many
+groups, which the plan finds by counting the distinct haplotypes over 64
+sites in four places, and under `--team`. With many groups a task
+usually gives them up and goes on with whole columns. The plan therefore
+compares the sites a team reads with those a task by groups reads, and
+counts the latter the more, the further the columns of all tasks at once
+exceed the cache. iHH12, XP-EHH, XP-nSL and Rsb on phased haplotypes
+take teams only under `--team`, since they scan groups faster than a
+team scans columns. The team splits the PBWT order into blocks, one per
+thread ([`team.rs`](../src/team.rs)), and at each site every thread does
+three things.
 
 1. It reads its block's new alleles, counts them, finds where they change,
    and summarises the divergence its block carries past its end.
@@ -394,14 +397,13 @@ things.
    cores' pair counts, gathered per core and added once.
 
 The leader then integrates the cores whose counts changed, as on one
-thread. Teams have 11 threads. iHS and nSL gain more from fewer tasks at
-once, so they run as many as half the cache holds, on at least 12 threads
-each. iHH12's largest families are not a sum, so a split updates them under
+thread. Teams have 11 threads, or all of them where there are fewer.
+iHH12's largest families are not a sum, so a split updates them under
 the core's lock, and a core whose two largest families became unknown is
-recounted by the whole team, each thread over its block. H12 runs on teams
-the same way where its windows start closer than about 30 sites, with its
-groups counted at each window's last site. A scan
-uses at most one thread per physical core, and so does reading the VCF.
+recounted by the whole team, each thread over its block. H12 runs on
+teams the same way where its windows start closer than about 30 sites,
+with its groups counted at each window's last site. A scan uses at most
+one thread per physical core, and so does reading the VCF.
 
 The output is byte-identical at any thread count. Pair counts are
 integers, so the order in which threads find them does not matter, and the

@@ -4,6 +4,17 @@ All notable changes to houki are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- iHS and nSL scan panels of 100,000 haplotypes and more faster where the
+  haplotypes fall into many groups, as with genotyping errors: up to about
+  1.8 times on 1,000,000 haplotypes. Such scans now use teams of 11 threads
+  on long inputs too, where they used to start with groups and give them
+  up. Panels with few groups are scanned as before. The outputs are
+  unchanged.
+
 ## [1.4.0] - 2026-12-28
 
 ### Added

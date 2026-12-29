@@ -458,7 +458,7 @@ impl<D: Distance, H: Homozygosity> LazyIntegrator for Ihs<D, H> {
 impl Statistic for Params {
     type Out = Locus;
     type Half = Half;
-    const TEAMS: Option<Teams> = Some(Teams::CACHE);
+    const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
     const TEAMS_FOR_MANY_GROUPS: bool = true;
     fn grouped(&self) -> bool {
         true
@@ -500,7 +500,7 @@ pub struct IhsNsl {
 impl Statistic for IhsNsl {
     type Out = (Locus, Locus);
     type Half = (Half, Half);
-    const TEAMS: Option<Teams> = Some(Teams::CACHE);
+    const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
     const TEAMS_FOR_MANY_GROUPS: bool = true;
     fn grouped(&self) -> bool {
         true

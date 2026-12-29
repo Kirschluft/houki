@@ -6,11 +6,11 @@
 //! cache), each documented with its grid; another machine refits them here:
 //! - chunks: `GUIDED_DIV`, `MIN_CHUNK_OVERLAP_FRACTION`, `CORES_IN_FLIGHT`,
 //!   `MAX_CHUNK_OVERLAPS`, `MIN_CHUNK`, `GROUPED_CHUNK_OVERLAP_FRACTION`;
-//! - tasks at once and teams: `TASK_BYTES_PER_HAPLOTYPE`, `MIN_TEAM`,
-//!   `MIN_TEAM_HAPLOTYPES`, `Teams::CACHE` and `Teams::ELEVEN`,
-//!   `DEFAULT_CACHE`, and the physical-core cap in `Machine::scan_threads`;
+//! - tasks at once and teams: `TASK_BYTES_PER_HAPLOTYPE`,
+//!   `MIN_TEAM_HAPLOTYPES`, `Teams::ELEVEN`, `DEFAULT_CACHE`, and the
+//!   physical-core cap in `Machine::scan_threads`;
 //! - scans by groups of haplotypes: `GROUPED_BYTES_PER_HAPLOTYPE`,
-//!   `TEAM_THREADS_A_GROUP_STEP`, `MANY_GROUPS`, and `Grouping::AUTO`.
+//!   `TEAM_THREADS_TWO_GROUP_STEPS`, `MANY_GROUPS`, and `Grouping::AUTO`.
 
 use crate::counters;
 use crate::incremental::{Grouped, GroupedUse, Grouping};
@@ -240,28 +240,26 @@ const GROUPED_BYTES_PER_HAPLOTYPE: usize = 2;
 /// the cache either way. So they keep the region split, whose chunks may be
 /// small enough to give every thread a task.
 const GROUPED_PLAN_FROM: usize = 10_000;
-/// Smallest team once teams are chosen (grid of 2026-11-19: at 22
-/// threads one team of 22 beat two of 11 on m1-1 and m1-10 by 10-20%; at 8
-/// threads one team of 8 beat four of 2 on m1-1, 1.40 against 1.93 s).
-const MIN_TEAM: usize = 12;
 /// Fewest haplotypes at which a team pays: below, a step is too short for
 /// its barriers. At 100k teams of 11 beat the region split where it leaves
 /// threads idle (1 Mb, 4 tasks: iHS 0.108 against 0.286 s at 44 threads)
 /// and lose where it does not (10 Mb: 1.7-3.5x for every statistic); at
 /// 10,000 (cohort) they lose (grids of 2026-11-20).
 const MIN_TEAM_HAPLOTYPES: usize = 100_000;
-/// A step over many groups of haplotypes (`many_groups`) takes one thread as
-/// long as a step over whole columns takes this many threads of a team, or
-/// longer. So a short input, whose many small chunks mostly rescan each
-/// other's sites, is then faster on teams. 1M haplotypes with one cell in
-/// 10,000 flipped, the steps of a team's worker over those of a group
-/// task's, and scan by groups against teams of 22: 1 Mb at 22 threads, 2,
-/// 1.32 against 0.95 s; 4 Mb at 44, 4, 4.9 against 4.7 s; 4 Mb at 22, 6, 4.2
-/// against 4.0 s and with one cell in 1,000 4.8 against 6.2 s; and on a team
-/// of 8, 1 Mb, 2, 1.39 against 1.48 s. For iHS and nSL alone: the other
-/// statistics scan groups twice as fast as teams of 22 do even there (1 Mb,
-/// one cell in 1,000: iHH12 0.33 against 0.72 s, XP-EHH 0.95 against 2.07).
-const TEAM_THREADS_A_GROUP_STEP: usize = 4;
+/// Two steps over many groups of haplotypes (`many_groups`) take one thread
+/// as long as a step over whole columns takes this many threads of a team,
+/// and longer by as much as the tasks' whole columns overflow the cache: a
+/// task mostly leaves so many groups (`GroupRule::LEAVE`) and goes on alone.
+/// iHS and nSL in one pass, cells flipped at 1 in 100 to 1 in 10,000, the
+/// scan on teams of 11 over that by groups: 1M haplotypes x 1 to 4 Mb 0.22
+/// to 0.76 at 22 and 44 threads and, on one team of 8, 0.67 to 0.77 for 1
+/// Mb; 300k x 1 and 2 Mb 0.34 to 0.70. At 100k, whose columns fit the cache,
+/// teams are ahead on 1 Mb (0.6), even on 2 and behind on 4 (1.8 at 44).
+/// The last needs more than 6.2 here, 300k x 2 Mb at 22 less than 7.3.
+/// Known misses: nSL alone on 300k x 2 Mb at 44 threads (1.2) and 100k x 1
+/// Mb at 8 (1.2). For iHS and nSL alone: XP-EHH and Rsb are slower on teams
+/// from 2 Mb on.
+const TEAM_THREADS_TWO_GROUP_STEPS: usize = 7;
 /// `many_groups`: sites looked at in each of so many places, and the
 /// haplotypes per group there below which the groups are many. Simulated
 /// panels of 100,000 and 1M haplotypes have 600 to 10,000 a group, with one
@@ -272,32 +270,23 @@ const GROUPS_PLACES: usize = 4;
 const MANY_GROUPS: usize = 580;
 /// When a statistic's direction tasks may run on teams (src/team.rs): from
 /// `from` haplotypes, where the region split would leave a team's worth of
-/// threads idle (`choose_teams`), on teams of `size` threads, or (`size`
-/// None) as many tasks as half the cache holds working sets of, each on at
-/// least `MIN_TEAM` threads. The sizes are per engine (grids of 2026-11-19
-/// and 20), as the engines differ in what a step costs the leader alone
-/// and the team together.
+/// threads idle (`choose_teams`), on teams of `size` threads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Teams {
     pub from: usize,
-    pub size: Option<usize>,
+    pub size: usize,
 }
 
 impl Teams {
-    /// iHS and nSL (`Incremental`): by the cache (at 1M haplotypes teams
-    /// of 22 beat 11 by 11-19%; grids of 2026-11-19 on m1-1, m300k-10,
-    /// m1-10, m1-30).
-    pub const CACHE: Teams = Teams {
-        from: MIN_TEAM_HAPLOTYPES,
-        size: None,
-    };
-    /// XP (`IncrementalPops`), iHH12 (`IncrementalTop`) and unphased
-    /// (`IncrementalGeno`): teams of 11, best or indistinguishable against
-    /// 22 on 300k, 600k and 1M panels of 1 and 10 Mb wherever teams beat
-    /// the region split.
+    /// Every statistic: teams of 11. For XP (`IncrementalPops`), iHH12
+    /// (`IncrementalTop`) and unphased (`IncrementalGeno`) best or
+    /// indistinguishable against 22 on 300k, 600k and 1M panels of 1 and 10
+    /// Mb wherever teams beat the region split. For iHS and nSL
+    /// (`Incremental`) faster than 22 in 50 of 56 cases of 100k, 300k and 1M
+    /// haplotypes on 1 to 8 Mb at 22 and 44 threads, by 18% in the median.
     pub const ELEVEN: Teams = Teams {
         from: MIN_TEAM_HAPLOTYPES,
-        size: Some(11),
+        size: 11,
     };
 }
 
@@ -376,22 +365,30 @@ impl Schedule {
             return grouped;
         }
         let plain = Grouping::OFF.with(plain);
-        let teams = plain.teams_before(&grouped, panels, || many_groups(panels, plain.available));
+        let cache = machine.cache.unwrap_or(DEFAULT_CACHE);
+        let many = || many_groups(panels, plain.available);
+        let teams = plain.teams_before(&grouped, panels, cache, many);
         if teams { plain } else { grouped }
     }
 
     /// Whether to scan as planned here, by teams on whole columns, rather
-    /// than by groups of haplotypes as `grouped` plans it: a short input
-    /// with many groups (`TEAM_THREADS_A_GROUP_STEP`). `many` counts them
-    /// and is asked only where that decides.
+    /// than by groups of haplotypes as `grouped` plans it: where the groups
+    /// are many and the teams' steps cost less than the groups' do
+    /// (`TEAM_THREADS_TWO_GROUP_STEPS`), which are slower by as much as whole
+    /// columns of all their tasks at once overflow `cache`. `many` counts the
+    /// groups and is asked only where that decides.
     fn teams_before(
         &self,
         grouped: &Schedule,
         panels: &[Panel],
+        cache: usize,
         many: impl FnOnce() -> bool,
     ) -> bool {
-        let steps = TEAM_THREADS_A_GROUP_STEP * self.steps(panels);
-        self.teams() && steps < self.team(0) * grouped.steps(panels) && many()
+        let m = panels.iter().map(|p| p.m).max().unwrap_or(0);
+        let columns = grouped.workers * TASK_BYTES_PER_HAPLOTYPE * m;
+        let teams = TEAM_THREADS_TWO_GROUP_STEPS * self.steps(panels) * cache;
+        let groups = 2 * self.team(0) * grouped.steps(panels) * columns.max(cache);
+        self.teams() && teams < groups && many()
     }
 
     /// The region split of tasks that scan groups of haplotypes
@@ -483,9 +480,7 @@ impl Schedule {
         let (workers, why) = match team {
             Some(k) => ((available / k.max(1)).max(1), "set by --team".to_string()),
             None => match choose_teams(m, available, region, Some(Teams::ELEVEN)) {
-                Some(Teams {
-                    size: Some(size), ..
-                }) => (
+                Some(Teams { size, .. }) => (
                     (available / size).max(1),
                     format!(
                         "{m} haplotypes, {:.1} MB a column, {:.1} MB cache",
@@ -652,9 +647,7 @@ fn many_groups(panels: &[Panel], threads: usize) -> bool {
 /// memory bandwidth, and more threads became slower (100k haplotypes on
 /// 100 Mb: scan 3.6 s at 44 threads, 5.4 s at 88). Below
 /// the statistic's `Teams::from` a team does not pay, so the threads beyond
-/// that stay idle. From it on, teams of the statistic's size, or half that
-/// many tasks (fewer, larger teams also rescan less overlap), each with at
-/// least `MIN_TEAM` threads.
+/// that stay idle. From it on, teams of the statistic's size.
 fn at_once(
     panels: &[Panel],
     threads: usize,
@@ -706,9 +699,7 @@ fn at_once(
 /// at 2, 4 and 8 threads and 11.4 s at 16, 2026-11-27).
 fn choose_teams(m: usize, threads: usize, region: usize, teams: Option<Teams>) -> Option<Teams> {
     let idle = threads - region.min(threads);
-    teams.filter(|t| {
-        m >= t.from && (idle >= t.size.unwrap_or(MIN_TEAM) || idle >= 1 && 2 * region <= threads)
-    })
+    teams.filter(|t| m >= t.from && (idle >= t.size || idle >= 1 && 2 * region <= threads))
 }
 
 /// `at_once`'s rule: `m` haplotypes, `tasks` direction tasks, `threads`
@@ -722,10 +713,7 @@ fn at_once_rule(
 ) -> usize {
     let set = TASK_BYTES_PER_HAPLOTYPE * m;
     match teams {
-        Some(Teams { from, size }) if m >= from => match size {
-            None => tasks.min(cache / (2 * set)).min(threads / MIN_TEAM).max(1),
-            Some(size) => tasks.min(threads / size).max(1),
-        },
+        Some(Teams { from, size }) if m >= from => tasks.min(threads / size).max(1),
         _ => threads.min((cache / set).max(1)),
     }
 }
@@ -921,16 +909,15 @@ mod tests {
 
     #[test]
     fn teams_follow_the_grid() {
-        // Measured on the Xeon (97.5 MB cache), 2026-11-19: the best
-        // threads:team, or one indistinguishable from it.
+        // Measured on the Xeon (97.5 MB cache): teams of 11.
         let cache = 99_840 << 10;
         let rule =
-            |m, tasks, threads| super::at_once_rule(m, tasks, threads, cache, Some(Teams::CACHE));
-        // m1-10 (40 tasks): 1 x 22 at 22, 2 x 22 at 44, 2 x 44 at 88.
-        assert_eq!(rule(1_000_000, 40, 22), 1);
-        assert_eq!(rule(1_000_000, 40, 44), 2);
-        assert_eq!(rule(1_000_000, 40, 88), 2);
-        // Few threads: one team of all.
+            |m, tasks, threads| super::at_once_rule(m, tasks, threads, cache, Some(Teams::ELEVEN));
+        assert_eq!(rule(1_000_000, 40, 22), 2);
+        assert_eq!(rule(1_000_000, 40, 44), 4);
+        assert_eq!(rule(600_000, 40, 22), 2);
+        // Few tasks, and few threads: one team of all.
+        assert_eq!(rule(1_000_000, 2, 44), 2);
         assert_eq!(rule(1_000_000, 4, 4), 1);
         assert_eq!(rule(1_000_000, 4, 8), 1);
         // Without teams, at most as many tasks as the cache holds: 51 of 2 MB
@@ -938,17 +925,6 @@ mod tests {
         assert_eq!(super::at_once_rule(100_000, 400, 44, cache, None), 44);
         assert_eq!(super::at_once_rule(100_000, 400, 88, cache, None), 51);
         assert_eq!(super::at_once_rule(1_000_000, 40, 44, cache, None), 5);
-        // A 36 MB cache holds no two 1M working sets: one team of all.
-        assert_eq!(
-            super::at_once_rule(1_000_000, 40, 24, 36 << 20, Some(Teams::CACHE)),
-            1
-        );
-        // XP, iHH12, unphased: teams of 11.
-        let eleven =
-            |m, tasks, threads| super::at_once_rule(m, tasks, threads, cache, Some(Teams::ELEVEN));
-        assert_eq!(eleven(1_000_000, 4, 44), 4);
-        assert_eq!(eleven(600_000, 40, 22), 2);
-        assert_eq!(eleven(600_000, 40, 8), 1);
         // Teams where the region split idles a team's worth of threads
         // (grids of 2026-11-20): (haplotypes, threads, region tasks at once).
         let choose =
@@ -1013,11 +989,11 @@ mod tests {
         };
         let p = [shape(1_000_000, 15_000, 10.0)];
         for t in [2, 4, 8, 16] {
-            let s = Schedule::regions(&p, Reach::Bp(1_000_000), Some(Teams::CACHE), t, None, i9);
+            let s = Schedule::regions(&p, Reach::Bp(1_000_000), Some(Teams::ELEVEN), t, None, i9);
             assert_eq!((s.workers, s.threads), (1, t), "{t} threads");
         }
         // The Xeon's cache holds five: at 8 threads they run alone, as before.
-        let s = Schedule::regions(&p, Reach::Bp(1_000_000), Some(Teams::CACHE), 8, None, XEON);
+        let s = Schedule::regions(&p, Reach::Bp(1_000_000), Some(Teams::ELEVEN), 8, None, XEON);
         assert_eq!((s.workers, s.threads), (5, 5));
     }
 
@@ -1781,15 +1757,23 @@ mod tests {
         let p = [shape(1_000_000, 150_000, 100.0)];
         let ihs = ihs_params(1_000_000);
         let plan = |threads, team| Schedule::of(&p, &ihs, threads, team, XEON);
+        // iHH12, which does not ask how many groups there are: `shape` has
+        // no rows to count them in.
+        let ihh12 = crate::integrate::ihh12::Ihh12Params {
+            cutoff: 0.05,
+            max_extend_bp: 1_000_000,
+            gaps: Gaps::off(),
+            alt: false,
+        };
         for t in [1, 8, 22, 44] {
-            let s = Grouping::AUTO.with(|| plan(t, None));
+            let s = Grouping::AUTO.with(|| Schedule::of(&p, &ihh12, t, None, XEON));
             assert_eq!((s.workers, s.threads), (t, t), "{t} threads");
             assert_eq!(s.describe(), "");
         }
         // Without groups, by --team, and for a statistic that has none, as
         // before.
         let s = Grouping::OFF.with(|| plan(44, None));
-        assert_eq!((s.workers, s.threads), (2, 44));
+        assert_eq!((s.workers, s.threads), (4, 44));
         let s = Grouping::AUTO.with(|| plan(44, Some(11)));
         assert_eq!((s.workers, s.threads), (4, 44));
         let unphased = UnphasedParams {
@@ -1821,26 +1805,33 @@ mod tests {
     }
 
     #[test]
-    fn short_inputs_of_many_groups_keep_their_teams() {
+    fn many_groups_are_scanned_on_teams_where_those_cost_less() {
         let reach = Reach::Bp(1_000_000);
-        // (Mb, threads, whether the number of groups is asked for).
-        for (mb, threads, asked) in [
-            (1.0, 1, false),
-            (1.0, 8, false),
-            (1.0, 22, true),
-            (1.0, 44, true),
-            (4.0, 44, true),
-            (4.0, 22, false),
-            (100.0, 22, false),
-            (100.0, 44, false),
+        // (haplotypes, Mb, threads, whether the number of groups is asked for).
+        for (m, mb, threads, asked) in [
+            (1_000_000, 1.0, 1, false),
+            (1_000_000, 1.0, 8, true),
+            (1_000_000, 1.0, 22, true),
+            (1_000_000, 1.0, 44, true),
+            (1_000_000, 4.0, 8, false),
+            (1_000_000, 4.0, 22, true),
+            (1_000_000, 4.0, 44, true),
+            (1_000_000, 8.0, 22, true),
+            (1_000_000, 8.0, 44, true),
+            (300_000, 2.0, 22, true),
+            (300_000, 4.0, 44, true),
+            (100_000, 2.0, 22, true),
+            (100_000, 4.0, 22, false),
+            (100_000, 4.0, 44, false),
+            (100_000, 100.0, 44, false),
         ] {
-            let p = [shape(1_000_000, (mb * 1_400.0) as usize, mb)];
-            let plain = Schedule::regions(&p, reach, Some(Teams::CACHE), threads, None, XEON);
+            let p = [shape(m, (mb * 1_400.0) as usize, mb)];
+            let plain = Schedule::regions(&p, reach, Some(Teams::ELEVEN), threads, None, XEON);
             let grouped = Schedule::grouped(&p, reach, threads, XEON);
-            let what = format!("{mb} Mb, {threads} threads");
+            let what = format!("{m} haplotypes, {mb} Mb, {threads} threads");
             for many in [false, true] {
                 let mut was = false;
-                let teams = plain.teams_before(&grouped, &p, || {
+                let teams = plain.teams_before(&grouped, &p, XEON.cache.unwrap(), || {
                     was = true;
                     many
                 });

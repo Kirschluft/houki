@@ -44,7 +44,7 @@ pub struct NslParams {
 impl Statistic for NslParams {
     type Out = Locus;
     type Half = Half;
-    const TEAMS: Option<Teams> = Some(Teams::CACHE);
+    const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
     const TEAMS_FOR_MANY_GROUPS: bool = true;
     fn grouped(&self) -> bool {
         true

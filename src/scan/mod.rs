@@ -290,9 +290,9 @@ pub trait Statistic: Sync {
     fn grouped(&self) -> bool {
         false
     }
-    /// Whether a short wide input of many groups is scanned by teams all the
-    /// same (`Schedule::of`): iHS and nSL, whose groups cost more
-    /// (`GroupRule::CLASSES`).
+    /// Whether a wide input of many groups is scanned by teams all the same
+    /// where those cost less (`Schedule::of`): iHS and nSL, whose groups cost
+    /// more (`GroupRule::CLASSES`).
     const TEAMS_FOR_MANY_GROUPS: bool = false;
     /// The bound on any extension, which sets the chunk overlap.
     fn reach(&self) -> Reach;
