@@ -9429,7 +9429,7 @@ bottleneck. Score: the share of loci with |z| ≥ 2.*
 | common 10 | default | 0.21/0.29 | 0.00/0.00 | 0.47/0.53 | 0.12/0.21 | 0.09/0.10 |
 | common 10 | fitted | 0.22/0.29 | 0.21/0.26 | 0.46/0.51 | 0.13/0.22 | 0.11/0.22 |
 
-*Table 206. The same with two populations, mean over the sweeps in the
+*Table 206. The same with two populations, mean over the seven sweeps in the
 first. iHS, nSL and iHH12 are those of the first population.*
 
 | sites | settings | iHS | nSL | iHH12 | XP-EHH | XP-nSL | Rsb |
@@ -9485,7 +9485,8 @@ as the score.*
 | common 10 | default | 0.28/0.37 | 0.00/0.00 | 0.48/0.55 | 0.19/0.25 | 0.16/0.14 |
 | common 10 | fitted | 0.30/0.39 | 0.29/0.38 | 0.49/0.54 | 0.21/0.26 | 0.20/0.24 |
 
-*Table 208. As Table 206, sparse arrays, with the mean as the score.*
+*Table 208. As Table 206, mean over the same seven sweeps, sparse arrays,
+with the mean as the score.*
 
 | sites | settings | iHS | nSL | iHH12 | XP-EHH | XP-nSL | Rsb |
 |---|---|---|---|---|---|---|---|
@@ -9596,15 +9597,23 @@ two-population panel at most 0.90%. With the mean as the score the rate is
   each of the three least on common sites at 1,000 haplotypes and most at
   100. In the same panels the statistics of one population lose more, iHH12
   0.09 to 0.17, iHS 0.09 to 0.21 and nSL 0.12 to 0.29 (Table 206).
-- **Below that the choice of sites decides, and common alleles keep the
-  most.** At 60 per Mb with fitted settings iHH12 has 0.42 / 0.45 on random,
-  0.50 / 0.54 on even and 0.78 / 0.80 on common sites, and at 20 per Mb, by
-  the mean score, 0.14 / 0.18, 0.19 / 0.23 and 0.66 / 0.70 (Tables 205 and
-  207). iHS at 20 per Mb has 0.18 / 0.24, 0.27 / 0.34 and 0.41 / 0.50. At 60
-  and 20 per Mb with fitted settings common sites beat random ones for every
-  statistic in each of the six panels (the paired bootstrap interval over
-  the replicates leaves 0 out). Even sites beat random ones at 60 per Mb for
-  the five statistics of one population, by 0.02 to 0.15.
+- **Below that the choice of sites decides. Common alleles keep the most
+  for iHH12 and the unphased statistics, and at 20 sites per Mb for all.**
+  At 60 per Mb with fitted settings iHH12 has 0.42 / 0.45 on random, 0.50 /
+  0.54 on even and 0.78 / 0.80 on common sites, and at 20 per Mb, by the
+  mean score, 0.14 / 0.18, 0.19 / 0.23 and 0.66 / 0.70 (Tables 205 and
+  207). iHS at 20 per Mb has 0.18 / 0.24, 0.27 / 0.34 and 0.41 / 0.50. At
+  60 and 20 per Mb with fitted settings common sites beat random ones for
+  every statistic in each of the six panels (the paired bootstrap interval
+  over the replicates leaves 0 out). Even sites, also with fitted settings,
+  beat random ones at 60 per Mb for the five statistics of one population,
+  by 0.02 to 0.15. Common sites are not always better than even ones. At 60
+  per Mb with one population the difference over the four panels, by the
+  share, is 0.23 to 0.32 for iHH12 and 0.04 to 0.13 for the unphased
+  statistics, but -0.01 to 0.04 for iHS and -0.02 to 0.06 for nSL (by the
+  mean -0.03 to 0.00 and -0.02 to 0.01). With two populations it is 0.10 /
+  0.21 for iHS and 0.09 / 0.16 for nSL. At 20 per Mb with one population it
+  is 0.10 or more for all five.
 - **The two-population statistics are the most robust on sparse arrays that
   are not chosen for common alleles.** At 20 even sites per Mb they have
   0.38 to 0.40, iHS 0.09 / 0.17 and iHH12, by the mean, 0.32 / 0.28 (Tables
@@ -9620,20 +9629,34 @@ two-population panel at most 0.90%. With the mean as the score the rate is
 - **Common sites raise the power of the unphased statistics at 100
   haplotypes.** At 250 per Mb unphased iHS has 0.49 against 0.40 on all
   sites and unphased nSL 0.46 against 0.39. At 1,000 haplotypes they stay
-  within 0.01.
-- **houki's defaults lose loci on sparse arrays, and power where the loci
-  are kept.** A curve that crosses a gap of more than 200 kb gives no score:
-  with one population the defaults score 44% of the 20 random sites per Mb
-  with iHS, and the fitted settings 91% (Table 204). nSL's 100 sites span 5
-  Mb at 20 sites per Mb, more than the regions have on either side, and it
-  scores none. With two populations, whose regions are shorter, it scores
-  none from 60 even or random sites per Mb downwards. There the fitted
-  settings raise iHH12 on 60 common sites per Mb from 0.50 / 0.51 to 0.67 /
-  0.68 and iHS from 0.32 / 0.44 to 0.46 / 0.62, with 95% of the sites scored
-  in both cases, so by the weight of the longer gaps. With one population
-  they change iHS and iHH12 on even and common sites of that density by 0.02
-  or less. The two-population statistics gain only on random sites, at 20
-  and 10 per Mb.
+  within 0.01 by the share, and by the mean gain about 0.02 (unphased iHS)
+  and 0.04 (unphased nSL).
+- **houki's defaults lose loci on sparse arrays, and power with them.** A
+  curve that crosses a gap of more than 200 kb gives no score: with one
+  population the defaults score 44% of the 20 random sites per Mb with iHS,
+  and the fitted settings 91% (Table 204). nSL's 100 sites span 5 Mb at 20
+  sites per Mb, more than the regions have on either side, and it scores
+  none. With two populations, whose regions are shorter, it scores none
+  from 60 even or random sites per Mb downwards. There the fitted settings
+  raise iHH12 on 60 common sites per Mb from 0.50 / 0.51 to 0.67 / 0.68 and
+  iHS from 0.32 / 0.44 to 0.46 / 0.62. About four fifths of that is lost
+  loci: 0.133 / 0.142 of iHH12's gain of 0.164 / 0.177, and 0.113 / 0.139
+  of iHS's 0.138 / 0.173, come from replicates in which the defaults keep
+  fewer loci within 250 kb of the site. Nearly all of these are in the two
+  sweeps of *s* = 0.05, a few in that of 0.01. The neutral panels do not
+  show it, as 95% of their sites are scored with either settings. In the
+  two sweeps of 0.05 the two statistics score 33 to 51% of the sites with
+  the defaults and 66 to 70% with the fitted settings, and 52 to 58% of the
+  replicates have no locus within 250 kb with the defaults, 7 to 12% with
+  the fitted settings. A likely reason, not tested, is that sites chosen in
+  the reference population are often monomorphic in the other one around a
+  strong sweep, so that the gaps pass `--max-gap`. The rest of the gain
+  comes from replicates with the same loci, by the weight of the longer
+  gaps. It matters in the weaker, older sweeps, up to 0.15 for iHH12 at *s*
+  = 0.005 and 2,000 generations. With one population the fitted settings
+  change iHS and iHH12 on even and common sites of that density by 0.02 or
+  less. The two-population statistics gain only on random sites, at 20 and
+  10 per Mb.
 - **The share of extreme loci is a coarse score on few loci.** From 250
   sites per Mb upwards 0.80 to 0.95% of the neutral replicates are above the
   threshold (Table 210). On sparse arrays ties leave it lower, so that the

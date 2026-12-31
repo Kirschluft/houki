@@ -248,22 +248,38 @@ const GROUPED_PLAN_FROM: usize = 10_000;
 const MIN_TEAM_HAPLOTYPES: usize = 100_000;
 /// iHS, alone or with nSL, is scanned on teams rather than by groups of
 /// haplotypes from this many haplotypes on, where the groups' plan leaves
-/// threads idle (`Schedule::few_tasks`). Set on 524 timed cases of three
-/// simulated Quebec chromosomes (0.5 to 4 Mb and longer, one cell in 33,000
-/// to one in 1,000 flipped) and confirmed on 548 of two others, at 22 and 44
-/// threads. Where it takes teams of 11 they need 0.74 of the groups' time
-/// (0.67 to 0.82), from 0.26 with many flipped cells to 1.6 at 400,000
-/// haplotypes with few. At 280,000 the gain is not sure. With tasks for half
-/// to three quarters of the threads teams win where many cells are flipped
-/// (0.6 to 1.0) and lose where few are (1.2 to 2.2), and the number of groups
-/// does not tell the two apart well enough to choose by it. Those cases forced
-/// teams of 11 on two chunks; the plan this code makes for itself was timed
-/// afterwards on 0.5 Mb of 1,000,000 haplotypes, where it takes one chunk and
-/// two teams of 22: 0.21 to 0.52 of the groups' time over twelve cells, and
-/// against the forced teams of 11 0.75 to 0.87 at 33 threads and 0.92 to 1.27
-/// at 44. Known miss, from the same runs: iHS alone on 1 Mb at 22 threads
-/// with one cell in 10,000 flipped needs 1.11 and 1.15 of the groups' time
-/// (59 and 82 ms), where iHS with nSL took 0.79 to 0.82 of it.
+/// threads idle (`Schedule::few_tasks`). Set with iHS and nSL together on
+/// 524 timed cases of three simulated Quebec chromosomes (0.5 to 4 Mb and
+/// longer, one cell in 33,000 to one in 1,000 flipped, 22 and 44 threads, 40
+/// cases at 8 or 16) and confirmed on 548 of two others (22 and 44). Where
+/// it takes teams, teams of 11 need 0.74 of the groups' time (0.67 to 0.82).
+/// That averages three flip rates alike: 1.02 at one in 33,000, 0.82 at one
+/// in 10,000, 0.49 at one in 1,000, and 0.91 (0.81 to 1.03) without the
+/// last. The real rate at this width is not known. At 400,000 haplotypes
+/// only one in 1,000 gains in every case, and the worst is 2 Mb at 44
+/// threads with one in 33,000, 1.63 (1.45 to 1.83). At 280,000 the gain is
+/// not sure.
+///
+/// With tasks for half to three quarters of the threads teams win where many
+/// cells are flipped (0.6 to 1.0) and lose where few are (1.2 to 2.2). The
+/// number of distinct haplotypes over 64 sites in four places does not tell
+/// the two apart. Over 256 or 1,024 sites it seems to, but the counting is
+/// estimated, not measured, to cost most of the gain or all of it.
+///
+/// These cases forced teams of 11. The plan this code makes for itself was
+/// timed on 0.5 Mb of 1,000,000 haplotypes, where it takes one chunk and two
+/// larger teams: 0.21 to 0.52 of the groups' time over twelve cases. On ten
+/// windows of chr19 and chr22, 400,000 to 2,000,000 haplotypes, three rates,
+/// 1 and 2 Mb, it takes 0.79 of the groups' time at 33 threads and 0.80 at 40
+/// (iHS with nSL), and for iHS alone 0.75 where it takes teams at 22 and 44.
+///
+/// Known miss: 2 Mb with one in 33,000 at every thread count timed from 33 up,
+/// 1.18 to 1.71 of the groups' time at 33 and 40, up to 265 ms; at 40 threads
+/// and 400,000 haplotypes also 1.47 with one in 10,000, which is the one cell
+/// of the eighteen on 2 Mb that is slower than 1.4.0 as well (1.10, 72 ms).
+/// The rule keeps the miss because on 2 Mb over all three rates the two plans
+/// are level at 33 and 40 threads, the loss on the cleanest panels being paid
+/// for by the gain on the rest.
 const TEAMS_BEFORE_GROUPS_FROM: usize = 400_000;
 /// When a statistic's direction tasks may run on teams (src/team.rs): from
 /// `from` haplotypes, where the region split would leave a team's worth of
@@ -279,8 +295,12 @@ impl Teams {
     /// (`IncrementalTop`) and unphased (`IncrementalGeno`) best or
     /// indistinguishable against 22 on 300k, 600k and 1M panels of 1 and 10
     /// Mb wherever teams beat the region split. For iHS and nSL
-    /// (`Incremental`) faster than 22 in 50 of 56 cases of 100k, 300k and 1M
-    /// haplotypes on 1 to 8 Mb at 22 and 44 threads, by 18% in the median.
+    /// (`Incremental`), on 1 Mb of 1M and 2M haplotypes at 44 threads, where
+    /// both sizes plan the same two chunks, teams of 11 take 0.84 of 22's
+    /// time on both chromosomes, and the program picks 11 itself. Forcing a
+    /// size at another length or thread count changes the chunk plan with it,
+    /// so those are untimed. On 0.5 Mb at 33 threads the two teams of 16 and
+    /// 17 that the program plans took 0.75 to 0.87 of the time of teams of 11.
     pub const ELEVEN: Teams = Teams {
         from: MIN_TEAM_HAPLOTYPES,
         size: 11,
@@ -370,8 +390,13 @@ impl Schedule {
     /// few tasks for the threads: at most half as many, and a team's worth of
     /// threads without one. A short input has few, since a task reads up to
     /// an overlap past its chunk: on 1 Mb the longest takes as long at 44
-    /// threads as at 8, however small the chunks. It is the tasks that count,
-    /// not the workers, which a small cache also limits.
+    /// threads as at 8, however small the chunks. So has a long one on a
+    /// small cache, as the chunks are planned for the workers it allows: at
+    /// 44 threads 20 tasks for 5 Mb of 1,000,000 haplotypes with 32 MB, and
+    /// for 250 Mb of 2,850,000 with 16 MB. Teams were not timed there.
+    /// The count is the wrong proxy where few haplotypes differ, since a scan
+    /// by groups then costs little: see the miss on 2 Mb at
+    /// `TEAMS_BEFORE_GROUPS_FROM`.
     fn few_tasks(&self) -> bool {
         let tasks = 2 * self.plans.iter().map(|p| p.ranges.len()).sum::<usize>();
         let idle = self.available.saturating_sub(tasks);
@@ -641,8 +666,9 @@ fn at_once(
 /// them busy it was faster for every statistic (100k x 10 Mb: 1.7-3.5x;
 /// 300k x 10 Mb at 22 threads: 1.07-1.15x for XP, iHH12, unphased), and
 /// where it leaves them idle teams were (300k x 10 Mb at 44 threads, 600k
-/// and 1M panels, 100k x 1 Mb); iHS on 300k x 10 Mb at 22 threads is the
-/// known miss (teams of 11 1.14x faster). The half: on fewer threads than a
+/// and 1M panels, 100k x 1 Mb). A miss with groups off: iHS on 300k x 10 Mb
+/// at 22 threads (teams of 11 1.14x faster), which is scanned by groups
+/// otherwise (`Schedule::of`). The half: on fewer threads than a
 /// team's worth, a small cache otherwise leaves all but one idle (a 36 MB
 /// cache holds one 1M-haplotype task: on the 13900K, m1-10's scan took 42 s
 /// at 2, 4 and 8 threads and 11.4 s at 16, 2026-11-27).
@@ -1823,7 +1849,7 @@ mod tests {
             let s = Schedule::grouped(&p, Reach::Bp(1_000_000), threads, XEON);
             assert!(s.plans[0].ranges.len() <= (mb * 4.0) as usize + 1, "{what}");
         }
-        // A small cache idles threads on a long input, which stays on groups.
+        // A small cache idles threads, but this input has the tasks for groups.
         let small = Machine {
             cores: Some(44),
             cache: Some(16 << 20),

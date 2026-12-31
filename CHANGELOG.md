@@ -8,20 +8,32 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- iHS, alone or with nSL, scans short inputs of 400,000 haplotypes and more
-  on teams of threads where a scan by groups of haplotypes would leave at
-  least half of the threads idle. A team takes 11 threads, or every thread
-  where there are fewer than 11. Where there are too few tasks for a team
-  each, the threads are shared out evenly between fewer, larger teams: two
-  tasks on 44 threads make two teams of 22. Other inputs of iHS and nSL are
-  now always scanned by groups. On regions of 2 to 4 Mb of 1,000,000
-  haplotypes and more where the groups split too fast to pay for
-  themselves, that is 15 to 37% slower than 1.4.0, which scanned such
-  regions on teams, and the groups hold about 1.7 times its memory (5.3 GB
-  against 3.3 GB at 2,000,000 haplotypes on 4 Mb at 44 threads). The report
-  of such a run says that many of its tasks had too many groups and went on
-  without them. Those figures come from simulated panels with about one
-  genotype in 1,000 flipped. The outputs are unchanged.
+- iHS, alone or with nSL, scans an input of 400,000 haplotypes and more on
+  teams of threads where a scan by groups of haplotypes would have at most
+  half as many tasks as threads and leave at least 11 threads without one.
+  That is mostly a short input, such as 1 Mb at 22 threads or 2 Mb at 44,
+  and with a small cache also a longer one. A team takes 11 threads, or more
+  where there are too few tasks for a team each: two tasks on 44 threads make
+  two teams of 22. The teams of unphased statistics and H12 still take every
+  thread where there are fewer than 11. Other inputs of iHS and nSL are now
+  always scanned by groups. The outputs are unchanged.
+
+  Some inputs that 1.4.0 scanned on teams are slower by groups. Measured
+  for iHS with nSL on simulated panels, most with one genotype in 1,000
+  flipped: 1,000,000 haplotypes and more take 9 to 37% longer than 1.4.0
+  on 2 Mb at 22 threads and on 3 to 4 Mb at 44, and 1 to 9% on 3 Mb at 22.
+  280,000 haplotypes on 1 Mb take 19% longer at 22 threads and 47% at 44
+  (0.1 and 0.2 s). With one in 3,000 flipped, 2,000,000 haplotypes on 4 Mb
+  take 21% longer at 44 threads (1.7 s). The groups can also hold about 1.7
+  times the memory (5.3 GB against 3.3 GB at 2,000,000 haplotypes on 4 Mb
+  at 44 threads).
+
+  At 33 and 40 threads, where the rule also takes teams on 2 Mb, two of 36
+  timed cells are 10% slower than 1.4.0 (0.1 s each): 1,000,000 haplotypes
+  on 1 Mb at 33 threads with one cell in 1,000 flipped, and 400,000 on 2 Mb
+  at 40 threads with one in 10,000. On 2 Mb with one cell in 33,000 flipped
+  the teams take 1.18 to 1.71 times the groups' time, which the gain on the
+  other panels of that length pays for.
 
 ## [1.4.0] - 2026-12-28
 
