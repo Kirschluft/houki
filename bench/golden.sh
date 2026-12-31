@@ -27,7 +27,8 @@
 # the real data. A check that compared nothing fails, and so does one whose
 # binary fails on a panel. The simulated panels (dense, mid, cohort, long) are generated
 # by bench/run.py from bench/cases.json, with fixed seeds, the first time a
-# `make bench*` target needs them; real data is described in docs/testing.md.
+# `make bench*` target needs them, and wide, whose scan runs on teams of threads,
+# by bench/wide_panel.py; real data is described in docs/testing.md.
 #
 # Every panel runs --ihs, and its golden is <name>.ihs.out. A local panel may
 # also run sets of statistics, each with normalisation on:
@@ -80,6 +81,7 @@ locals=(
     "mid:$root/data/bench/mid.vcf:1000000:88:one,unph,xp,uxp"
     "cohort:$root/data/bench/cohort.vcf:1000000:88:one,unph,xp,uxp"
     "long:$root/data/bench/long.vcf:1000000:88"
+    "wide:$root/data/bench/wide.vcf:100000:88:one,unph"
     "chr10:$root/data/bench/real_chr/chr10.vcf:1000000:88:one,unph,xp,uxp"
     "genome:$root/data/bench/real.vcf.gz:1000000:88"
 )

@@ -10,10 +10,10 @@
 //!   `MIN_TEAM_HAPLOTYPES`, `Teams::ELEVEN`, `DEFAULT_CACHE`, and the
 //!   physical-core cap in `Machine::scan_threads`;
 //! - scans by groups of haplotypes: `GROUPED_BYTES_PER_HAPLOTYPE`,
-//!   `TEAM_THREADS_TWO_GROUP_STEPS`, `MANY_GROUPS`, and `Grouping::AUTO`.
+//!   `TEAMS_BEFORE_GROUPS_FROM`, and `Grouping::AUTO`.
 
 use crate::counters;
-use crate::incremental::{Grouped, GroupedUse, Grouping};
+use crate::incremental::{GroupedUse, Grouping};
 use crate::integrate::Reach;
 use crate::panel::Panel;
 use crate::scan::{Direction, Statistic};
@@ -246,28 +246,18 @@ const GROUPED_PLAN_FROM: usize = 10_000;
 /// and lose where it does not (10 Mb: 1.7-3.5x for every statistic); at
 /// 10,000 (cohort) they lose (grids of 2026-11-20).
 const MIN_TEAM_HAPLOTYPES: usize = 100_000;
-/// Two steps over many groups of haplotypes (`many_groups`) take one thread
-/// as long as a step over whole columns takes this many threads of a team,
-/// and longer by as much as the tasks' whole columns overflow the cache: a
-/// task mostly leaves so many groups (`GroupRule::LEAVE`) and goes on alone.
-/// iHS and nSL in one pass, cells flipped at 1 in 100 to 1 in 10,000, the
-/// scan on teams of 11 over that by groups: 1M haplotypes x 1 to 4 Mb 0.22
-/// to 0.76 at 22 and 44 threads and, on one team of 8, 0.67 to 0.77 for 1
-/// Mb; 300k x 1 and 2 Mb 0.34 to 0.70. At 100k, whose columns fit the cache,
-/// teams are ahead on 1 Mb (0.6), even on 2 and behind on 4 (1.8 at 44).
-/// The last needs more than 6.2 here, 300k x 2 Mb at 22 less than 7.3.
-/// Known misses: nSL alone on 300k x 2 Mb at 44 threads (1.2) and 100k x 1
-/// Mb at 8 (1.2). For iHS and nSL alone: XP-EHH and Rsb are slower on teams
-/// from 2 Mb on.
-const TEAM_THREADS_TWO_GROUP_STEPS: usize = 7;
-/// `many_groups`: sites looked at in each of so many places, and the
-/// haplotypes per group there below which the groups are many. Simulated
-/// panels of 100,000 and 1M haplotypes have 600 to 10,000 a group, with one
-/// cell in 10,000 flipped 360 to 540, with one in 1,000 130 to 200, and
-/// 6,404 real ones 4 to 11.
-const GROUPS_SITES: usize = 64;
-const GROUPS_PLACES: usize = 4;
-const MANY_GROUPS: usize = 580;
+/// iHS, alone or with nSL, is scanned on teams rather than by groups of
+/// haplotypes from this many haplotypes on, where the groups' plan leaves
+/// threads idle (`Schedule::few_tasks`). Set on 524 timed cases of three
+/// simulated Quebec chromosomes (0.5 to 4 Mb and longer, one cell in 33,000
+/// to one in 1,000 flipped) and confirmed on 548 of two others, at 22 and 44
+/// threads. Where it takes teams of 11 they need 0.74 of the groups' time
+/// (0.67 to 0.82), from 0.26 with many flipped cells to 1.6 at 400,000
+/// haplotypes with few. At 280,000 the gain is not sure. With tasks for half
+/// to three quarters of the threads teams win where many cells are flipped
+/// (0.6 to 1.0) and lose where few are (1.2 to 2.2), and the number of groups
+/// does not tell the two apart well enough to choose by it.
+const TEAMS_BEFORE_GROUPS_FROM: usize = 400_000;
 /// When a statistic's direction tasks may run on teams (src/team.rs): from
 /// `from` haplotypes, where the region split would leave a team's worth of
 /// threads idle (`choose_teams`), on teams of `size` threads.
@@ -361,34 +351,24 @@ impl Schedule {
             return plain();
         }
         let grouped = Schedule::grouped(panels, stat.reach(), threads, machine);
-        if !S::TEAMS_FOR_MANY_GROUPS {
+        if !S::TEAMS_FOR_FEW_TASKS {
             return grouped;
         }
         let plain = Grouping::OFF.with(plain);
-        let cache = machine.cache.unwrap_or(DEFAULT_CACHE);
-        let many = || many_groups(panels, plain.available);
-        let teams = plain.teams_before(&grouped, panels, cache, many);
-        if teams { plain } else { grouped }
+        let few = m >= TEAMS_BEFORE_GROUPS_FROM && grouped.few_tasks();
+        if few && plain.teams() { plain } else { grouped }
     }
 
-    /// Whether to scan as planned here, by teams on whole columns, rather
-    /// than by groups of haplotypes as `grouped` plans it: where the groups
-    /// are many and the teams' steps cost less than the groups' do
-    /// (`TEAM_THREADS_TWO_GROUP_STEPS`), which are slower by as much as whole
-    /// columns of all their tasks at once overflow `cache`. `many` counts the
-    /// groups and is asked only where that decides.
-    fn teams_before(
-        &self,
-        grouped: &Schedule,
-        panels: &[Panel],
-        cache: usize,
-        many: impl FnOnce() -> bool,
-    ) -> bool {
-        let m = panels.iter().map(|p| p.m).max().unwrap_or(0);
-        let columns = grouped.workers * TASK_BYTES_PER_HAPLOTYPE * m;
-        let teams = TEAM_THREADS_TWO_GROUP_STEPS * self.steps(panels) * cache;
-        let groups = 2 * self.team(0) * grouped.steps(panels) * columns.max(cache);
-        self.teams() && teams < groups && many()
+    /// Whether this plan by groups of haplotypes, one thread a task, has too
+    /// few tasks for the threads: at most half as many, and a team's worth of
+    /// threads without one. A short input has few, since a task reads up to
+    /// an overlap past its chunk: on 1 Mb the longest takes as long at 44
+    /// threads as at 8, however small the chunks. It is the tasks that count,
+    /// not the workers, which a small cache also limits.
+    fn few_tasks(&self) -> bool {
+        let tasks = 2 * self.plans.iter().map(|p| p.ranges.len()).sum::<usize>();
+        let idle = self.available.saturating_sub(tasks);
+        2 * tasks <= self.available && idle >= Teams::ELEVEN.size
     }
 
     /// The region split of tasks that scan groups of haplotypes
@@ -558,21 +538,6 @@ impl Schedule {
         self
     }
 
-    /// The steps of its busiest worker, if every curve reached as far as it
-    /// may: those of the longest task, or an even share of all of them.
-    fn steps(&self, panels: &[Panel]) -> usize {
-        let (mut sum, mut longest) = (0, 0);
-        for (p, plan) in panels.iter().zip(&self.plans) {
-            for &(from, to) in &plan.ranges {
-                let right = (to + plan.overlap_sites).min(p.nsites()) - from;
-                let left = to - from.saturating_sub(plan.overlap_sites);
-                sum += right + left;
-                longest = longest.max(right).max(left);
-            }
-        }
-        longest.max(sum.div_ceil(self.workers))
-    }
-
     /// Whether workers share threads as teams.
     pub fn teams(&self) -> bool {
         self.threads > self.workers
@@ -614,29 +579,6 @@ impl Schedule {
             String::new()
         }
     }
-}
-
-/// Whether the haplotypes of `panels` fall into many groups, by the distinct
-/// ones over a few short stretches of the longest panel, on at most
-/// `threads` threads.
-fn many_groups(panels: &[Panel], threads: usize) -> bool {
-    let Some(p) = panels.iter().max_by_key(|p| p.nsites()) else {
-        return false;
-    };
-    let n = p.nsites();
-    let places = GROUPS_PLACES.min(threads);
-    let sites = |i: usize| {
-        let from = n * (2 * i + 1) / (2 * places);
-        from..(from + GROUPS_SITES).min(n)
-    };
-    let groups: usize = std::thread::scope(|sc| {
-        let all: Vec<_> = (0..places)
-            .map(|i| sc.spawn(move || Grouped::distinct(p, sites(i))))
-            .collect();
-        let count = |t: std::thread::ScopedJoinHandle<'_, usize>| t.join().expect("no panic");
-        all.into_iter().map(count).sum()
-    });
-    groups * MANY_GROUPS > places * p.m
 }
 
 /// How many tasks run at once, how many threads they share out among them as
@@ -1757,8 +1699,9 @@ mod tests {
         let p = [shape(1_000_000, 150_000, 100.0)];
         let ihs = ihs_params(1_000_000);
         let plan = |threads, team| Schedule::of(&p, &ihs, threads, team, XEON);
-        // iHH12, which does not ask how many groups there are: `shape` has
-        // no rows to count them in.
+        // iHH12, scanned by groups but never on teams, as it does not set
+        // `TEAMS_FOR_FEW_TASKS`: every thread keeps a task of its own and
+        // the report says nothing of the plan.
         let ihh12 = crate::integrate::ihh12::Ihh12Params {
             cutoff: 0.05,
             max_extend_bp: 1_000_000,
@@ -1805,79 +1748,81 @@ mod tests {
     }
 
     #[test]
-    fn many_groups_are_scanned_on_teams_where_those_cost_less() {
-        let reach = Reach::Bp(1_000_000);
-        // (haplotypes, Mb, threads, whether the number of groups is asked for).
-        for (m, mb, threads, asked) in [
-            (1_000_000, 1.0, 1, false),
-            (1_000_000, 1.0, 8, true),
-            (1_000_000, 1.0, 22, true),
-            (1_000_000, 1.0, 44, true),
-            (1_000_000, 4.0, 8, false),
-            (1_000_000, 4.0, 22, true),
-            (1_000_000, 4.0, 44, true),
-            (1_000_000, 8.0, 22, true),
-            (1_000_000, 8.0, 44, true),
-            (300_000, 2.0, 22, true),
-            (300_000, 4.0, 44, true),
-            (100_000, 2.0, 22, true),
-            (100_000, 4.0, 22, false),
-            (100_000, 4.0, 44, false),
-            (100_000, 100.0, 44, false),
-        ] {
-            let p = [shape(m, (mb * 1_400.0) as usize, mb)];
-            let plain = Schedule::regions(&p, reach, Some(Teams::ELEVEN), threads, None, XEON);
-            let grouped = Schedule::grouped(&p, reach, threads, XEON);
-            let what = format!("{m} haplotypes, {mb} Mb, {threads} threads");
-            for many in [false, true] {
-                let mut was = false;
-                let teams = plain.teams_before(&grouped, &p, XEON.cache.unwrap(), || {
-                    was = true;
-                    many
-                });
-                assert_eq!((was, teams), (asked, asked && many), "{what}, many {many}");
+    fn team_chunks_equal_the_whole_scan() {
+        let _serial = crate::testutil::many_threads();
+        let stat = ihs_params(300_000);
+        let panels = [random_panel(5, 60, 240), random_panel(6, 60, 90)];
+        for (threads, team) in [(4, 2), (6, 2), (8, 2), (9, 3), (5, 5)] {
+            let s = Schedule::regions(&panels, stat.reach(), None, threads, Some(team), XEON);
+            assert!(s.teams());
+            let got = scan_panels(&panels, &s, &stat, &AtomicUsize::new(0), None);
+            for (p, got) in panels.iter().zip(&got) {
+                let n = p.nsites();
+                let whole = stat.scan_range(p, 0, n, 0, n);
+                assert!(
+                    got.iter().zip(&whole).all(|(g, w)| identical(g, w)),
+                    "{threads} threads in teams of {team}"
+                );
             }
-            // A short input's chunks stay a quarter of the overlap or more.
-            assert!(
-                grouped.plans[0].ranges.len() <= (mb * 4.0) as usize + 1,
-                "{what}"
-            );
-            // iHH12 never asks for them (`Panel::empty` has no rows to read).
-            let ihh12 = crate::integrate::ihh12::Ihh12Params {
-                cutoff: 0.05,
-                max_extend_bp: 1_000_000,
-                gaps: Gaps::off(),
-                alt: false,
-            };
-            let s = Grouping::AUTO.with(|| Schedule::of(&p, &ihh12, threads, None, XEON));
-            assert!(!s.teams(), "{what}");
         }
     }
 
     #[test]
-    fn many_groups_are_seen_from_a_few_sites() {
-        // Two haplotypes only, and every one its own.
-        let mut rng = crate::testutil::Rng(5);
-        let m = 2 * MANY_GROUPS + 2;
-        let rows = |random: bool, rng: &mut crate::testutil::Rng| -> Vec<Vec<u8>> {
-            let bit = |rng: &mut crate::testutil::Rng, h| match random {
-                true => (rng.next() >> 60 & 1) as u8,
-                false => (h % 2) as u8,
-            };
-            (0..100)
-                .map(|_| (0..m).map(|h| bit(rng, h)).collect())
-                .collect()
+    fn ihs_takes_teams_where_groups_have_few_tasks() {
+        use crate::integrate::ihs::IhsNsl;
+        use crate::integrate::nsl::NslParams;
+        let ihs = ihs_params(1_000_000);
+        let nsl = NslParams {
+            max_extend_sites: Some(100),
+            gaps: Gaps::off(),
+            alt: false,
         };
-        for random in [false, true] {
-            let rows = rows(random, &mut rng);
-            let rows: Vec<&[u8]> = rows.iter().map(|r| r.as_slice()).collect();
-            let p = [crate::testutil::panel(&rows)];
-            for threads in [1, 3, 8] {
-                assert_eq!(many_groups(&p, threads), random, "{threads} threads");
-            }
-            let distinct = Grouped::distinct(&p[0], 0..64);
-            assert_eq!(distinct, if random { m } else { 2 });
+        let both = IhsNsl {
+            ihs: ihs_params(1_000_000),
+            nsl,
+        };
+        // (haplotypes, Mb, threads, whether on teams).
+        for (m, mb, threads, teams) in [
+            (1_000_000, 1.0, 1, false),
+            (1_000_000, 1.0, 8, false),
+            (1_000_000, 0.25, 8, false), // 2 tasks: 6 idle are no team
+            (1_000_000, 1.0, 16, false), // 8 tasks: 8 idle are no team
+            (1_000_000, 0.5, 16, true),  // 4 tasks
+            (1_000_000, 1.0, 22, true),
+            (1_000_000, 1.0, 44, true),
+            (1_000_000, 1.0, 88, true), // 44 cores
+            (1_000_000, 2.0, 22, false),
+            (1_000_000, 2.0, 44, true),
+            (1_000_000, 4.0, 22, false),
+            (1_000_000, 4.0, 44, false),
+            (1_000_000, 40.0, 44, false),
+            (2_000_000, 4.0, 44, false), // the cache holds 25 of 26 tasks
+            (400_000, 1.0, 22, true),
+            (399_998, 1.0, 22, false),
+            (100_000, 1.0, 44, false),
+        ] {
+            let p = [shape(m, (mb * 2_000.0) as usize, mb)];
+            let what = format!("{m} haplotypes, {mb} Mb, {threads} threads");
+            Grouping::AUTO.with(|| {
+                let s = Schedule::of(&p, &ihs, threads, None, XEON);
+                assert_eq!(s.teams(), teams, "{what}");
+                assert_eq!(s.grouping == Grouping::OFF, teams, "{what}");
+                let s = Schedule::of(&p, &both, threads, None, XEON);
+                assert_eq!(s.teams(), teams, "{what}, with nSL");
+                let s = Schedule::of(&p, &nsl, threads, None, XEON);
+                assert!(!s.teams(), "{what}, nSL alone");
+            });
+            // A short input's chunks by groups stay a quarter of the overlap.
+            let s = Schedule::grouped(&p, Reach::Bp(1_000_000), threads, XEON);
+            assert!(s.plans[0].ranges.len() <= (mb * 4.0) as usize + 1, "{what}");
         }
-        assert!(!many_groups(&[], 4));
+        // A small cache idles threads on a long input, which stays on groups.
+        let small = Machine {
+            cores: Some(44),
+            cache: Some(16 << 20),
+        };
+        let p = [shape(1_000_000, 80_000, 40.0)];
+        let s = Grouping::AUTO.with(|| Schedule::of(&p, &ihs, 44, None, small));
+        assert_eq!((s.teams(), s.workers), (false, 8));
     }
 }

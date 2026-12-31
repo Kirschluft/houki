@@ -459,7 +459,7 @@ impl Statistic for Params {
     type Out = Locus;
     type Half = Half;
     const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
-    const TEAMS_FOR_MANY_GROUPS: bool = true;
+    const TEAMS_FOR_FEW_TASKS: bool = true;
     fn grouped(&self) -> bool {
         true
     }
@@ -501,7 +501,7 @@ impl Statistic for IhsNsl {
     type Out = (Locus, Locus);
     type Half = (Half, Half);
     const TEAMS: Option<Teams> = Some(Teams::ELEVEN);
-    const TEAMS_FOR_MANY_GROUPS: bool = true;
+    const TEAMS_FOR_FEW_TASKS: bool = true;
     fn grouped(&self) -> bool {
         true
     }

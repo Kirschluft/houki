@@ -178,7 +178,7 @@ the oldest core whose curve is still being integrated. Neighbours whose
 core has a family that ends between them. From 2,000 haplotypes on, iHS,
 nSL, iHH12, XP-EHH, XP-nSL and Rsb keep one entry for each such group, with
 its size, and for each haplotype only the number of its group
-([`Grouped`](../src/incremental/grouped.rs#L354)).
+([`Grouped`](../src/incremental/grouped.rs#L353)).
 
 At a site, the scan counts the carriers of the rarer allele in each group
 and cuts the groups that hold both alleles in two. It then updates the
@@ -246,7 +246,7 @@ at chromosome ends apply as in a step-by-step integration.
 a step comes from a [`Distance`](../src/integrate/ihs.rs#L47), which is
 [`Physical`](../src/integrate/ihs.rs#L78) in Mb, or
 [`Genetic`](../src/integrate/ihs.rs#L107) from `--map`. How far a curve may
-reach is always physical. [`Nsl`](../src/integrate/nsl.rs#L74) counts
+reach is always physical. [`Nsl`](../src/integrate/nsl.rs#L73) counts
 steps in sites. Every statistic shares one
 [`Gaps`](../src/integrate/mod.rs#L31). `--gap-scale` shortens a step
 across a long gap, with a formula that depends on what the step measures,
@@ -336,7 +336,7 @@ Chromosomes are independent. Each is split into chunks, and each chunk
 into two tasks, one per direction, because a core's rightward and leftward
 curves share nothing until its locus is joined. The tasks of all
 chromosomes share one queue in output order
-([`scan_panels`](../src/schedule.rs#L879)), so a thread moves on to another
+([`scan_panels`](../src/schedule.rs#L821)), so a thread moves on to another
 chromosome instead of waiting behind a short one. Of a chunk's two
 directions, the longer is taken first.
 
@@ -363,7 +363,7 @@ bound and runs on one thread.
 
 A task works on about 20 bytes per haplotype, for the PBWT's columns and
 the prefix counts. No more tasks run at once than the last-level cache
-holds ([`Schedule`](../src/schedule.rs#L332)). Beyond that, they compete
+holds ([`Schedule`](../src/schedule.rs#L322)). Beyond that, they compete
 for memory bandwidth, and more threads would be slower. A task that scans
 groups of haplotypes reads the labels of a site's carriers, not whole
 columns. From 10,000 haplotypes on it is counted as 2 bytes per haplotype,
@@ -374,19 +374,19 @@ are at least a quarter of the overlap.
 When the cache, or a short input, leaves at least a team's worth or half
 of the threads idle, and there are at least 100,000 haplotypes, a team of
 threads shares one task instead
-([`choose_teams`](../src/schedule.rs#L700)). On 8 threads and a 36 MB
+([`choose_teams`](../src/schedule.rs#L642)). On 8 threads and a 36 MB
 cache, which holds one task of 1,000,000 haplotypes, that is one team of
-8. iHS and nSL take teams only where the haplotypes fall into many
-groups, which the plan finds by counting the distinct haplotypes over 64
-sites in four places, and under `--team`. With many groups a task
-usually gives them up and goes on with whole columns. The plan therefore
-compares the sites a team reads with those a task by groups reads, and
-counts the latter the more, the further the columns of all tasks at once
-exceed the cache. iHH12, XP-EHH, XP-nSL and Rsb on phased haplotypes
-take teams only under `--team`, since they scan groups faster than a
-team scans columns. The team splits the PBWT order into blocks, one per
-thread ([`team.rs`](../src/team.rs)), and at each site every thread does
-three things.
+8. iHS, alone or with nSL, takes teams only on a short input of at least
+400,000 haplotypes, where a scan by groups would have at most half as
+many tasks as threads ([`few_tasks`](../src/schedule.rs#L368)). A task
+reads up to an overlap past its chunk, so on 1 Mb smaller chunks do not
+end the scan sooner. nSL alone, iHH12, XP-EHH, XP-nSL and Rsb on phased
+haplotypes take teams only under `--team`, since they scan groups faster
+than a team scans columns.
+
+The team splits the PBWT order into blocks, one per thread
+([`team.rs`](../src/team.rs)), and at each site every thread does three
+things.
 
 1. It reads its block's new alleles, counts them, finds where they change,
    and summarises the divergence its block carries past its end.
@@ -397,7 +397,10 @@ three things.
    cores' pair counts, gathered per core and added once.
 
 The leader then integrates the cores whose counts changed, as on one
-thread. Teams have 11 threads, or all of them where there are fewer.
+thread. A team takes 11 threads, or every thread where there are fewer
+than 11. Where there are too few tasks for a team each, the threads are
+shared out evenly between fewer teams, which are then larger: two tasks
+on 44 threads make two teams of 22.
 iHH12's largest families are not a sum, so a split updates them under
 the core's lock, and a core whose two largest families became unknown is
 recounted by the whole team, each thread over its block. H12 runs on

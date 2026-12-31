@@ -36,7 +36,6 @@ use crate::panel::Panel;
 use crate::pbwt::{Alphabet, Pbwt};
 use crate::team::Totals;
 use std::cell::Cell;
-use std::ops::Range;
 
 /// A rule over haplotypes (an alphabet of two symbols) that can be applied
 /// to groups of them.
@@ -389,18 +388,6 @@ pub struct Grouped<R: GroupRule = Alleles, A: Areas<R> = ()> {
     most: usize,
     /// As in `Engine`; the classes are by slot.
     kept: Kept<R, A>,
-}
-
-impl Grouped {
-    /// The groups that the haplotypes of `p` fall into over the sites
-    /// `sites`: its distinct haplotypes there.
-    pub fn distinct(p: &Panel, sites: Range<usize>) -> usize {
-        let mut engine = Grouped::<Alleles, ()>::new(p, Grouping::ON);
-        for (step, site) in sites.enumerate() {
-            engine.step(p.row(site), p.n1[site] as usize, step, 0, 0);
-        }
-        engine.groups()
-    }
 }
 
 impl<R: GroupRule, A: Areas<R>> Grouped<R, A> {

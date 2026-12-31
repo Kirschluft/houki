@@ -18,6 +18,9 @@ here too.
   ([README](../tests/fixtures/README.md)). `tiny.vcf` comes from
   `prototype/simulate.py`, and `twochrom.vcf` joins two subsamples of it
   with duplicate positions (`make_twochrom.py`).
+- **`bench/wide_panel.py`** writes the golden panel `wide`: 400,000 made-up
+  haplotypes on 0.3 Mb, copied from 300 random founders without a population
+  model. It holds the output of scans on teams of threads.
 - **`bench/scale_sim.py`** simulates 1,000,000 haplotypes without a sweep,
   on 10 Mb, on 250 Mb and on the 22 human autosomes, plus a grid of sizes
   and densities. These are the large benchmarks, and the haplotype ladder

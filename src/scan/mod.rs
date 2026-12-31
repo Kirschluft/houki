@@ -290,10 +290,13 @@ pub trait Statistic: Sync {
     fn grouped(&self) -> bool {
         false
     }
-    /// Whether a wide input of many groups is scanned by teams all the same
-    /// where those cost less (`Schedule::of`): iHS and nSL, whose groups cost
-    /// more (`GroupRule::CLASSES`).
-    const TEAMS_FOR_MANY_GROUPS: bool = false;
+    /// Whether a wide input is scanned by teams all the same where groups have
+    /// too few tasks for the threads (`Schedule::of`): iHS, alone or with nSL,
+    /// whose groups cost more (`GroupRule::CLASSES`). Not nSL alone: on teams
+    /// it took 1.5 to 4.8 times the groups' time on every sequencing cell, and
+    /// 0.85 to 4.7 on arrays, where it was ahead only at 2,000,000 haplotypes
+    /// on 44 threads (0.85 and 0.88).
+    const TEAMS_FOR_FEW_TASKS: bool = false;
     /// The bound on any extension, which sets the chunk overlap.
     fn reach(&self) -> Reach;
     /// The sites a chunk `[start, end)` must scan: `extend_bounds` of its

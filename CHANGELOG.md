@@ -8,12 +8,20 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- iHS and nSL scan panels of 100,000 haplotypes and more faster where the
-  haplotypes fall into many groups, as with genotyping errors: up to about
-  1.8 times on 1,000,000 haplotypes. Such scans now use teams of 11 threads
-  on long inputs too, where they used to start with groups and give them
-  up. Panels with few groups are scanned as before. The outputs are
-  unchanged.
+- iHS, alone or with nSL, scans short inputs of 400,000 haplotypes and more
+  on teams of threads where a scan by groups of haplotypes would leave at
+  least half of the threads idle. A team takes 11 threads, or every thread
+  where there are fewer than 11. Where there are too few tasks for a team
+  each, the threads are shared out evenly between fewer, larger teams: two
+  tasks on 44 threads make two teams of 22. Other inputs of iHS and nSL are
+  now always scanned by groups. On regions of 2 to 4 Mb of 1,000,000
+  haplotypes and more where the groups split too fast to pay for
+  themselves, that is 15 to 37% slower than 1.4.0, which scanned such
+  regions on teams, and the groups hold about 1.7 times its memory (5.3 GB
+  against 3.3 GB at 2,000,000 haplotypes on 4 Mb at 44 threads). The report
+  of such a run says that many of its tasks had too many groups and went on
+  without them. Those figures come from simulated panels with about one
+  genotype in 1,000 flipped. The outputs are unchanged.
 
 ## [1.4.0] - 2026-12-28
 

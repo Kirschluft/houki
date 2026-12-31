@@ -287,8 +287,9 @@ The committed goldens live in `tests/fixtures/`, cover iHS and run on every
 `make check`. The local ones are too large to commit, so they are written to
 `out/golden/`, and a panel that is absent is skipped instead of failing.
 They compare iHS without normalisation on `dense`, `mid`, `cohort`, `long`,
-`chr10` and the chicken genome. On `dense`, `mid`, `cohort` and `chr10` they
-also run four sets of statistics with normalisation:
+`wide`, `chr10` and the chicken genome. On `dense`, `mid`, `cohort` and
+`chr10` they also run four sets of statistics with normalisation, and on
+`wide` the first two:
 
 | Set | houki options |
 |---|---|
@@ -307,7 +308,9 @@ compared at all (`bench/golden_test.py`, part of `make test-bench`, tests
 the gate itself).
 `bench/run.py` generates the simulated panels with fixed seeds from
 `bench/cases.json` the first time a `make bench*` target needs them, so a
-fresh clone can write its own goldens. `chr10` and the genome are the
+fresh clone can write its own goldens. `bench/wide_panel.py
+data/bench/wide.vcf` writes `wide`, whose 400,000 haplotypes on 0.3 Mb are
+scanned on teams of threads. `chr10` and the genome are the
 chicken data (see "Real data" below). `make golden GOLDEN=chr10` restricts
 any of these targets to one case.
 
