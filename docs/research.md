@@ -569,6 +569,12 @@ they use.*
   statistic, the unphased case, the whole YRI genome against a null, and
   what the rule costs in detection. Data: six simulated nulls of 100 to 500
   regions of 10 Mb, and YRI on the 22 autosomes.
+- **3.53.** Power on genotyping arrays of 600 to 10 sites per Mb, by how the
+  sites are chosen (at random, evenly spaced, evenly spaced and common) and
+  with settings fitted to the spacing. Data: msprime regions with constant
+  size and with the bottleneck, the sixteen sweeps of Table 2, and the SLiM
+  sweeps with two populations, 100 and 1,000 haplotypes, human-like rates,
+  2,000 neutral replicates (1,000 with two populations) and 500 a sweep.
 
 ## 3. Results
 
@@ -9330,6 +9336,338 @@ mean inside their own group ("rank 1") the rule marks.*
   made. A rebuild is another draw of the same null. The human profile has
   no such split.
 
+### 3.53 Genotyping arrays
+
+Each replicate was scanned with all of its sites and with subsets like those
+of a genotyping array. An array holds sites whose minor allele has a
+frequency of 0.05 or more among 48 discovery haplotypes. With one population
+these are 48 further haplotypes of the same population, simulated beside the
+sample and not scanned. With two populations they are the first 48
+haplotypes of the reference population, which had no sweep and is itself
+scanned, as the reference of XP-EHH, XP-nSL and Rsb. An array's sites are
+any of the eligible ones (random), the one nearest to the middle of each bin
+of equal length (even), or the one a bin whose minor allele is the most
+frequent (common). The densities are 600, 250, 60, 20 and 10 sites per Mb,
+on a chicken genome of 1.05 Gb about 630,000, 260,000, 63,000, 21,000 and
+10,500 sites. Even and common sites take at most one site a bin, so a bin
+with no eligible site leaves the array sparser than asked: at 600 bins per
+Mb, 1.7 kb apart, both reach 511 sites per Mb and at 250 bins 245, while
+random sites, drawn from the whole region, reach the density asked for
+(Table 204). Every array was scanned with houki's defaults and with settings
+fitted to its spacing *d*, 1 Mb divided by the density: `--gap-scale` 5*d*,
+at least 20 kb, `--max-gap` 20*d*, at least 200 kb, and `--max-extend-nsl`
+the number of sites in 1 Mb, at most 100. From 250 sites per Mb upwards the
+two are the same. Scores were normalised, and thresholds taken, from neutral
+replicates with the same array and settings. Two scores are read over the
+loci within 250 kb of the site, from their |z|, one-sided for iHH12, XP-EHH,
+XP-nSL and Rsb: the share of those loci with a value of 2 or more, which is
+0 for a replicate with no locus there, and the mean of the values, which a
+replicate with no locus there does not have.
+
+*Table 204. Sites and scored loci of the arrays, mean of the four neutral
+panels of one population; the two-population panels are not in it. "Loci
+near" is the number of loci of unphased iHS within 250 kb of the centre. The
+other columns are the share of the sites, in %, that get a score.*
+
+| sites | settings | sites per Mb | loci near | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|---|---|
+| all | default | 3153 | 701 | 46 | 46 | 46 | 46 | 46 |
+| random 600 | default | 600 | 274 | 91 | 91 | 91 | 91 | 91 |
+| random 250 | default | 250 | 114 | 91 | 91 | 91 | 91 | 91 |
+| random 60 | default | 60 | 27 | 91 | 89 | 91 | 91 | 91 |
+| random 60 | fitted | 60 | 27 | 91 | 91 | 91 | 91 | 91 |
+| random 20 | default | 20 | 6 | 44 | 0 | 53 | 63 | 25 |
+| random 20 | fitted | 20 | 9 | 91 | 91 | 91 | 91 | 91 |
+| random 10 | default | 10 | 0 | 2 | 0 | 3 | 10 | 0 |
+| random 10 | fitted | 10 | 5 | 91 | 91 | 91 | 91 | 91 |
+| even 600 | default | 511 | 232 | 91 | 91 | 91 | 91 | 91 |
+| even 250 | default | 245 | 111 | 91 | 91 | 91 | 91 | 91 |
+| even 60 | default | 60 | 27 | 90 | 90 | 90 | 90 | 90 |
+| even 60 | fitted | 60 | 27 | 90 | 90 | 90 | 90 | 90 |
+| even 20 | default | 20 | 9 | 89 | 0 | 89 | 90 | 72 |
+| even 20 | fitted | 20 | 9 | 90 | 90 | 90 | 90 | 90 |
+| even 10 | default | 10 | 2 | 34 | 0 | 37 | 49 | 14 |
+| even 10 | fitted | 10 | 5 | 90 | 90 | 90 | 90 | 90 |
+| common 600 | default | 511 | 245 | 96 | 96 | 96 | 96 | 96 |
+| common 250 | default | 245 | 121 | 98 | 98 | 98 | 98 | 98 |
+| common 60 | default | 60 | 30 | 100 | 100 | 100 | 100 | 100 |
+| common 60 | fitted | 60 | 30 | 100 | 100 | 100 | 100 | 100 |
+| common 20 | default | 20 | 10 | 100 | 0 | 100 | 100 | 83 |
+| common 20 | fitted | 20 | 10 | 100 | 100 | 100 | 100 | 100 |
+| common 10 | default | 10 | 5 | 100 | 0 | 100 | 100 | 82 |
+| common 10 | fitted | 10 | 5 | 100 | 100 | 100 | 100 | 100 |
+
+*Table 205. Power at 1% FPR on arrays, one population, 100 / 1,000
+haplotypes, mean over the sixteen sweeps and over constant size and the
+bottleneck. Score: the share of loci with |z| ≥ 2.*
+
+| sites | settings | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|
+| all | default | 0.58/0.73 | 0.63/0.68 | 0.81/0.87 | 0.40/0.66 | 0.39/0.64 |
+| random 600 | default | 0.58/0.70 | 0.59/0.66 | 0.80/0.84 | 0.39/0.62 | 0.39/0.62 |
+| random 250 | default | 0.54/0.69 | 0.55/0.65 | 0.74/0.76 | 0.36/0.55 | 0.36/0.58 |
+| random 60 | default | 0.35/0.44 | 0.34/0.43 | 0.36/0.40 | 0.19/0.30 | 0.20/0.32 |
+| random 60 | fitted | 0.40/0.49 | 0.40/0.50 | 0.42/0.45 | 0.20/0.34 | 0.23/0.36 |
+| random 20 | default | 0.05/0.06 | 0.00/0.00 | 0.03/0.04 | 0.02/0.04 | 0.02/0.01 |
+| random 20 | fitted | 0.18/0.24 | 0.20/0.27 | 0.00/0.00 | 0.05/0.14 | 0.07/0.18 |
+| random 10 | default | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 | 0.00/0.01 | 0.00/0.00 |
+| random 10 | fitted | 0.06/0.10 | 0.04/0.14 | 0.00/0.00 | 0.02/0.05 | 0.03/0.06 |
+| even 600 | default | 0.59/0.71 | 0.59/0.68 | 0.83/0.87 | 0.42/0.67 | 0.41/0.65 |
+| even 250 | default | 0.57/0.73 | 0.57/0.69 | 0.81/0.84 | 0.43/0.63 | 0.41/0.65 |
+| even 60 | default | 0.49/0.62 | 0.45/0.59 | 0.52/0.55 | 0.33/0.45 | 0.33/0.46 |
+| even 60 | fitted | 0.51/0.61 | 0.48/0.60 | 0.50/0.54 | 0.33/0.45 | 0.32/0.46 |
+| even 20 | default | 0.27/0.34 | 0.00/0.00 | 0.17/0.21 | 0.11/0.23 | 0.12/0.13 |
+| even 20 | fitted | 0.27/0.34 | 0.26/0.34 | 0.18/0.20 | 0.12/0.23 | 0.13/0.23 |
+| even 10 | default | 0.06/0.08 | 0.00/0.00 | 0.03/0.03 | 0.02/0.04 | 0.02/0.01 |
+| even 10 | fitted | 0.10/0.18 | 0.11/0.18 | 0.00/0.00 | 0.03/0.08 | 0.03/0.08 |
+| common 600 | default | 0.56/0.68 | 0.58/0.66 | 0.81/0.87 | 0.47/0.67 | 0.44/0.65 |
+| common 250 | default | 0.56/0.67 | 0.56/0.67 | 0.82/0.86 | 0.49/0.65 | 0.46/0.65 |
+| common 60 | default | 0.49/0.62 | 0.45/0.63 | 0.77/0.80 | 0.43/0.50 | 0.39/0.51 |
+| common 60 | fitted | 0.50/0.63 | 0.48/0.63 | 0.78/0.80 | 0.43/0.51 | 0.42/0.51 |
+| common 20 | default | 0.40/0.49 | 0.00/0.00 | 0.64/0.68 | 0.33/0.37 | 0.29/0.24 |
+| common 20 | fitted | 0.41/0.50 | 0.39/0.49 | 0.62/0.66 | 0.35/0.37 | 0.31/0.37 |
+| common 10 | default | 0.21/0.29 | 0.00/0.00 | 0.47/0.53 | 0.12/0.21 | 0.09/0.10 |
+| common 10 | fitted | 0.22/0.29 | 0.21/0.26 | 0.46/0.51 | 0.13/0.22 | 0.11/0.22 |
+
+*Table 206. The same with two populations, mean over the sweeps in the
+first. iHS, nSL and iHH12 are those of the first population.*
+
+| sites | settings | iHS | nSL | iHH12 | XP-EHH | XP-nSL | Rsb |
+|---|---|---|---|---|---|---|---|
+| all | default | 0.64/0.78 | 0.75/0.76 | 0.79/0.80 | 0.80/0.80 | 0.79/0.79 | 0.81/0.82 |
+| random 600 | default | 0.58/0.67 | 0.57/0.62 | 0.66/0.71 | 0.77/0.78 | 0.76/0.77 | 0.77/0.79 |
+| random 250 | default | 0.48/0.57 | 0.46/0.55 | 0.62/0.63 | 0.73/0.74 | 0.73/0.74 | 0.75/0.76 |
+| random 60 | default | 0.17/0.22 | 0.00/0.00 | 0.22/0.20 | 0.58/0.59 | 0.59/0.58 | 0.62/0.62 |
+| random 60 | fitted | 0.30/0.38 | 0.28/0.35 | 0.35/0.39 | 0.60/0.58 | 0.59/0.59 | 0.62/0.60 |
+| random 20 | default | 0.01/0.02 | 0.00/0.00 | 0.01/0.02 | 0.24/0.25 | 0.23/0.23 | 0.22/0.22 |
+| random 20 | fitted | 0.11/0.14 | 0.09/0.13 | 0.00/0.00 | 0.40/0.34 | 0.41/0.36 | 0.40/0.37 |
+| random 10 | default | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 | 0.01/0.02 | 0.01/0.02 | 0.01/0.01 |
+| random 10 | fitted | 0.03/0.06 | 0.02/0.03 | 0.00/0.00 | 0.25/0.27 | 0.24/0.27 | 0.22/0.23 |
+| even 600 | default | 0.58/0.69 | 0.59/0.68 | 0.69/0.70 | 0.77/0.77 | 0.76/0.78 | 0.79/0.80 |
+| even 250 | default | 0.53/0.65 | 0.49/0.64 | 0.65/0.65 | 0.72/0.75 | 0.72/0.75 | 0.77/0.78 |
+| even 60 | default | 0.23/0.28 | 0.00/0.00 | 0.28/0.25 | 0.61/0.60 | 0.61/0.60 | 0.60/0.64 |
+| even 60 | fitted | 0.35/0.40 | 0.32/0.41 | 0.49/0.46 | 0.61/0.60 | 0.61/0.60 | 0.60/0.64 |
+| even 20 | default | 0.02/0.02 | 0.00/0.00 | 0.03/0.02 | 0.40/0.38 | 0.40/0.38 | 0.39/0.40 |
+| even 20 | fitted | 0.09/0.17 | 0.09/0.13 | 0.00/0.00 | 0.40/0.38 | 0.40/0.38 | 0.39/0.40 |
+| even 10 | default | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 | 0.23/0.29 | 0.24/0.30 | 0.24/0.30 |
+| even 10 | fitted | 0.01/0.04 | 0.02/0.04 | 0.00/0.00 | 0.23/0.29 | 0.23/0.29 | 0.24/0.30 |
+| common 600 | default | 0.59/0.71 | 0.62/0.68 | 0.70/0.73 | 0.77/0.78 | 0.77/0.78 | 0.79/0.80 |
+| common 250 | default | 0.55/0.67 | 0.54/0.61 | 0.70/0.70 | 0.77/0.78 | 0.77/0.78 | 0.79/0.80 |
+| common 60 | default | 0.32/0.44 | 0.20/0.37 | 0.50/0.51 | 0.68/0.70 | 0.68/0.70 | 0.74/0.73 |
+| common 60 | fitted | 0.46/0.62 | 0.41/0.57 | 0.67/0.68 | 0.67/0.70 | 0.67/0.70 | 0.74/0.74 |
+| common 20 | default | 0.07/0.11 | 0.00/0.00 | 0.22/0.23 | 0.58/0.54 | 0.57/0.54 | 0.57/0.59 |
+| common 20 | fitted | 0.16/0.31 | 0.22/0.33 | 0.59/0.55 | 0.58/0.54 | 0.58/0.54 | 0.56/0.59 |
+| common 10 | default | 0.01/0.02 | 0.00/0.00 | 0.06/0.05 | 0.43/0.43 | 0.43/0.44 | 0.42/0.44 |
+| common 10 | fitted | 0.08/0.16 | 0.11/0.17 | 0.41/0.00 | 0.43/0.43 | 0.43/0.43 | 0.42/0.44 |
+
+*Table 207. As Table 205, sparse arrays, with the mean of |z| (iHH12: of z)
+as the score.*
+
+| sites | settings | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|
+| all | default | 0.60/0.72 | 0.64/0.68 | 0.84/0.89 | 0.44/0.69 | 0.47/0.66 |
+| random 60 | default | 0.39/0.46 | 0.36/0.44 | 0.38/0.41 | 0.23/0.34 | 0.25/0.38 |
+| random 60 | fitted | 0.44/0.52 | 0.43/0.52 | 0.44/0.46 | 0.24/0.39 | 0.28/0.42 |
+| random 20 | default | 0.05/0.07 | 0.00/0.00 | 0.03/0.04 | 0.03/0.05 | 0.02/0.01 |
+| random 20 | fitted | 0.21/0.28 | 0.23/0.30 | 0.14/0.18 | 0.07/0.18 | 0.10/0.20 |
+| random 10 | default | 0.00/0.00 | 0.00/0.00 | 0.01/0.01 | 0.01/0.01 | 0.00/0.00 |
+| random 10 | fitted | 0.08/0.13 | 0.08/0.15 | 0.04/0.05 | 0.02/0.09 | 0.03/0.09 |
+| even 60 | default | 0.52/0.65 | 0.47/0.64 | 0.55/0.57 | 0.35/0.52 | 0.36/0.52 |
+| even 60 | fitted | 0.53/0.66 | 0.50/0.64 | 0.52/0.56 | 0.36/0.52 | 0.37/0.52 |
+| even 20 | default | 0.30/0.39 | 0.00/0.00 | 0.19/0.22 | 0.13/0.27 | 0.14/0.16 |
+| even 20 | fitted | 0.32/0.41 | 0.32/0.40 | 0.19/0.23 | 0.14/0.27 | 0.15/0.28 |
+| even 10 | default | 0.06/0.10 | 0.00/0.00 | 0.03/0.03 | 0.02/0.06 | 0.02/0.02 |
+| even 10 | fitted | 0.15/0.23 | 0.14/0.22 | 0.05/0.05 | 0.03/0.13 | 0.03/0.13 |
+| common 60 | default | 0.52/0.64 | 0.46/0.64 | 0.79/0.82 | 0.52/0.63 | 0.48/0.61 |
+| common 60 | fitted | 0.52/0.64 | 0.49/0.64 | 0.79/0.83 | 0.53/0.63 | 0.49/0.61 |
+| common 20 | default | 0.43/0.53 | 0.00/0.00 | 0.66/0.71 | 0.37/0.47 | 0.34/0.31 |
+| common 20 | fitted | 0.44/0.54 | 0.43/0.53 | 0.66/0.70 | 0.38/0.48 | 0.37/0.46 |
+| common 10 | default | 0.28/0.37 | 0.00/0.00 | 0.48/0.55 | 0.19/0.25 | 0.16/0.14 |
+| common 10 | fitted | 0.30/0.39 | 0.29/0.38 | 0.49/0.54 | 0.21/0.26 | 0.20/0.24 |
+
+*Table 208. As Table 206, sparse arrays, with the mean as the score.*
+
+| sites | settings | iHS | nSL | iHH12 | XP-EHH | XP-nSL | Rsb |
+|---|---|---|---|---|---|---|---|
+| all | default | 0.66/0.78 | 0.74/0.77 | 0.80/0.82 | 0.78/0.79 | 0.78/0.78 | 0.79/0.80 |
+| random 60 | default | 0.19/0.26 | 0.00/0.00 | 0.23/0.24 | 0.59/0.60 | 0.60/0.59 | 0.62/0.62 |
+| random 60 | fitted | 0.34/0.42 | 0.31/0.39 | 0.35/0.38 | 0.59/0.60 | 0.60/0.59 | 0.62/0.61 |
+| random 20 | default | 0.01/0.01 | 0.00/0.00 | 0.01/0.02 | 0.25/0.26 | 0.23/0.25 | 0.23/0.22 |
+| random 20 | fitted | 0.13/0.22 | 0.12/0.15 | 0.28/0.23 | 0.42/0.39 | 0.43/0.37 | 0.40/0.39 |
+| random 10 | default | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 | 0.02/0.03 | 0.01/0.03 | 0.02/0.02 |
+| random 10 | fitted | 0.04/0.07 | 0.02/0.06 | 0.09/0.09 | 0.26/0.28 | 0.28/0.27 | 0.25/0.25 |
+| even 60 | default | 0.27/0.31 | 0.00/0.00 | 0.29/0.27 | 0.63/0.62 | 0.63/0.62 | 0.64/0.64 |
+| even 60 | fitted | 0.41/0.45 | 0.36/0.44 | 0.50/0.51 | 0.63/0.62 | 0.63/0.62 | 0.64/0.64 |
+| even 20 | default | 0.02/0.02 | 0.00/0.00 | 0.03/0.02 | 0.43/0.41 | 0.43/0.41 | 0.42/0.41 |
+| even 20 | fitted | 0.16/0.22 | 0.12/0.16 | 0.32/0.28 | 0.43/0.41 | 0.43/0.41 | 0.42/0.41 |
+| even 10 | default | 0.00/0.00 | 0.00/0.00 | 0.00/0.01 | 0.28/0.32 | 0.27/0.32 | 0.25/0.29 |
+| even 10 | fitted | 0.03/0.07 | 0.04/0.07 | 0.16/0.15 | 0.28/0.32 | 0.28/0.32 | 0.25/0.29 |
+| common 60 | default | 0.37/0.47 | 0.22/0.43 | 0.51/0.53 | 0.69/0.70 | 0.69/0.70 | 0.73/0.73 |
+| common 60 | fitted | 0.52/0.63 | 0.45/0.61 | 0.71/0.70 | 0.69/0.70 | 0.69/0.70 | 0.73/0.73 |
+| common 20 | default | 0.10/0.13 | 0.00/0.00 | 0.21/0.21 | 0.59/0.57 | 0.59/0.57 | 0.61/0.63 |
+| common 20 | fitted | 0.23/0.36 | 0.24/0.36 | 0.57/0.57 | 0.59/0.58 | 0.59/0.57 | 0.61/0.63 |
+| common 10 | default | 0.01/0.04 | 0.00/0.00 | 0.06/0.05 | 0.45/0.44 | 0.47/0.43 | 0.46/0.44 |
+| common 10 | fitted | 0.11/0.21 | 0.12/0.21 | 0.42/0.38 | 0.46/0.46 | 0.45/0.44 | 0.46/0.44 |
+
+*Table 209. Power by the type of sweep, fitted settings, otherwise as Table
+205.*
+
+| sweep | sites | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|
+| ongoing | all | 0.90/0.98 | 0.94/0.98 | 0.95/0.99 | 0.66/0.94 | 0.67/0.94 |
+| ongoing | even 250 | 0.87/0.96 | 0.88/0.97 | 0.93/0.97 | 0.67/0.88 | 0.66/0.90 |
+| ongoing | even 60 | 0.75/0.84 | 0.74/0.85 | 0.62/0.65 | 0.52/0.68 | 0.53/0.69 |
+| ongoing | even 20 | 0.49/0.55 | 0.48/0.55 | 0.25/0.29 | 0.22/0.42 | 0.24/0.44 |
+| ongoing | common 250 | 0.87/0.95 | 0.88/0.96 | 0.95/0.98 | 0.73/0.89 | 0.70/0.90 |
+| ongoing | common 60 | 0.75/0.87 | 0.74/0.89 | 0.91/0.94 | 0.62/0.71 | 0.61/0.72 |
+| ongoing | common 20 | 0.60/0.69 | 0.59/0.68 | 0.74/0.80 | 0.47/0.52 | 0.45/0.53 |
+| complete | all | 0.66/0.83 | 0.75/0.83 | 0.87/0.95 | 0.50/0.79 | 0.51/0.80 |
+| complete | even 250 | 0.63/0.77 | 0.63/0.74 | 0.89/0.93 | 0.52/0.70 | 0.49/0.69 |
+| complete | even 60 | 0.54/0.60 | 0.54/0.60 | 0.63/0.66 | 0.44/0.55 | 0.42/0.54 |
+| complete | even 20 | 0.25/0.35 | 0.26/0.37 | 0.30/0.33 | 0.14/0.24 | 0.14/0.25 |
+| complete | common 250 | 0.61/0.75 | 0.61/0.74 | 0.91/0.94 | 0.58/0.76 | 0.53/0.74 |
+| complete | common 60 | 0.56/0.66 | 0.53/0.67 | 0.88/0.91 | 0.56/0.65 | 0.52/0.63 |
+| complete | common 20 | 0.48/0.57 | 0.45/0.54 | 0.68/0.70 | 0.51/0.51 | 0.43/0.50 |
+| old | all | 0.41/0.61 | 0.50/0.59 | 0.66/0.77 | 0.20/0.57 | 0.21/0.60 |
+| old | even 250 | 0.40/0.57 | 0.39/0.53 | 0.76/0.79 | 0.26/0.48 | 0.22/0.50 |
+| old | even 60 | 0.29/0.39 | 0.28/0.39 | 0.51/0.55 | 0.19/0.31 | 0.17/0.31 |
+| old | even 20 | 0.08/0.13 | 0.08/0.14 | 0.17/0.18 | 0.05/0.09 | 0.05/0.10 |
+| old | common 250 | 0.39/0.55 | 0.39/0.53 | 0.75/0.80 | 0.35/0.57 | 0.28/0.56 |
+| old | common 60 | 0.30/0.47 | 0.29/0.48 | 0.71/0.74 | 0.35/0.46 | 0.32/0.43 |
+| old | common 20 | 0.28/0.36 | 0.26/0.34 | 0.55/0.57 | 0.33/0.36 | 0.26/0.34 |
+| soft from 1% | all | 0.43/0.62 | 0.42/0.46 | 1.00/1.00 | 0.25/0.45 | 0.16/0.30 |
+| soft from 1% | even 250 | 0.41/0.67 | 0.48/0.70 | 0.98/1.00 | 0.35/0.64 | 0.37/0.67 |
+| soft from 1% | even 60 | 0.55/0.72 | 0.48/0.71 | 0.46/0.58 | 0.21/0.37 | 0.23/0.42 |
+| soft from 1% | even 20 | 0.28/0.40 | 0.21/0.38 | 0.01/0.02 | 0.05/0.10 | 0.05/0.10 |
+| soft from 1% | common 250 | 0.38/0.52 | 0.42/0.58 | 0.99/1.00 | 0.41/0.59 | 0.38/0.59 |
+| soft from 1% | common 60 | 0.47/0.66 | 0.42/0.66 | 0.97/0.99 | 0.32/0.35 | 0.35/0.40 |
+| soft from 1% | common 20 | 0.40/0.56 | 0.36/0.53 | 0.82/0.89 | 0.18/0.16 | 0.16/0.18 |
+| soft from 5% | all | 0.08/0.19 | 0.03/0.03 | 0.42/0.50 | 0.05/0.09 | 0.04/0.02 |
+| soft from 5% | even 250 | 0.09/0.34 | 0.06/0.12 | 0.27/0.31 | 0.06/0.12 | 0.06/0.12 |
+| soft from 5% | even 60 | 0.11/0.27 | 0.07/0.17 | 0.03/0.03 | 0.03/0.04 | 0.03/0.05 |
+| soft from 5% | even 20 | 0.05/0.08 | 0.03/0.06 | 0.01/0.01 | 0.01/0.01 | 0.02/0.01 |
+| soft from 5% | common 250 | 0.08/0.15 | 0.06/0.09 | 0.35/0.43 | 0.06/0.05 | 0.06/0.06 |
+| soft from 5% | common 60 | 0.10/0.16 | 0.07/0.12 | 0.21/0.25 | 0.02/0.01 | 0.04/0.02 |
+| soft from 5% | common 20 | 0.07/0.12 | 0.06/0.10 | 0.10/0.13 | 0.02/0.02 | 0.01/0.02 |
+
+*Table 210. Realised FPR of the share of extreme loci, in %, lowest and
+highest over the panels: the six panels for the statistics of one
+population, the two with two populations for XP-EHH, XP-nSL and Rsb. The
+nominal rate is 1%, and a threshold taken from the 2,000 neutral replicates
+of a panel of one population realises at most 0.95%, from the 1,000 of a
+two-population panel at most 0.90%. With the mean as the score the rate is
+0.95% and 0.90% wherever the threshold is finite, and 0.00 to 0.70% in the
+61 combinations where it is not.*
+
+| sites | settings | iHS | nSL | iHH12 | unph. iHS | unph. nSL | XP-EHH | XP-nSL | Rsb |
+|---|---|---|---|---|---|---|---|---|---|
+| all | default | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90 | 0.90 | 0.90 |
+| random 600 | default | 0.80–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90 | 0.80–0.90 | 0.90 |
+| random 250 | default | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90 | 0.90 | 0.80 |
+| random 60 | default | 0.75–0.95 | 0.00–0.95 | 0.85–0.95 | 0.60–0.95 | 0.60–0.95 | 0.80–0.90 | 0.90 | 0.90 |
+| random 60 | fitted | 0.70–0.95 | 0.70–0.95 | 0.80–0.95 | 0.80–0.95 | 0.80–0.95 | 0.70–0.90 | 0.80–0.90 | 0.80–0.90 |
+| random 20 | default | 0.65–0.95 | 0.00 | 0.80–0.95 | 0.30–0.95 | 0.00–0.95 | 0.90 | 0.80–0.90 | 0.90 |
+| random 20 | fitted | 0.50–0.95 | 0.50–0.85 | 0.00 | 0.60–0.80 | 0.60–0.95 | 0.80–0.90 | 0.80–0.90 | 0.80–0.90 |
+| random 10 | default | 0.00 | 0.00 | 0.00–0.40 | 0.00–0.95 | 0.00 | 0.60–0.80 | 0.50–0.80 | 0.00–0.10 |
+| random 10 | fitted | 0.60–0.95 | 0.30–0.85 | 0.00 | 0.10–0.90 | 0.00–0.80 | 0.70 | 0.70–0.90 | 0.60–0.80 |
+| even 600 | default | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90 | 0.90 | 0.90 |
+| even 250 | default | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90 | 0.90 | 0.90 |
+| even 60 | default | 0.70–0.95 | 0.00–0.95 | 0.90–0.95 | 0.60–0.95 | 0.50–0.95 | 0.50–0.90 | 0.50–0.90 | 0.80–0.90 |
+| even 60 | fitted | 0.65–0.95 | 0.80–0.95 | 0.90–0.95 | 0.70–0.95 | 0.65–0.90 | 0.50–0.90 | 0.50–0.90 | 0.80–0.90 |
+| even 20 | default | 0.75–0.90 | 0.00 | 0.80–0.90 | 0.50–0.95 | 0.70–0.85 | 0.70–0.80 | 0.70–0.80 | 0.70–0.90 |
+| even 20 | fitted | 0.55–0.95 | 0.60–0.95 | 0.00–0.95 | 0.45–0.95 | 0.50–0.90 | 0.70–0.80 | 0.70–0.80 | 0.70–0.90 |
+| even 10 | default | 0.00–0.90 | 0.00 | 0.30–0.90 | 0.40–0.85 | 0.00–0.95 | 0.70–0.90 | 0.80 | 0.80–0.90 |
+| even 10 | fitted | 0.30–0.95 | 0.30–0.95 | 0.00 | 0.25–0.90 | 0.45–0.80 | 0.70–0.90 | 0.60–0.90 | 0.80–0.90 |
+| common 600 | default | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.80–0.90 | 0.90 | 0.80–0.90 |
+| common 250 | default | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.90–0.95 | 0.85–0.95 | 0.80–0.90 | 0.90 | 0.90 |
+| common 60 | default | 0.70–0.90 | 0.70–0.95 | 0.75–0.95 | 0.30–0.90 | 0.35–0.90 | 0.70–0.90 | 0.90 | 0.80–0.90 |
+| common 60 | fitted | 0.65–0.95 | 0.65–0.95 | 0.70–0.90 | 0.30–0.90 | 0.30–0.90 | 0.70–0.90 | 0.90 | 0.90 |
+| common 20 | default | 0.50–0.95 | 0.00 | 0.60–0.95 | 0.40–0.90 | 0.30–0.60 | 0.70–0.80 | 0.70–0.80 | 0.70–0.80 |
+| common 20 | fitted | 0.50–0.95 | 0.55–0.90 | 0.35–0.90 | 0.20–0.80 | 0.25–0.80 | 0.70–0.90 | 0.70–0.80 | 0.50–0.70 |
+| common 10 | default | 0.35–0.95 | 0.00 | 0.60–0.95 | 0.55–0.90 | 0.25–0.80 | 0.70–0.90 | 0.60–0.90 | 0.70–0.90 |
+| common 10 | fitted | 0.35–0.95 | 0.25–0.95 | 0.00–0.95 | 0.60–0.80 | 0.40–0.80 | 0.70–0.90 | 0.70–0.90 | 0.60–0.80 |
+
+- **From 250 sites per Mb upwards most of the power is kept, by the
+  two-population statistics nearly all of it.** With one population iHH12
+  has 0.81 / 0.87 on all sites and, at 250 per Mb, 0.74 / 0.76 on random,
+  0.81 / 0.84 on even and 0.82 / 0.86 on common sites. iHS goes from 0.58 /
+  0.73 to 0.54 to 0.57 / 0.67 to 0.73 and nSL from 0.63 / 0.68 to 0.55 to
+  0.57 / 0.65 to 0.69 (Table 205). XP-EHH, XP-nSL and Rsb lose 0.01 to 0.08,
+  each of the three least on common sites at 1,000 haplotypes and most at
+  100. In the same panels the statistics of one population lose more, iHH12
+  0.09 to 0.17, iHS 0.09 to 0.21 and nSL 0.12 to 0.29 (Table 206).
+- **Below that the choice of sites decides, and common alleles keep the
+  most.** At 60 per Mb with fitted settings iHH12 has 0.42 / 0.45 on random,
+  0.50 / 0.54 on even and 0.78 / 0.80 on common sites, and at 20 per Mb, by
+  the mean score, 0.14 / 0.18, 0.19 / 0.23 and 0.66 / 0.70 (Tables 205 and
+  207). iHS at 20 per Mb has 0.18 / 0.24, 0.27 / 0.34 and 0.41 / 0.50. At 60
+  and 20 per Mb with fitted settings common sites beat random ones for every
+  statistic in each of the six panels (the paired bootstrap interval over
+  the replicates leaves 0 out). Even sites beat random ones at 60 per Mb for
+  the five statistics of one population, by 0.02 to 0.15.
+- **The two-population statistics are the most robust on sparse arrays that
+  are not chosen for common alleles.** At 20 even sites per Mb they have
+  0.38 to 0.40, iHS 0.09 / 0.17 and iHH12, by the mean, 0.32 / 0.28 (Tables
+  206 and 208). On common sites iHH12 with fitted settings equals them: 0.59
+  / 0.55 against 0.54 to 0.59.
+- **At 10 sites per Mb little is left but on common sites.** iHH12 has 0.46
+  / 0.51 there and iHS 0.22 / 0.29. On random and even sites no statistic of
+  one population is above 0.18 in Table 205.
+- **On sparse arrays of common sites iHH12 still sees soft sweeps from 1%,
+  on even ones it does not.** 1.00 / 1.00 on all sites becomes 0.97 / 0.99
+  on 60 common and 0.46 / 0.58 on 60 even sites per Mb, and 0.82 / 0.89 and
+  0.01 / 0.02 at 20 (Table 209).
+- **Common sites raise the power of the unphased statistics at 100
+  haplotypes.** At 250 per Mb unphased iHS has 0.49 against 0.40 on all
+  sites and unphased nSL 0.46 against 0.39. At 1,000 haplotypes they stay
+  within 0.01.
+- **houki's defaults lose loci on sparse arrays, and power where the loci
+  are kept.** A curve that crosses a gap of more than 200 kb gives no score:
+  with one population the defaults score 44% of the 20 random sites per Mb
+  with iHS, and the fitted settings 91% (Table 204). nSL's 100 sites span 5
+  Mb at 20 sites per Mb, more than the regions have on either side, and it
+  scores none. With two populations, whose regions are shorter, it scores
+  none from 60 even or random sites per Mb downwards. There the fitted
+  settings raise iHH12 on 60 common sites per Mb from 0.50 / 0.51 to 0.67 /
+  0.68 and iHS from 0.32 / 0.44 to 0.46 / 0.62, with 95% of the sites scored
+  in both cases, so by the weight of the longer gaps. With one population
+  they change iHS and iHH12 on even and common sites of that density by 0.02
+  or less. The two-population statistics gain only on random sites, at 20
+  and 10 per Mb.
+- **The share of extreme loci is a coarse score on few loci.** From 250
+  sites per Mb upwards 0.80 to 0.95% of the neutral replicates are above the
+  threshold (Table 210). On sparse arrays ties leave it lower, so that the
+  power in Tables 205 and 206 is that at a stricter rate. For iHH12 with
+  fitted settings the threshold reaches 1 on 20 and 10 random and 10 even
+  sites per Mb in all six panels, with two populations also on 20 even
+  sites and, in the two-population panel of 1,000 haplotypes, on 10 common
+  ones; unphased nSL reaches it on 10 random sites per Mb in the
+  two-population panel of 100 haplotypes. No replicate can exceed a
+  threshold of 1, and the power is 0.00.
+- **The mean has no ties, but on the sparsest arrays it has no threshold.**
+  A replicate with no locus within 250 kb of the site has no mean, and the
+  threshold is the 99th percentile of the neutral replicates, so it is not
+  finite only where at least 99% of them have no locus there. Every sweep
+  replicate with a locus then counts, and the figure is the share of sweep
+  replicates with a locus there at all. That holds in 61 combinations of
+  panel, array and statistic, in which 99.3 to 100% of the neutral
+  replicates have none, all of them with the defaults at 60 sites per Mb and
+  below: nSL in 40 of the 61, unphased nSL in 9, iHS in 8, iHH12 and
+  unphased iHS in 2 each, and by density 38 at 10 sites per Mb, 19 at 20 and
+  4 at 60. In each the share is 0.004 or less, so every cell of Tables 207
+  and 208 that it touches reads 0.00.
+- **What was not run.** A real genome's sites, or the sites of an actual
+  array. One recombination rate, which favours iHH12 (Section 3.14), and an
+  effective size of 10,000. Genotype and phasing errors are left out,
+  although phasing from sparse sites is less accurate. The regions are 4 and
+  6 Mb long. On a whole chromosome fewer curves are cut at an end, so nSL
+  with the defaults would score loci on arrays where it scores none here.
+  With one population the discovery haplotypes carry the sweep too, and with
+  two they are 48 haplotypes of the reference population itself, so there
+  the sites were chosen in a panel that is scanned and that XP-EHH, XP-nSL
+  and Rsb take as their reference. H12 is not in the comparison, as its
+  window is counted in sites (Table 20).
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.** In most
@@ -9710,6 +10048,11 @@ and its run time at 64 parallel jobs unless stated.*
   regions take about 70 GB together, most of it the regions' scans. It
   needs the chicken panel and the 1000 Genomes panel of Section 2.4 and the
   deCODE map of Section 3.26.
+- **3.53.** `python -I prototype/evaluation/arrays.py run <houki> --jobs N
+  --sweeps 500`, then `score --jobs N` and `tables`, which prints Tables 204
+  to 210. `run` goes on where it stopped, takes about 75 minutes at 34 jobs
+  and needs the cached SLiM runs of Section 2.3. Results go to
+  `bench/results/arrays/`.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
@@ -9797,13 +10140,11 @@ every power value with its confidence interval, AUC and localisation, at
 - **Simulated nulls for small populations.** The window cutoffs of a
   commercial line differ most from the village history (Table 60), but
   no real line was compared with its simulated null.
-- **Genotyping arrays.** Random thinning to a tenth of the sites keeps
-  most of the power of iHS, nSL and iHH12 (Table 20). Arrays differ from
-  random thinning: their sites are chosen for even spacing and common
-  alleles, and they hold a fixed number of sites, from about 10,000 to
-  1 million. How much power each statistic loses on such panels is not
-  known. Uniform, evenly spaced and frequency-ascertained subsets of
-  several sizes would answer it, in simulation and on the real genomes.
+- **Genotyping arrays on real genomes.** In simulation, power below about 250
+  sites per Mb depends on how an array's sites were chosen (Section 3.53).
+  Not known is what the sites of actual arrays keep of a real genome's scan,
+  how much phasing from few sites costs, and what a recombination rate that
+  varies along the genome changes.
 - **EHH read at a fixed number of families.** In simulation this score
   (`clock` of Section 3.48) beats iHH12 against a reference that knows the
   local rate from 300 haplotypes upwards (Tables 155 to 157), almost all of it
