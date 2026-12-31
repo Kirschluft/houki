@@ -256,7 +256,14 @@ const MIN_TEAM_HAPLOTYPES: usize = 100_000;
 /// haplotypes with few. At 280,000 the gain is not sure. With tasks for half
 /// to three quarters of the threads teams win where many cells are flipped
 /// (0.6 to 1.0) and lose where few are (1.2 to 2.2), and the number of groups
-/// does not tell the two apart well enough to choose by it.
+/// does not tell the two apart well enough to choose by it. Those cases forced
+/// teams of 11 on two chunks; the plan this code makes for itself was timed
+/// afterwards on 0.5 Mb of 1,000,000 haplotypes, where it takes one chunk and
+/// two teams of 22: 0.21 to 0.52 of the groups' time over twelve cells, and
+/// against the forced teams of 11 0.75 to 0.87 at 33 threads and 0.92 to 1.27
+/// at 44. Known miss, from the same runs: iHS alone on 1 Mb at 22 threads
+/// with one cell in 10,000 flipped needs 1.11 and 1.15 of the groups' time
+/// (59 and 82 ms), where iHS with nSL took 0.79 to 0.82 of it.
 const TEAMS_BEFORE_GROUPS_FROM: usize = 400_000;
 /// When a statistic's direction tasks may run on teams (src/team.rs): from
 /// `from` haplotypes, where the region split would leave a team's worth of
