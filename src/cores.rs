@@ -78,7 +78,26 @@ pub fn load_threads(threads: usize) -> usize {
 /// Bytes of the largest cache level CPU 0 reports (Linux sysfs: the last
 /// `cache/index*` of the highest level, e.g. `99840K`); None if unreadable.
 /// The scan's planner sizes its tasks' working sets against it.
+///
+/// `HOUKI_TEST_CACHE` (as sysfs writes a size: `99840K`, `36M` or plain bytes)
+/// replaces it, for tests and benchmarks only; a normal run never sets it. It
+/// changes what the plan believes, not the hardware.
 pub fn last_level_cache() -> Option<usize> {
+    static ENV: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    let set = *ENV.get_or_init(|| {
+        let value = std::env::var("HOUKI_TEST_CACHE").ok();
+        value.map(|s| test_cache_size(&s))
+    });
+    set.or_else(sysfs_cache)
+}
+
+/// The value of `HOUKI_TEST_CACHE`.
+fn test_cache_size(s: &str) -> usize {
+    parse_cache_size(s).unwrap_or_else(|| panic!("HOUKI_TEST_CACHE: 99840K, 36M or bytes"))
+}
+
+/// `last_level_cache` as sysfs has it.
+fn sysfs_cache() -> Option<usize> {
     let mut best: Option<(u32, usize)> = None;
     for i in 0..8 {
         let dir = format!("/sys/devices/system/cpu/cpu0/cache/index{i}");
@@ -181,6 +200,19 @@ mod tests {
         assert_eq!(parse_cpu_list(""), None);
         assert_eq!(parse_cpu_list("3-1"), None);
         assert_eq!(parse_cpu_list("a"), None);
+    }
+
+    #[test]
+    fn cache_override_parses() {
+        assert_eq!(test_cache_size("32M"), 32 << 20);
+        assert_eq!(test_cache_size("99840K"), 99840 << 10);
+        assert_eq!(test_cache_size("4096"), 4096);
+    }
+
+    #[test]
+    #[should_panic(expected = "HOUKI_TEST_CACHE")]
+    fn an_unparsable_cache_override_panics() {
+        test_cache_size("32MB");
     }
 
     #[test]

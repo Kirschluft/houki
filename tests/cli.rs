@@ -3373,6 +3373,35 @@ fn grouped_scans_write_the_same_files_and_are_logged() {
     }
 }
 
+/// A small cache (HOUKI_TEST_CACHE) changes what the scan's plan believes,
+/// not what the run writes. The plan shows in the report on standard error,
+/// on its `scan` line ("N chunks").
+#[test]
+fn a_small_test_cache_writes_the_same_files() {
+    let d = dir("test_cache");
+    let vcf = fixture();
+    let scan = |cache: Option<&str>, threads: &str| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_houki"));
+        c.current_dir(&d)
+            .args(["--ihs", "--nsl", vcf.to_str().unwrap(), "--out", "c"])
+            .args(["--threads", threads])
+            .env_remove("HOUKI_TEST_CACHE");
+        if let Some(cache) = cache {
+            c.env("HOUKI_TEST_CACHE", cache);
+        }
+        let r = c.output().unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        let read = |name: &str| std::fs::read_to_string(d.join(name)).unwrap();
+        (read("c.ihs.out"), read("c.nsl.out"))
+    };
+    for threads in ["1", "3"] {
+        let (ihs, nsl) = scan(None, threads);
+        assert!(ihs.lines().count() > 10);
+        let (a, b) = scan(Some("1"), threads);
+        assert!(a == ihs && b == nsl, "{threads} threads");
+    }
+}
+
 /// Run houki with standard error closed (`2>&-`), where a shell is there
 /// to close it; elsewhere with a pipe whose reader has gone.
 fn without_stderr(cwd: &Path, args: &[&str]) -> Option<i32> {
