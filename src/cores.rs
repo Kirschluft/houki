@@ -93,7 +93,7 @@ pub fn last_level_cache() -> Option<usize> {
 
 /// The value of `HOUKI_TEST_CACHE`.
 fn test_cache_size(s: &str) -> usize {
-    parse_cache_size(s).unwrap_or_else(|| panic!("HOUKI_TEST_CACHE: 99840K, 36M or bytes"))
+    parse_cache_size(s.trim()).unwrap_or_else(|| panic!("HOUKI_TEST_CACHE: 99840K, 36M or bytes"))
 }
 
 /// `last_level_cache` as sysfs has it.
@@ -122,9 +122,9 @@ fn parse_cache_size(s: &str) -> Option<usize> {
     let n: usize = num.parse().ok()?;
     match unit {
         "" => Some(n),
-        "K" => Some(n << 10),
-        "M" => Some(n << 20),
-        "G" => Some(n << 30),
+        "K" => n.checked_mul(1 << 10),
+        "M" => n.checked_mul(1 << 20),
+        "G" => n.checked_mul(1 << 30),
         _ => None,
     }
 }
@@ -187,6 +187,15 @@ mod tests {
         assert_eq!(super::parse_cache_size("512"), Some(512));
         assert_eq!(super::parse_cache_size("1X"), None);
         assert_eq!(super::parse_cache_size(""), None);
+        let most = usize::MAX >> 10;
+        assert_eq!(
+            super::parse_cache_size(&format!("{most}K")),
+            Some(most << 10)
+        );
+        for unit in ["K", "M", "G"] {
+            let over = format!("{}{unit}", most + 1);
+            assert_eq!(super::parse_cache_size(&over), None, "{over}");
+        }
     }
 
     #[test]
@@ -207,6 +216,7 @@ mod tests {
         assert_eq!(test_cache_size("32M"), 32 << 20);
         assert_eq!(test_cache_size("99840K"), 99840 << 10);
         assert_eq!(test_cache_size("4096"), 4096);
+        assert_eq!(test_cache_size(" 36M\n"), 36 << 20);
     }
 
     #[test]

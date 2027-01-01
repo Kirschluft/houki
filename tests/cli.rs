@@ -3340,9 +3340,10 @@ fn a_run_ends_when_a_worker_panics_and_goes_on_without_stderr() {
     );
 }
 
-/// The scan by groups of haplotypes (HOUKI_TEST_GROUPED makes it, on any
-/// panel) writes what the plain scan does, whether it keeps its groups or
-/// leaves them, and the log says so.
+/// The scan by groups of haplotypes (HOUKI_TEST_GROUPED makes it, though a
+/// plan may still take teams, from 400,000 haplotypes with few tasks) writes
+/// what the plain scan does, whether it keeps its groups or leaves them, and
+/// the log says so.
 #[test]
 fn grouped_scans_write_the_same_files_and_are_logged() {
     let d = dir("grouped");
@@ -3375,7 +3376,9 @@ fn grouped_scans_write_the_same_files_and_are_logged() {
 
 /// A small cache (HOUKI_TEST_CACHE) changes what the scan's plan believes,
 /// not what the run writes. The plan shows in the report on standard error,
-/// on its `scan` line ("N chunks").
+/// on its `scan` line ("N chunks"): on 3 threads the small cache leaves one
+/// task at a time, so one chunk instead of several. A value that is no size
+/// ends the run before the input is read.
 #[test]
 fn a_small_test_cache_writes_the_same_files() {
     let d = dir("test_cache");
@@ -3392,14 +3395,32 @@ fn a_small_test_cache_writes_the_same_files() {
         let r = c.output().unwrap();
         assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
         let read = |name: &str| std::fs::read_to_string(d.join(name)).unwrap();
-        (read("c.ihs.out"), read("c.nsl.out"))
+        let report = String::from_utf8(r.stderr).unwrap();
+        let one_chunk = report.contains("in one pass, 1 chunk\n");
+        (read("c.ihs.out"), read("c.nsl.out"), one_chunk)
     };
+    // One core runs one thread, and plans one chunk at any cache.
+    let several = houki::cores::Cores::detect().physical != Some(1);
     for threads in ["1", "3"] {
-        let (ihs, nsl) = scan(None, threads);
+        let (ihs, nsl, one_chunk) = scan(None, threads);
         assert!(ihs.lines().count() > 10);
-        let (a, b) = scan(Some("1"), threads);
+        let (a, b, small_one_chunk) = scan(Some("1"), threads);
         assert!(a == ihs && b == nsl, "{threads} threads");
+        if threads == "3" && several {
+            assert!(!one_chunk && small_one_chunk, "{threads} threads");
+        }
     }
+    // The input does not exist: only the value can be the complaint.
+    let r = Command::new(env!("CARGO_BIN_EXE_houki"))
+        .current_dir(&d)
+        .args(["--ihs", "absent.vcf", "--out", "d"])
+        .env("HOUKI_TEST_CACHE", "32MB")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&r.stderr);
+    assert_eq!(r.status.code(), Some(101), "{err}");
+    assert!(err.contains("HOUKI_TEST_CACHE"), "{err}");
+    assert!(!d.join("d.log").exists());
 }
 
 /// Run houki with standard error closed (`2>&-`), where a shell is there

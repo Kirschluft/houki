@@ -286,7 +286,8 @@ pub trait Statistic: Sync {
     /// statistics on an engine with `team::Split`; None: never.
     const TEAMS: Option<Teams> = None;
     /// Whether wide panels are scanned by groups of haplotypes
-    /// (`incremental::Grouping`), which needs no teams.
+    /// (`incremental::Grouping`), one thread a task
+    /// (`TEAMS_FOR_FEW_TASKS` says when teams are taken all the same).
     fn grouped(&self) -> bool {
         false
     }

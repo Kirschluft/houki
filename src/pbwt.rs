@@ -746,9 +746,18 @@ mod tests {
     // The AVX2 pass writes unchecked, so its own check of the counts has to
     // catch this. The portable pass may stop at a bucket's end before its.
     #[test]
-    #[should_panic]
     fn a_wrong_count_for_a_row_is_caught() {
-        Pbwt::new(3).update_row(0, &[0b010], 2);
+        let run = || Pbwt::new(3).update_row(0, &[0b010], 2);
+        let panic = std::panic::catch_unwind(run).expect_err("the count was taken");
+        #[cfg(target_arch = "x86_64")]
+        if crate::pass::Symbols::detect().is_some() {
+            // The portable pass's `assert_eq` puts its own words first.
+            let said = panic.downcast_ref::<String>().unwrap();
+            let own = "the column's sequences of each symbol were given as";
+            assert!(said.starts_with(own), "{said}");
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        drop(panic);
     }
 
     #[test]

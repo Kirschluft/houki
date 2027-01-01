@@ -122,7 +122,10 @@ impl Grouping {
 
     /// The grouping of scans started on this thread: `with`'s, or else the
     /// environment's `HOUKI_TEST_GROUPED` (`parse`; for tests and
-    /// measurements), or else `AUTO`.
+    /// measurements), or else `AUTO`. It does not fix the whole plan:
+    /// `Schedule::of` gives iHS teams from `TEAMS_BEFORE_GROUPS_FROM`
+    /// haplotypes with few tasks even under `on`, and under `off` iHS takes
+    /// teams as the region split does.
     pub fn current() -> Grouping {
         static ENV: std::sync::OnceLock<Grouping> = std::sync::OnceLock::new();
         CURRENT.get().unwrap_or_else(|| {

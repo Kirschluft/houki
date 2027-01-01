@@ -2199,6 +2199,8 @@ fn main() {
         std::process::exit(101);
     }));
     let matches = Args::command().get_matches();
+    // A bad HOUKI_TEST_CACHE panics here, before any input is read.
+    houki::cores::last_level_cache();
     // The physical cores (src/cores.rs): hyperthreads add little to the scan.
     let found = Cores::detect();
     let s = match start(&matches, &found) {

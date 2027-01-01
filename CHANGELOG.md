@@ -14,9 +14,10 @@ follow [Semantic Versioning](https://semver.org/).
   That is mostly a short input, such as 1 Mb at 22 threads or 2 Mb at 44,
   and with a small cache also a longer one. A team takes 11 threads, or more
   where there are too few tasks for a team each: two tasks on 44 threads make
-  two teams of 22. The teams of unphased statistics and H12 still take every
-  thread where there are fewer than 11. Other inputs of iHS and nSL are now
-  always scanned by groups. The outputs are unchanged.
+  two teams of 22. The report gives idle threads as the reason for these teams.
+  The teams of unphased statistics and H12 still take every thread where there
+  are fewer than 11. Other inputs of iHS and nSL are now always scanned by
+  groups. The outputs are unchanged.
 
   Some inputs that 1.4.0 scanned on teams are slower by groups. Measured
   for iHS with nSL on simulated panels, most with one genotype in 1,000

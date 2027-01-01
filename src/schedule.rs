@@ -242,9 +242,11 @@ const GROUPED_BYTES_PER_HAPLOTYPE: usize = 2;
 const GROUPED_PLAN_FROM: usize = 10_000;
 /// Fewest haplotypes at which a team pays: below, a step is too short for
 /// its barriers. At 100k teams of 11 beat the region split where it leaves
-/// threads idle (1 Mb, 4 tasks: iHS 0.108 against 0.286 s at 44 threads)
-/// and lose where it does not (10 Mb: 1.7-3.5x for every statistic); at
-/// 10,000 (cohort) they lose (grids of 2026-11-20).
+/// threads idle (1 Mb) and lose where it does not (10 Mb: 1.7-3.5x for every
+/// statistic); at 10,000 (cohort) they lose. It is `Teams::from`, for the
+/// statistics the region split scans and for H12's columns. Those scanned by
+/// groups of haplotypes take no teams unless the groups are off, and iHS from
+/// `TEAMS_BEFORE_GROUPS_FROM` haplotypes.
 const MIN_TEAM_HAPLOTYPES: usize = 100_000;
 /// iHS, alone or with nSL, is scanned on teams rather than by groups of
 /// haplotypes from this many haplotypes on, where the groups' plan leaves
@@ -362,7 +364,9 @@ pub struct Schedule {
 }
 
 impl Schedule {
-    /// The region split of `stat` over `panels` (`Schedule::regions`).
+    /// How `stat` is scanned over `panels`: by groups of haplotypes, one
+    /// thread a task (`Schedule::grouped`), or by the region split, alone or on
+    /// teams (`Schedule::regions`). `--team` always gives the region split.
     pub fn of<S: Statistic>(
         panels: &[Panel],
         stat: &S,
@@ -381,9 +385,17 @@ impl Schedule {
         if !S::TEAMS_FOR_FEW_TASKS {
             return grouped;
         }
-        let plain = Grouping::OFF.with(plain);
-        let few = m >= TEAMS_BEFORE_GROUPS_FROM && grouped.few_tasks();
-        if few && plain.teams() { plain } else { grouped }
+        let mut plain = Grouping::OFF.with(plain);
+        let few = m >= TEAMS_BEFORE_GROUPS_FROM
+            && S::TEAMS.is_some_and(|teams| grouped.few_tasks(teams.size));
+        if !(few && plain.teams()) {
+            return grouped;
+        }
+        plain.why = format!(
+            "groups of haplotypes would leave {} threads idle",
+            grouped.available - grouped.tasks()
+        );
+        plain
     }
 
     /// Whether this plan by groups of haplotypes, one thread a task, has too
@@ -397,10 +409,15 @@ impl Schedule {
     /// The count is the wrong proxy where few haplotypes differ, since a scan
     /// by groups then costs little: see the miss on 2 Mb at
     /// `TEAMS_BEFORE_GROUPS_FROM`.
-    fn few_tasks(&self) -> bool {
-        let tasks = 2 * self.plans.iter().map(|p| p.ranges.len()).sum::<usize>();
+    fn few_tasks(&self, team: usize) -> bool {
+        let tasks = self.tasks();
         let idle = self.available.saturating_sub(tasks);
-        2 * tasks <= self.available && idle >= Teams::ELEVEN.size
+        tasks > 0 && 2 * tasks <= self.available && idle >= team
+    }
+
+    /// The direction tasks of the chunks: two each.
+    fn tasks(&self) -> usize {
+        2 * self.plans.iter().map(|p| p.ranges.len()).sum::<usize>()
     }
 
     /// The region split of tasks that scan groups of haplotypes
@@ -678,7 +695,8 @@ fn choose_teams(m: usize, threads: usize, region: usize, teams: Option<Teams>) -
 }
 
 /// `at_once`'s rule: `m` haplotypes, `tasks` direction tasks, `threads`
-/// threads, a last-level cache of `cache` bytes, and the statistic's teams.
+/// threads, a last-level cache of `cache` bytes, and the teams that
+/// `choose_teams` chose.
 fn at_once_rule(
     m: usize,
     tasks: usize,
@@ -688,8 +706,8 @@ fn at_once_rule(
 ) -> usize {
     let set = TASK_BYTES_PER_HAPLOTYPE * m;
     match teams {
-        Some(Teams { from, size }) if m >= from => tasks.min(threads / size).max(1),
-        _ => threads.min((cache / set).max(1)),
+        Some(Teams { size, .. }) => tasks.min(threads / size).max(1),
+        None => threads.min((cache / set).max(1)),
     }
 }
 
@@ -1746,8 +1764,8 @@ mod tests {
             assert_eq!((s.workers, s.threads), (t, t), "{t} threads");
             assert_eq!(s.describe(), "");
         }
-        // Without groups, by --team, and for a statistic that has none, as
-        // before.
+        // Teams: without groups, by --team, and for a statistic that has
+        // none.
         let s = Grouping::OFF.with(|| plan(44, None));
         assert_eq!((s.workers, s.threads), (4, 44));
         let s = Grouping::AUTO.with(|| plan(44, Some(11)));
@@ -1801,6 +1819,27 @@ mod tests {
     }
 
     #[test]
+    fn a_scan_without_tasks_takes_no_teams() {
+        assert!(!bare(44, 44).few_tasks(11));
+        let mut p = shape(1_000_000, 1_000, 1.0);
+        p.score = 0..0;
+        let ihs = ihs_params(1_000_000);
+        let s = Grouping::AUTO.with(|| Schedule::of(&[p], &ihs, 44, None, XEON));
+        assert!(!s.teams());
+    }
+
+    #[test]
+    fn teams_for_few_tasks_say_why() {
+        let p = [shape(1_000_000, 2_000, 1.0)];
+        let ihs = ihs_params(1_000_000);
+        let s = Grouping::AUTO.with(|| Schedule::of(&p, &ihs, 44, None, XEON));
+        assert_eq!(
+            s.describe(),
+            ", 4 at once on teams of 11 threads (groups of haplotypes would leave 36 threads idle)"
+        );
+    }
+
+    #[test]
     fn ihs_takes_teams_where_groups_have_few_tasks() {
         use crate::integrate::ihs::IhsNsl;
         use crate::integrate::nsl::NslParams;
@@ -1824,6 +1863,12 @@ mod tests {
             (1_000_000, 1.0, 22, true),
             (1_000_000, 1.0, 44, true),
             (1_000_000, 1.0, 88, true), // 44 cores
+            // 4 tasks: teams from 11 idle threads.
+            (1_000_000, 0.5, 14, false),
+            (1_000_000, 0.5, 15, true),
+            // 16 tasks: teams from at most half as many tasks as threads.
+            (1_000_000, 2.0, 31, false),
+            (1_000_000, 2.0, 32, true),
             (1_000_000, 2.0, 22, false),
             (1_000_000, 2.0, 44, true),
             (1_000_000, 4.0, 22, false),

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The golden panel `wide`: 400,000 haplotypes on 0.3 Mb, wide and short enough
-that iHS and the unphased statistics scan it on teams of threads by default
-(`Schedule::of`), which no other golden panel is.
+that iHS and the unphased statistics scan it on teams of threads by default on
+36 or more cores (`Schedule::of`), which no other golden panel is.
 
     python3 bench/wide_panel.py data/bench/wide.vcf        (seconds, 240 MB)
 

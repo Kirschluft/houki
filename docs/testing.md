@@ -310,7 +310,7 @@ the gate itself).
 `bench/cases.json` the first time a `make bench*` target needs them, so a
 fresh clone can write its own goldens. `bench/wide_panel.py
 data/bench/wide.vcf` writes `wide`, whose 400,000 haplotypes on 0.3 Mb are
-scanned on teams of threads. `chr10` and the genome are the
+scanned on teams of threads on 36 or more cores. `chr10` and the genome are the
 chicken data (see "Real data" below). `make golden GOLDEN=chr10` restricts
 any of these targets to one case.
 

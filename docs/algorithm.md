@@ -178,7 +178,7 @@ the oldest core whose curve is still being integrated. Neighbours whose
 core has a family that ends between them. From 2,000 haplotypes on, iHS,
 nSL, iHH12, XP-EHH, XP-nSL and Rsb keep one entry for each such group, with
 its size, and for each haplotype only the number of its group
-([`Grouped`](../src/incremental/grouped.rs#L353)).
+([`Grouped`](../src/incremental/grouped.rs#L356)).
 
 At a site, the scan counts the carriers of the rarer allele in each group
 and cuts the groups that hold both alleles in two. It then updates the
@@ -336,7 +336,7 @@ Chromosomes are independent. Each is split into chunks, and each chunk
 into two tasks, one per direction, because a core's rightward and leftward
 curves share nothing until its locus is joined. The tasks of all
 chromosomes share one queue in output order
-([`scan_panels`](../src/schedule.rs#L854)), so a thread moves on to another
+([`scan_panels`](../src/schedule.rs#L872)), so a thread moves on to another
 chromosome instead of waiting behind a short one. Of a chunk's two
 directions, the longer is taken first.
 
@@ -363,7 +363,7 @@ bound and runs on one thread.
 
 A task works on about 20 bytes per haplotype, for the PBWT's columns and
 the prefix counts. No more tasks run at once than the last-level cache
-holds ([`Schedule`](../src/schedule.rs#L349)). Beyond that, they compete
+holds ([`Schedule`](../src/schedule.rs#L351)). Beyond that, they compete
 for memory bandwidth, and more threads would be slower. A task that scans
 groups of haplotypes reads the labels of a site's carriers, not whole
 columns. From 10,000 haplotypes on it is counted as 2 bytes per haplotype,
@@ -374,12 +374,12 @@ are at least a quarter of the overlap.
 When the cache, or a short input, leaves at least a team's worth or half
 of the threads idle, and there are at least 100,000 haplotypes, a team of
 threads shares one task instead
-([`choose_teams`](../src/schedule.rs#L675)). On 8 threads and a 36 MB
+([`choose_teams`](../src/schedule.rs#L692)). On 8 threads and a 36 MB
 cache, which holds one task of 1,000,000 haplotypes, that is one team of
 8. iHS, alone or with nSL, takes teams only from 400,000 haplotypes on,
 where a scan by groups would have at most half as many tasks as threads and
 leave at least 11 threads without one
-([`few_tasks`](../src/schedule.rs#L400)). On 1 Mb that is so at 22 threads,
+([`few_tasks`](../src/schedule.rs#L412)). On 1 Mb that is so at 22 threads,
 but not at 16, which have 8 tasks. It is mostly a short input that has so
 few. A task reads up to an overlap past its chunk, so on 1 Mb smaller
 chunks do not end the scan sooner. A small cache makes it longer inputs as
@@ -402,8 +402,9 @@ things.
 
 The leader then integrates the cores whose counts changed, as on one
 thread. A team takes 11 threads. Where there are fewer than 11, unphased
-statistics and H12 make one team of them all, and iHS makes none unless
-`--team` asks for it. Where there are too few tasks for a team each, the
+statistics and H12 make one team of them all, and the statistics scanned by
+groups of haplotypes (iHS, nSL, iHH12 and the phased XP statistics) make none
+unless `--team` asks for it. Where there are too few tasks for a team each, the
 threads are shared out evenly between fewer teams, which are then larger:
 two tasks on 44 threads make two teams of 22.
 iHH12's largest families are not a sum, so a split updates them under
