@@ -282,7 +282,10 @@ bp. `0` means unlimited and runs on one thread.
 nSL, each step's weight is reduced in proportion. `0` turns it off.
 
 **`--max-gap`** drops a locus whose curve crosses a gap longer than this.
-A curve that has already ended is not affected. `0` turns it off.
+A curve that has already ended is not affected. `0` turns it off. When more
+than a hundredth of a statistic's loci are lost next to such gaps, the
+report says so and suggests `0`, or on sparse loci a longer value
+([setup.md](setup.md#gaps---gap-scale---max-gap)).
 
 **`--trunc-ok`** writes the loci whose curve reaches the first or last site
 of the chromosome before it ends, integrated up to that site. Without it,
@@ -709,11 +712,6 @@ Results
   most extreme window
     iHS      16:700,001-800,000, 70 of 321 loci beyond the cutoffs, peak 5.08 at 781,174
     ...
-
-Check
-  · nSL curves stop at 100 sites, about 1.8 kb at this spacing.
-    docs/setup.md recommends 200 for data spaced like these
-      (--max-extend-nsl 200, or --recommended).
 
 Time and memory
   ...

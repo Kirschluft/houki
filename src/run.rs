@@ -200,8 +200,6 @@ pub struct ScanSpec {
 /// only where the data show the default acts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Advice {
-    /// nSL's site limit: the limit setup.md recommends.
-    pub nsl_sites: Option<usize>,
     /// iHH12 without --density-norm.
     pub ihh12_density: bool,
     /// iHH12 windows without --win-rank.
@@ -415,8 +413,13 @@ struct Outcome {
     unwritten: (usize, usize),
     /// Of those cut short, the ones with a gap over --max-gap within reach.
     at_gap: usize,
-    /// --max-gap applies, so a locus past a long gap is not written.
-    gaps: bool,
+    /// --max-gap in bp, where it applies: a locus past a longer gap is not
+    /// written.
+    max_gap: Option<u64>,
+    /// The limit in sites of nSL or unphased nSL.
+    site_limit: Option<usize>,
+    /// The mean gap in bp between the loci of the statistic's read.
+    mean_gap: Option<u64>,
     norm: Option<NormOutcome>,
     windows: Option<WindowsOutcome>,
     /// H12: "windows of 400 sites, every 50".
@@ -466,7 +469,11 @@ pub fn scan(spec: &ScanSpec, log: &mut RunLog) -> Result<(), String> {
                 continue;
             }
             let n = loaded.panels.len();
-            passes.extend(scan_reads(spec, &[(read, 0..n)], &loaded.panels, log)?);
+            let mut scanned = scan_reads(spec, &[(read, 0..n)], &loaded.panels, log)?;
+            for p in &mut scanned {
+                p.outcome.mean_gap = loaded.mean_gap;
+            }
+            passes.extend(scanned);
         }
     }
     if passes.is_empty() {
@@ -485,6 +492,8 @@ struct Loaded {
     panels: Vec<Panel>,
     input: Block,
     dropped: u64,
+    /// The mean gap in bp between its loci (`mean_gap`).
+    mean_gap: Option<u64>,
 }
 
 /// One read's parsed panels described and placed on the map, with the
@@ -523,13 +532,14 @@ fn load_read(
         log.report(&placed);
     }
     *t_load += t_read.elapsed().as_secs_f64();
-    let gap = spacing(read, &panels, &mut input);
-    nsl_reach_hint(spec, read, gap, log);
+    spacing(read, &panels, &mut input);
+    let mean_gap = mean_gap(&panels);
     unphased_maf_warning(spec, read, &panels, log);
     Ok(Loaded {
         panels,
         input,
         dropped,
+        mean_gap,
     })
 }
 
@@ -566,17 +576,24 @@ fn scan_populations(
     let mut loaded = spec.reads.iter().zip(loaded).peekable();
     while loaded.peek().is_some() {
         let (mut panels, mut reads) = (Vec::new(), Vec::new());
+        let mut gaps = Vec::new();
         for (read, l) in loaded.by_ref().take(POPULATIONS_AT_ONCE) {
             log.set_scope(read.name.as_deref());
             if scorable(spec, read, &l.panels, log) {
                 let from = panels.len();
                 panels.extend(l.panels);
+                gaps.push((read.name.as_deref(), l.mean_gap));
                 reads.push((read, from..panels.len()));
             }
             log.set_scope(None);
         }
         if !reads.is_empty() {
-            passes.extend(scan_reads(spec, &reads, &panels, log)?);
+            let mut scanned = scan_reads(spec, &reads, &panels, log)?;
+            for p in &mut scanned {
+                let of = gaps.iter().find(|g| g.0 == p.population.as_deref());
+                p.outcome.mean_gap = of.and_then(|g| g.1);
+            }
+            passes.extend(scanned);
         }
     }
     Ok(passes)
@@ -1031,21 +1048,54 @@ fn zero_integral_hints<'a>(
 /// --max-gap, and every curve that crosses it ends there: those loci are not
 /// written, and a scan can lose a region's whole signal that way. One hint
 /// for each statistic that does not write more than GAP_SHARE of its loci
-/// with such a gap within reach.
+/// with such a gap within reach. Where the loci are sparse for --max-gap
+/// (`sparse_max_gap`), such gaps come from the spacing, and the hint names a
+/// longer bound instead of none.
 fn gap_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<(Option<String>, String)> {
     outcomes
         .filter_map(|o| {
             let scored = o.scored?;
+            let max_gap = o.max_gap?;
             (o.at_gap as f64 > GAP_SHARE * scored as f64).then(|| {
-                let text = format!(
-                    "{} of {} {} loci next to a gap over --max-gap {}.\n\
-                     A curve that crosses such a gap ends there, and a sweep can leave \
-                     one. --max-gap 0 integrates across them instead.",
-                    thousands(o.at_gap as u64),
-                    thousands(scored as u64),
-                    o.name,
-                    was_not(o.at_gap, "written")
-                );
+                // The hint, naming the bound or not.
+                let lost = |bound: &str| {
+                    format!(
+                        "{} of {} {} loci next to a gap over --max-gap{bound} {}.",
+                        thousands(o.at_gap as u64),
+                        thousands(scored as u64),
+                        o.name,
+                        was_not(o.at_gap, "written")
+                    )
+                };
+                let sparse = o
+                    .mean_gap
+                    .and_then(|g| Some((g, sparse_max_gap(g, max_gap)?)));
+                let text = match sparse {
+                    Some((mean, longer)) => {
+                        let lost = lost(&format!(" {}", bp(max_gap)));
+                        let mut text = format!(
+                            "{lost}\n\
+                             Loci here are {} apart on average, so such gaps are common. \
+                             --max-gap {longer} ({SPARSE_GAP_FACTOR} times that) keeps \
+                             more of these loci.",
+                            about(mean)
+                        );
+                        if let Some(k) = o.site_limit.filter(|&k| k > SHORT_SITE_LIMIT) {
+                            text.push_str(&format!(
+                                "\nA longer site limit crosses more such gaps: on loci \
+                                 this sparse, nSL's default of {SHORT_SITE_LIMIT} sites \
+                                 keeps more loci than {k}."
+                            ));
+                        }
+                        text
+                    }
+                    None => format!(
+                        "{}\n\
+                         A curve that crosses such a gap ends there, and a sweep can leave \
+                         one. --max-gap 0 integrates across them instead.",
+                        lost("")
+                    ),
+                };
                 (o.population.clone(), text)
             })
         })
@@ -1056,6 +1106,27 @@ fn gap_hints<'a>(outcomes: impl Iterator<Item = &'a Outcome>) -> Vec<(Option<Str
 /// before the run says so: on the real panels of docs/benchmarks.md the rule
 /// costs 0.05%, so a run that loses a hundredfold more has an unusual gap.
 const GAP_SHARE: f64 = 0.01;
+
+/// The --max-gap suggested on sparse loci, in mean gaps between loci: 20
+/// times the mean spacing, as the fitted settings of docs/research.md,
+/// Section 3.53.
+const SPARSE_GAP_FACTOR: u64 = 20;
+
+/// The site limit up to which the gap hint says nothing of it: nSL's default.
+const SHORT_SITE_LIMIT: usize = 100;
+
+/// Where loci a mean `gap` bp apart are sparse for a --max-gap of `max_gap`
+/// bp, the longer one to suggest: SPARSE_GAP_FACTOR gaps, to two significant
+/// figures. None where that is no longer than `max_gap`.
+fn sparse_max_gap(gap: u64, max_gap: u64) -> Option<u64> {
+    let x = gap.saturating_mul(SPARSE_GAP_FACTOR);
+    let mut unit = 1;
+    while x / unit >= 100 {
+        unit *= 10;
+    }
+    let rounded = (x.saturating_add(unit / 2) / unit).saturating_mul(unit);
+    (rounded > max_gap).then_some(rounded)
+}
 
 /// The Results grid: one row per statistic, with the normalisation and
 /// windows columns where any statistic has them.
@@ -1100,7 +1171,7 @@ fn results_grid<'a>(
 fn results_notes<'a>(outcomes: impl Iterator<Item = &'a Outcome> + Clone) -> Vec<String> {
     let mut notes = Vec::new();
     if outcomes.clone().any(|o| o.unwritten.0 + o.unwritten.1 > 0) {
-        let gaps = outcomes.clone().any(|o| o.gaps);
+        let gaps = outcomes.clone().any(|o| o.max_gap.is_some());
         notes.push(format!(
             "not written: EHH had not decayed at a chromosome end{}, or iHH was 0 \
              (per chromosome in the log)",
@@ -1846,7 +1917,8 @@ fn unwritten(
         label: String::new(),
         gaps: stat.stat.bounds().1.is_some(),
     };
-    let (totals, gaps) = (unwritten.totals(), unwritten.gaps);
+    let totals = unwritten.totals();
+    let (_, max_gap, site_limit) = stat.stat.bounds();
     log.report(&unwritten.named(label));
     Outcome {
         name: stat.stat.display(),
@@ -1854,7 +1926,12 @@ fn unwritten(
         written: counts.iter().map(|c| c[0]).sum(),
         unwritten: totals,
         at_gap: counts.iter().map(|c| c[3]).sum(),
-        gaps,
+        max_gap,
+        site_limit: match &stat.stat {
+            Stat::Nsl(_) => site_limit,
+            Stat::Unphased(u) if u.nsl => site_limit,
+            _ => None,
+        },
         ..Outcome::default()
     }
 }
@@ -2003,24 +2080,15 @@ fn spacing(read: &ReadSpec, panels: &[Panel], b: &mut Block) -> Option<usize> {
     median
 }
 
-/// A hint when nSL runs with the default site limit and setup.md
-/// recommends a longer one: how far the limit reaches on these data.
-fn nsl_reach_hint(spec: &ScanSpec, read: &ReadSpec, gap: Option<usize>, log: &mut RunLog) {
-    let (Some(rec), Some(g)) = (spec.advice.nsl_sites, gap) else {
-        return;
-    };
-    let limit = read.stats.iter().find_map(|st| match &st.stat {
-        Stat::Nsl(x) => x.max_extend_sites,
-        _ => None,
-    });
-    if let Some(k) = limit.filter(|&k| k < rec) {
-        log.hint(format!(
-            "nSL curves stop at {k} sites, about {} at this spacing.\n\
-             docs/setup.md recommends {rec} for data spaced like these \
-             (--max-extend-nsl {rec}, or --recommended).",
-            nsl_reach(k, g)
-        ));
+/// The mean gap in bp between neighbouring loci, over every panel; None
+/// where no panel has two.
+fn mean_gap(panels: &[Panel]) -> Option<u64> {
+    let (mut sum, mut n) = (0, 0);
+    for w in panels.iter().flat_map(|p| p.pos.windows(2)) {
+        sum += w[1] - w[0];
+        n += 1;
     }
+    (n > 0).then(|| sum / n)
 }
 
 /// A warning when unphased iHS or nSL run at the default --maf and score sites
@@ -2648,6 +2716,87 @@ pub fn norm_files(spec: &NormFilesSpec, log: &mut RunLog) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A statistic that lost 1,204 of its 40,113 loci next to a gap.
+    fn lost(name: &str, mean_gap: u64, site_limit: Option<usize>) -> Outcome {
+        Outcome {
+            name: name.into(),
+            scored: Some(40_113),
+            at_gap: 1_204,
+            max_gap: Some(200_000),
+            site_limit,
+            mean_gap: Some(mean_gap),
+            ..Outcome::default()
+        }
+    }
+
+    fn gap_hint(o: Outcome) -> String {
+        let hints = gap_hints([o].iter());
+        assert_eq!(hints.len(), 1);
+        hints[0].1.clone()
+    }
+
+    #[test]
+    fn gap_hint_of_dense_loci_turns_the_bound_off() {
+        // 20 times 10 kb is the bound itself, which is not over it.
+        for gap in [41, 10_000] {
+            assert_eq!(
+                gap_hint(lost("nSL", gap, Some(200))),
+                "1,204 of 40,113 nSL loci next to a gap over --max-gap \
+                 were not written.\n\
+                 A curve that crosses such a gap ends there, and a sweep can leave \
+                 one. --max-gap 0 integrates across them instead."
+            );
+        }
+    }
+
+    #[test]
+    fn gap_hint_of_sparse_loci_names_a_longer_bound() {
+        assert_eq!(
+            gap_hint(lost("iHS", 31_000, None)),
+            "1,204 of 40,113 iHS loci next to a gap over --max-gap 200 kb \
+             were not written.\n\
+             Loci here are 31 kb apart on average, so such gaps are common. \
+             --max-gap 620000 (20 times that) keeps more of these loci."
+        );
+    }
+
+    #[test]
+    fn gap_hint_of_sparse_loci_names_a_long_site_limit() {
+        let sentence = "\nA longer site limit crosses more such gaps: on loci this \
+                        sparse, nSL's default of 100 sites keeps more loci than 200.";
+        let long = gap_hint(lost("nSL", 31_000, Some(200)));
+        assert!(long.ends_with(sentence), "{long}");
+        for limit in [Some(100), Some(20), None] {
+            let text = gap_hint(lost("nSL", 31_000, limit));
+            assert!(!text.contains("site limit"), "{text}");
+        }
+    }
+
+    #[test]
+    fn sparse_max_gap_is_twenty_gaps_to_two_figures() {
+        assert_eq!(sparse_max_gap(30_883, 200_000), Some(620_000));
+        assert_eq!(sparse_max_gap(100_002, 200_000), Some(2_000_000));
+        assert_eq!(sparse_max_gap(10_122, 200_000), None);
+        assert_eq!(sparse_max_gap(10_300, 200_000), Some(210_000));
+        assert_eq!(sparse_max_gap(49_800, 200_000), Some(1_000_000));
+        assert_eq!(sparse_max_gap(3, 50), Some(60));
+        assert_eq!(sparse_max_gap(u64::MAX, 200_000).map(|x| x > 1), Some(true));
+    }
+
+    #[test]
+    fn mean_gap_is_over_every_panels_gaps() {
+        let panel = |pos: &[u64]| {
+            let mut p = Panel::empty("1", 2);
+            p.pos = pos.to_vec();
+            p
+        };
+        // Gaps of 10, 20 and 600: none between the panels.
+        let panels = [panel(&[5, 15, 35]), panel(&[100, 700]), panel(&[9])];
+        assert_eq!(mean_gap(&panels), Some(210));
+        assert_eq!(mean_gap(&panels[2..]), None);
+        assert_eq!(mean_gap(&[]), None);
+    }
 
     #[test]
     fn nsl_reach_of_any_number_of_sites() {

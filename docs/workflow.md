@@ -35,7 +35,8 @@ houki --ihs flock.vcf.gz --out first
 The defaults are the conventional values of published scans, and they were
 set on human data. [setup.md](setup.md) goes through every setting that
 depends on marker density, panel size or how far linkage reaches, and
-`--recommended` applies the ones that hold for any data.
+`--recommended` applies a fixed set of recommendations, evaluated on
+sequence data.
 
 ## 3. Scan
 

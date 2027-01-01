@@ -5,7 +5,7 @@ Start every new dataset the same way.
 1. **Run with the defaults** and read the report houki prints (see "Read
    the first run's report" below).
 2. **Apply the recommendations** in the table below that fit your data.
-   `--recommended` applies those that hold for any data.
+   `--recommended` applies a fixed set of them, evaluated on sequence data.
 3. **Try a few values** of the settings that depend on your data, and
    check what each change does to your candidate list (see "Trying
    settings on your own data" at the end).
@@ -58,7 +58,8 @@ Each setting links to its section below, which explains why. In short:
 - A cutoff of 0.1 for iHS saves work and keeps about 90% of the top
   windows. iHH12 does best at 0.025 to 0.05.
 - nSL gains power with a limit of 200 sites, mostly on soft sweeps. On
-  dense data, also try 400.
+  dense data, also try 400. On sparse panels, such as genotyping arrays,
+  keep 100 (Section 3.56 tested 600 to 10 sites per Mb).
 - Without `--density-norm`, about half of iHH12's top windows sit in the
   sparsest tenth of the genome.
 - A fine genetic map miscalibrates iHS (also unphased iHS). XP-EHH gains
@@ -145,9 +146,6 @@ Results
     nSL    Z:5,600,001-5,700,000, 183 of 185 loci beyond the cutoffs, peak 3.12 at 5,663,447
 
 Check
-  · nSL curves stop at 100 sites, about 4.1 kb at this spacing.
-    docs/setup.md recommends 200 for data spaced like these (--max-extend-nsl
-      200, or --recommended).
   · The SD of normalised iHS scores differs between chromosomes (0.84 to 1.51
       over 33 chromosomes, 0.060 from 1 on average), so some are extreme more
       often.
@@ -186,11 +184,10 @@ Look at four parts of it.
   mean the sequence is too short for the statistic there. They do not
   mean a setting is wrong. The log has the count per chromosome.
 - **Check.** Anything that needs a look is listed here, warnings (`!`)
-  before hints (`·`). Three hints point out a default this guide advises
-  changing, when the data show that it matters. One is nSL's site limit,
-  shown with how far it reaches on your data. Another is iHH12 without
+  before hints (`·`). Two hints point out a default this guide advises
+  changing, when the data show that it matters. One is iHH12 without
   `--density-norm`, when its loci in the sparsest tenth of the windows are
-  extreme at least twice as often as the others. The third is iHH12 windows
+  extreme at least twice as often as the others. The other is iHH12 windows
   ranked by their share of extreme loci, when at least 5% of the ranked
   windows tie at the cutoff of the top 1%, so that the top 1% is short. None
   of these appears with `--recommended` or when you set the option yourself.
@@ -198,8 +195,8 @@ Look at four parts of it.
   the scan scores [rare alleles](#rare-alleles-in-unphased-scans---maf). It
   appears also with `--recommended`, but not when you set `--maf`. Each message
   says what happened and then, on its own line, what to do about it. This
-  run has the nSL hint, and two more because its chromosomes differ in how
-  far the scores spread.
+  run has two hints because its chromosomes differ in how far the scores
+  spread.
 
 ## The settings in detail
 
@@ -258,8 +255,9 @@ and count the loci whose values differ.
 
 ### nSL's limit in sites (`--max-extend-nsl`)
 
-**Default 100 sites. Recommended: 200 for nSL, on dense data also try
-400; 100 for unphased nSL and XP-nSL.**
+**Default 100 sites. Recommended: 200 for nSL on sequence data, on dense
+data also try 400; 100 for nSL on sparse panels, and for unphased nSL and
+XP-nSL.**
 
 *What it does.* nSL and XP-nSL count distance in sites, and a curve stops
 this many sites from its locus.
@@ -279,6 +277,13 @@ short limits. On real genomes, 200 sites keep 92 of 110 top-1% windows of
 100 sites on the chicken genome and 8 of 10 on human chromosome 22. 400
 sites keep 78 and 8 (Section 3.18).
 
+The limit of 200 sites was evaluated on sequence data. On sparse panels,
+such as genotyping arrays (Section 3.56 of [research.md](research.md)
+tested 600 to 10 sites per Mb), a curve of 200 sites crosses more long
+gaps, and 200 keeps fewer loci than 100. Keep 100 there. `--recommended`
+sets 200, so add `--max-extend-nsl 100` to it: an option given on the
+command line takes precedence over `--recommended`.
+
 For unphased nSL, keep 100. A longer limit gains power only at 1,000
 haplotypes and loses on an ongoing sweep at 100. At 200 sites, it keeps 6
 of 10 top windows on human chromosome 22 (Table 37). For XP-nSL, keep 100
@@ -287,7 +292,8 @@ unphased XP-nSL they change nothing (Table 38).
 
 ### Gaps (`--gap-scale`, `--max-gap`)
 
-**Defaults 20 kb and 200 kb. Recommended: the defaults.**
+**Defaults 20 kb and 200 kb. Recommended: the defaults; on sparse loci, a
+longer `--max-gap`.**
 
 *What they do.* A step over a gap longer than `--gap-scale` counts as
 `--gap-scale` long, so a stretch without markers does not add a large
@@ -311,13 +317,22 @@ fell from 0.96 to 0.62 (Section 3.39 of [research.md](research.md)). The
 run says how many loci sit next to such a gap when they are more than a
 hundredth of a statistic's loci.
 
+On sparse loci, long gaps come from the spacing alone. Where 20 times the
+mean spacing between loci is more than `--max-gap`, that message suggests
+`--max-gap` of 20 times the mean spacing, rounded to two figures, and not
+`0`. The factor is that of the settings evaluated on genotyping arrays,
+which set `--max-gap` to 20 times the mean spacing, and 200 kb at least
+(Section 3.53). Most of what those settings gain in windows with a locus
+comes from `--max-gap` (Section 3.55).
+
 The same happens to iHH12. In three simulated chicken histories with
 strong sweeps, 41–58% of the regions with a sweep kept no iHH12 locus near
 the selected site, and `--max-gap 0` raised iHH12's power by 0.14–0.32
 (Tables 102 and 103). There, it changed the power of iHS, nSL and the XP
 statistics by at most 0.03.
 
-*What to do.* Keep the defaults for a first scan. If you scan iHH12 and
+*What to do.* Keep the defaults for a first scan, and take the suggested
+`--max-gap` where the report gives one. If you scan iHH12 and
 the report counts gaps over `--max-gap`, scan iHH12 a second time with
 `--max-gap 0` and compare the top windows. For a window that is new in the
 second scan, check whether it lies next to a gap.

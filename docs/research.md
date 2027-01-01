@@ -575,6 +575,17 @@ they use.*
   size and with the bottleneck, the sixteen sweeps of Table 2, and the SLiM
   sweeps with two populations, 100 and 1,000 haplotypes, human-like rates,
   2,000 neutral replicates (1,000 with two populations) and 500 a sweep.
+- **3.54, Tables 211–216.** The windows of a whole genome's scan that an
+  array of 600 to 10 sites per Mb keeps, by how its sites are chosen and with
+  the fitted settings. Data: arrays thinned from the chicken Ixworth panel
+  (discovery in the red junglefowl) and from YRI with CEU, all autosomes.
+- **3.55, Tables 217–218.** Each of the fitted settings' three options set
+  alone, on the random and even arrays of 60, 20 and 10 sites per Mb. Data:
+  the panels and arrays of Section 3.54.
+- **3.56, Tables 219–223.** nSL's site limit of 100 against 200 on arrays of
+  600 to 10 sites per Mb, and against the fitted settings' limit on the
+  sparse ones. Data: the panels and arrays of Section 3.54 (chicken, and YRI
+  with CEU).
 
 ## 3. Results
 
@@ -10263,6 +10274,204 @@ Limits:
 - The fitted settings equal the defaults at 600 and 250 sites per Mb, so
   those densities are not in this section.
 
+### 3.56 nSL's site limit on sparse panels
+
+`--recommended` sets nSL's limit, `--max-extend-nsl`, to 200 sites. Section
+3.18 evaluated that limit on sequence data only (Table 34; the real genomes
+it was compared on have median gaps between loci of 41 and 156 bp, Table 33).
+Two questions:
+
+- **Question 1.** At which densities is the limit of 200 sites no worse than
+  the default of 100?
+- **Question 2.** On arrays of 60, 20 and 10 sites per Mb with the fitted
+  `--max-gap`, which limit should go with it: 100, 200 or that of the fitted
+  settings (the number of sites in 1 Mb, at most 100)?
+
+The panels, the arrays, the normalisation, the windows and the measures are
+those of Section 3.54, on the random and even designs, with
+`prototype/evaluation/arrays_real.py`. The chicken panel is one population
+and has nSL and unphased nSL; the human one has XP-nSL as well. One measure
+is added, `have5`, the share of windows in which the array has at least 5
+loci (`have` is the share with a locus). At all five densities each array
+was scanned with the defaults (limit 100) and with a limit of 200. At 60, 20
+and 10 sites per Mb it was also scanned with the fitted `--max-gap` alone
+(limit 100), with a limit of 200 and with the fitted settings' limit (60, 20
+and 10 sites), with `--max-extend-nsl` alone at the fitted settings' value
+and with all the fitted settings. The last two decide nothing here (Section
+3.55 takes the fitted settings apart). The references are the whole panel's
+scan with the limit of 100 and with that of 200. The run took 822 s with 6
+jobs for the 54 chromosomes. It measures agreement with the whole panel's
+scan, not power.
+
+The reading was fixed before the run. A cell is a panel, design, density and
+statistic. For question 1, 200 holds in a cell if, against the limit of 100
+on the same array and with the whole panel's scan at 100 as the reference,
+`have`, `have5` and the rank correlation each fall by at most 0.02 and the
+top-1% recovery by at most one window (1/19 on chicken, 1/55 on human). It
+holds at a density if it holds in all of its cells. The densities from the
+lowest one at which it holds upwards form the range where it holds, provided
+it holds at every denser one; a failure above a density where it holds ends
+the question as open. For question 2 the fitted settings' limit is chosen at
+a density if it raises `have` or `have5` over `--max-gap` alone by at least
+0.02 in at least 6 cells and lowers the top-1% recovery by more than one
+window in none; otherwise the limit stays at 100. If a limit of 200 beat
+both others by these terms in at least 6 cells of a density, the explanation
+that a longer limit crosses more gaps would be rejected there.
+
+*Table 219. nSL's limit of 100 / of 200 sites against the whole panel's scan
+with 100, chicken. `r`: Spearman's rank correlation of the windows' scores;
+top 1%: the share of the whole panel's top 1% of windows that the array has
+in its own. At 10 sites per Mb neither limit scores a locus; those rows are
+left out. "none": no rank correlation.*
+
+| sites | statistic | have | have5 | r | top 1% |
+|---|---|---|---|---|---|
+| random 600 | nSL | 0.972 / 0.956 | 0.971 / 0.956 | 0.754 / 0.677 | 0.526 / 0.421 |
+| random 600 | unph. nSL | 0.976 / 0.962 | 0.975 / 0.961 | 0.762 / 0.699 | 0.684 / 0.474 |
+| random 250 | nSL | 0.933 / 0.902 | 0.932 / 0.898 | 0.641 / 0.572 | 0.579 / 0.368 |
+| random 250 | unph. nSL | 0.936 / 0.905 | 0.935 / 0.903 | 0.673 / 0.602 | 0.474 / 0.421 |
+| random 60 | nSL | 0.669 / 0.501 | 0.661 / 0.496 | 0.399 / 0.339 | 0.316 / 0.263 |
+| random 60 | unph. nSL | 0.673 / 0.509 | 0.664 / 0.502 | 0.488 / 0.416 | 0.316 / 0.368 |
+| random 20 | nSL | 0.000 / 0.000 | 0.000 / 0.000 | none | 0.000 / 0.000 |
+| random 20 | unph. nSL | 0.000 / 0.000 | 0.000 / 0.000 | none | 0.000 / 0.000 |
+| even 600 | nSL | 0.990 / 0.979 | 0.988 / 0.977 | 0.775 / 0.719 | 0.684 / 0.579 |
+| even 600 | unph. nSL | 0.992 / 0.983 | 0.990 / 0.981 | 0.779 / 0.712 | 0.632 / 0.474 |
+| even 250 | nSL | 0.972 / 0.944 | 0.971 / 0.944 | 0.667 / 0.602 | 0.474 / 0.421 |
+| even 250 | unph. nSL | 0.975 / 0.951 | 0.975 / 0.950 | 0.666 / 0.608 | 0.526 / 0.316 |
+| even 60 | nSL | 0.862 / 0.773 | 0.854 / 0.764 | 0.457 / 0.421 | 0.263 / 0.211 |
+| even 60 | unph. nSL | 0.877 / 0.792 | 0.869 / 0.782 | 0.501 / 0.443 | 0.316 / 0.316 |
+| even 20 | nSL | 0.296 / 0.141 | 0.278 / 0.128 | 0.229 / 0.193 | 0.105 / 0.000 |
+| even 20 | unph. nSL | 0.316 / 0.169 | 0.296 / 0.153 | 0.235 / 0.100 | 0.000 / 0.000 |
+
+*Table 220. As Table 219, human. At 10 sites per Mb nSL and unphased nSL
+score no locus under either limit and have no rows.*
+
+| sites | statistic | have | have5 | r | top 1% |
+|---|---|---|---|---|---|
+| random 600 | nSL | 0.985 / 0.977 | 0.984 / 0.976 | 0.557 / 0.543 | 0.327 / 0.309 |
+| random 600 | unph. nSL | 0.987 / 0.982 | 0.986 / 0.981 | 0.525 / 0.516 | 0.236 / 0.200 |
+| random 600 | XP-nSL | 0.990 / 0.990 | 0.990 / 0.990 | 0.563 / 0.554 | 0.236 / 0.273 |
+| random 250 | nSL | 0.959 / 0.937 | 0.958 / 0.935 | 0.427 / 0.420 | 0.164 / 0.164 |
+| random 250 | unph. nSL | 0.968 / 0.962 | 0.967 / 0.961 | 0.408 / 0.403 | 0.145 / 0.127 |
+| random 250 | XP-nSL | 0.985 / 0.985 | 0.984 / 0.984 | 0.458 / 0.456 | 0.236 / 0.236 |
+| random 60 | nSL | 0.657 / 0.581 | 0.645 / 0.570 | 0.162 / 0.155 | 0.000 / 0.000 |
+| random 60 | unph. nSL | 0.851 / 0.850 | 0.834 / 0.832 | 0.218 / 0.218 | 0.073 / 0.073 |
+| random 60 | XP-nSL | 0.951 / 0.951 | 0.943 / 0.943 | 0.235 / 0.236 | 0.145 / 0.145 |
+| random 20 | nSL | 0.045 / 0.045 | 0.037 / 0.037 | 0.017 / 0.017 | 0.000 / 0.000 |
+| random 20 | unph. nSL | 0.219 / 0.219 | 0.166 / 0.166 | 0.031 / 0.031 | 0.000 / 0.000 |
+| random 20 | XP-nSL | 0.654 / 0.654 | 0.555 / 0.555 | 0.113 / 0.113 | 0.036 / 0.036 |
+| random 10 | XP-nSL | 0.156 / 0.156 | 0.088 / 0.088 | 0.072 / 0.072 | 0.000 / 0.000 |
+| even 600 | nSL | 0.987 / 0.979 | 0.986 / 0.978 | 0.518 / 0.512 | 0.364 / 0.327 |
+| even 600 | unph. nSL | 0.989 / 0.986 | 0.988 / 0.985 | 0.476 / 0.466 | 0.200 / 0.182 |
+| even 600 | XP-nSL | 0.991 / 0.991 | 0.991 / 0.991 | 0.546 / 0.538 | 0.273 / 0.255 |
+| even 250 | nSL | 0.975 / 0.964 | 0.974 / 0.962 | 0.407 / 0.407 | 0.236 / 0.273 |
+| even 250 | unph. nSL | 0.981 / 0.977 | 0.980 / 0.976 | 0.383 / 0.381 | 0.200 / 0.200 |
+| even 250 | XP-nSL | 0.991 / 0.990 | 0.989 / 0.989 | 0.453 / 0.453 | 0.255 / 0.255 |
+| even 60 | nSL | 0.916 / 0.898 | 0.912 / 0.893 | 0.166 / 0.164 | 0.036 / 0.036 |
+| even 60 | unph. nSL | 0.953 / 0.951 | 0.948 / 0.946 | 0.230 / 0.229 | 0.091 / 0.091 |
+| even 60 | XP-nSL | 0.984 / 0.984 | 0.982 / 0.982 | 0.249 / 0.249 | 0.236 / 0.236 |
+| even 20 | nSL | 0.266 / 0.261 | 0.236 / 0.232 | -0.013 / -0.011 | 0.000 / 0.000 |
+| even 20 | unph. nSL | 0.619 / 0.619 | 0.543 / 0.543 | 0.092 / 0.092 | 0.018 / 0.018 |
+| even 20 | XP-nSL | 0.972 / 0.972 | 0.964 / 0.964 | 0.127 / 0.127 | 0.145 / 0.145 |
+| even 10 | XP-nSL | 0.957 / 0.957 | 0.943 / 0.943 | 0.068 / 0.068 | 0.091 / 0.091 |
+
+*Table 221. Median distance in bp between an array's sites (the median of the
+chromosomes' medians, weighted by their sites).*
+
+| sites | chicken, random | chicken, even | human, random | human, even |
+|---|---|---|---|---|
+| 600 | 938 | 1,668 | 883 | 1,701 |
+| 250 | 2,344 | 4,001 | 2,144 | 4,009 |
+| 60 | 10,122 | 16,667 | 9,432 | 16,670 |
+| 20 | 30,883 | 50,003 | 29,329 | 50,000 |
+| 10 | 63,165 | 100,002 | 59,421 | 100,008 |
+
+*Table 222. Windows reached and top-1% recovery with the fitted `--max-gap`
+and nSL's limit at 100 / 200 / the fitted settings' value, against the whole
+panel's scan with 100, chicken.*
+
+| sites | statistic | have | have5 | top 1% |
+|---|---|---|---|---|
+| random 60 | nSL | 0.801 / 0.702 / 0.853 | 0.793 / 0.695 / 0.846 | 0.263 / 0.211 / 0.263 |
+| random 60 | unph. nSL | 0.806 / 0.709 / 0.858 | 0.797 / 0.701 / 0.848 | 0.316 / 0.368 / 0.368 |
+| even 60 | nSL | 0.868 / 0.783 / 0.914 | 0.860 / 0.773 / 0.905 | 0.263 / 0.211 / 0.316 |
+| even 60 | unph. nSL | 0.883 / 0.801 / 0.924 | 0.875 / 0.792 / 0.917 | 0.316 / 0.316 / 0.368 |
+| random 20 | nSL | 0.667 / 0.562 / 0.879 | 0.565 / 0.468 / 0.751 | 0.158 / 0.105 / 0.211 |
+| random 20 | unph. nSL | 0.665 / 0.549 / 0.880 | 0.564 / 0.458 / 0.752 | 0.158 / 0.105 / 0.263 |
+| even 20 | nSL | 0.745 / 0.662 / 0.929 | 0.723 / 0.643 / 0.902 | 0.211 / 0.316 / 0.316 |
+| even 20 | unph. nSL | 0.772 / 0.714 / 0.933 | 0.745 / 0.689 / 0.903 | 0.211 / 0.316 / 0.368 |
+| random 10 | nSL | 0.561 / 0.513 / 0.865 | 0.246 / 0.226 / 0.398 | 0.263 / 0.263 / 0.316 |
+| random 10 | unph. nSL | 0.571 / 0.518 / 0.865 | 0.248 / 0.224 / 0.397 | 0.211 / 0.158 / 0.158 |
+| even 10 | nSL | 0.612 / 0.594 / 0.923 | 0.283 / 0.275 / 0.414 | 0.211 / 0.263 / 0.263 |
+| even 10 | unph. nSL | 0.652 / 0.622 / 0.923 | 0.300 / 0.288 / 0.413 | 0.105 / 0.105 / 0.263 |
+
+*Table 223. As Table 222, human.*
+
+| sites | statistic | have | have5 | top 1% |
+|---|---|---|---|---|
+| random 60 | nSL | 0.878 / 0.848 / 0.908 | 0.871 / 0.842 / 0.901 | 0.036 / 0.036 / 0.036 |
+| random 60 | unph. nSL | 0.937 / 0.934 / 0.942 | 0.928 / 0.925 / 0.933 | 0.073 / 0.073 / 0.073 |
+| random 60 | XP-nSL | 0.971 / 0.971 / 0.972 | 0.966 / 0.966 / 0.966 | 0.164 / 0.164 / 0.164 |
+| even 60 | nSL | 0.947 / 0.938 / 0.957 | 0.945 / 0.935 / 0.954 | 0.036 / 0.055 / 0.036 |
+| even 60 | unph. nSL | 0.966 / 0.964 / 0.969 | 0.963 / 0.961 / 0.966 | 0.091 / 0.091 / 0.091 |
+| even 60 | XP-nSL | 0.988 / 0.988 / 0.988 | 0.986 / 0.986 / 0.986 | 0.182 / 0.182 / 0.182 |
+| random 20 | nSL | 0.895 / 0.892 / 0.942 | 0.739 / 0.737 / 0.778 | 0.018 / 0.018 / 0.036 |
+| random 20 | unph. nSL | 0.935 / 0.935 / 0.946 | 0.772 / 0.772 / 0.780 | 0.055 / 0.055 / 0.055 |
+| random 20 | XP-nSL | 0.961 / 0.961 / 0.962 | 0.883 / 0.883 / 0.885 | 0.091 / 0.091 / 0.091 |
+| even 20 | nSL | 0.932 / 0.932 / 0.960 | 0.885 / 0.885 / 0.912 | 0.036 / 0.036 / 0.055 |
+| even 20 | unph. nSL | 0.959 / 0.959 / 0.966 | 0.911 / 0.911 / 0.918 | 0.036 / 0.036 / 0.055 |
+| even 20 | XP-nSL | 0.987 / 0.987 / 0.989 | 0.979 / 0.979 / 0.980 | 0.109 / 0.109 / 0.127 |
+| random 10 | nSL | 0.837 / 0.836 / 0.913 | 0.332 / 0.332 / 0.364 | 0.018 / 0.018 / 0.036 |
+| random 10 | unph. nSL | 0.889 / 0.889 / 0.912 | 0.354 / 0.354 / 0.364 | 0.018 / 0.018 / 0.018 |
+| random 10 | XP-nSL | 0.939 / 0.939 / 0.942 | 0.545 / 0.545 / 0.547 | 0.018 / 0.018 / 0.018 |
+| even 10 | nSL | 0.906 / 0.906 / 0.960 | 0.197 / 0.197 / 0.211 | 0.036 / 0.036 / 0.036 |
+| even 10 | unph. nSL | 0.945 / 0.945 / 0.960 | 0.207 / 0.207 / 0.211 | 0.036 / 0.036 / 0.018 |
+| even 10 | XP-nSL | 0.979 / 0.979 / 0.984 | 0.962 / 0.962 / 0.966 | 0.091 / 0.091 / 0.091 |
+
+- **Question 1 is open by the rule: 200 sites hold at 10 sites per Mb and
+  fail at every denser one.** They hold in 10 of 10 cells at 10, 8 of 10 at
+  20, 5 at 60, 5 at 250 and 4 at 600. Every failing cell is nSL or unphased
+  nSL. At 600 the four chicken cells fail on the rank correlation and the
+  top-1% recovery, and two human cells on the recovery alone, by two windows
+  each. At 250 and at 60 the failing cells are all four of chicken's and
+  human nSL on random sites, the latter on `have` and `have5` alone. At 20
+  they are chicken's two on even sites (Tables 219 and 220). At 600 sites per
+  Mb the four chicken cells lose, with the limit of 200, 0.056 to 0.077 of
+  rank correlation against the whole scan with 100, 0.046 to 0.068 against
+  the one with 200.
+- **A density has 10 cells, and empty cells count as holding.** The chicken
+  panel has one population and so no XP-nSL. The rule did not foresee
+  either. At 10 sites per Mb, where 200 sites hold, eight of the ten cells
+  score no locus under either limit, and the other two, XP-nSL, have the
+  same values under both.
+- **XP-nSL has the same values under both limits at 20 and 10 sites per Mb;
+  at 250 and 60 they differ by at most 0.002, with the same top-1%
+  recovery** (Table 220).
+- **The result is the same against the whole panel's scan with a limit of
+  200.** Each density has the same failing cells. For chicken nSL on 600
+  random sites per Mb, for example, the rank correlation with that scan is
+  0.795 with a limit of 100 on the array and 0.727 with 200.
+- **The fitted settings' limit raises coverage over `--max-gap` alone in half
+  of the cells or more.** It raises `have` or `have5` by 0.02 or more in 5 of
+  10 cells at 60 sites per Mb, 6 at 20 and 7 at 10, and lowers the top-1%
+  recovery by more than one window in none. By the rule it is chosen at 20
+  and 10 sites per Mb and not at 60. The rule's 6 cells were meant as half
+  of a density's cells, and 5 of 10 is half.
+- **A limit of 200 with `--max-gap` beats neither other limit by the rule's
+  terms in any cell** (Tables 222 and 223).
+
+Limits:
+
+- The measure is agreement with the whole panel's scan, not power. It does
+  not say which limit finds a sweep.
+- There is one array of each design, and the random arrays are nested, as in
+  Section 3.54.
+- The densest array tested, 600 random sites per Mb, has a median gap of
+  about 0.9 kb (Table 221). Nothing between the 156 bp of Table 33 and that
+  is measured.
+- The top-1% recovery moves in steps of one window, 1/19 on chicken and 1/55
+  on human.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.** In most
@@ -10648,6 +10857,22 @@ and its run time at 64 parallel jobs unless stated.*
   to 210. `run` goes on where it stopped, takes about 75 minutes at 34 jobs
   and needs the cached SLiM runs of Section 2.3. Results go to
   `bench/results/arrays/`.
+- **3.54, Tables 211–216.** `python -I
+  prototype/evaluation/arrays_real.py run <houki> --jobs 6`, then `tables`,
+  which prints the tables and writes `agreement.csv`. Results go to
+  `bench/results/arrays_real/`. It needs the chicken and 1000 Genomes panels
+  and bcftools. `run` goes on where it stopped and took 855 s with 6 jobs for
+  the 54 chromosomes.
+- **3.55, Tables 217–218.** The commands of Section 3.54, whose `run` also
+  scans the settings set alone and whose `tables` prints these tables.
+  Adding those 972 variant scans (18 on each of the 54 chromosomes) to the
+  run of Section 3.54 took 362 s with 6 jobs.
+- **3.56, Tables 219–223.** `ARRAYS_REAL_OUT=bench/results/nsl_sparse
+  python -I prototype/evaluation/arrays_real.py run <houki> --jobs 6
+  --nsl-limit`, then the same with `tables-nsl`, which writes
+  `tables_nsl.md`. It needs the chicken and 1000 Genomes panels and bcftools,
+  and takes 14 minutes with the full scans and arrays of Section 3.54 already
+  in the directory.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.

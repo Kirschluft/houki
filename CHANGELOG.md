@@ -8,6 +8,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The report no longer has a hint on nSL's site limit.
+- Where 20 times the mean spacing between loci is more than `--max-gap`, the
+  hint on loci lost next to long gaps suggests that length as `--max-gap`,
+  and not `0`. For nSL and unphased nSL with a limit above 100 sites, it
+  also says that the default of 100 keeps more loci.
 - iHS, alone or with nSL, scans an input of 400,000 haplotypes and more on
   teams of threads where a scan by groups of haplotypes would have at most
   half as many tasks as threads and leave at least 11 threads without one.

@@ -1571,10 +1571,6 @@ impl Args {
             }
         };
         Advice {
-            nsl_sites: advised(Key::Nsl).iter().find_map(|s| match s {
-                Setting::MaxExtendNsl(x) => Some(*x as usize),
-                _ => None,
-            }),
             ihh12_density: !self.norm.no_norm
                 && advised(Key::Ihh12).contains(&Setting::DensityNorm),
             unphased_maf: !self.given.has("maf"),

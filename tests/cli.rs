@@ -109,6 +109,76 @@ fn spacing_line_names_the_bounds_in_use() {
     assert_eq!(rows(&["--h12"]), None);
 }
 
+/// The fixture, each position `pos` moved to `to(pos)`, as `d`/`name`.
+fn moved(d: &Path, name: &str, to: impl Fn(u64) -> u64) -> String {
+    let text = std::fs::read_to_string(fixture()).unwrap();
+    let mut out = String::new();
+    for line in text.lines() {
+        if line.starts_with('#') {
+            out.push_str(line);
+        } else {
+            let mut cols = line.splitn(3, '\t');
+            let chrom = cols.next().unwrap();
+            let pos: u64 = cols.next().unwrap().parse().unwrap();
+            let rest = cols.next().unwrap();
+            out.push_str(&format!("{chrom}\t{}\t{rest}", to(pos)));
+        }
+        out.push('\n');
+    }
+    // Contig lengths would no longer hold.
+    let out: String = out
+        .lines()
+        .filter(|l| !l.starts_with("##contig"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(d.join(name), out).unwrap();
+    name.to_string()
+}
+
+/// On loci sparse for --max-gap the gap hint names 20 mean gaps, also where
+/// the gaps are past those `spacing` counts one by one, and for nSL and
+/// unphased nSL alone adds a word on a site limit above 100.
+#[test]
+fn the_gap_hint_of_sparse_loci_names_a_longer_max_gap() {
+    let d = dir("sparsehint");
+    let sentence = "nSL's default of 100 sites keeps more loci than 200.";
+    for times in [50, 200] {
+        let vcf = moved(&d, &format!("spread{times}.vcf"), |pos| pos * times);
+        let said = |args: &[&str]| -> String {
+            let mut all = vec![vcf.as_str(), "--no-norm", "--out", "x"];
+            all.extend_from_slice(args);
+            let (code, err) = run(&d, &all);
+            assert_eq!(code, Some(0), "{err}");
+            println!("{err}");
+            squash(&err)
+        };
+        let both = said(&["--ihs", "--nsl", "--recommended"]);
+        assert_eq!(
+            both.matches("apart on average, so such gaps are common.")
+                .count(),
+            2,
+            "{both}"
+        );
+        assert!(!both.contains("--max-gap 0 integrates"), "{both}");
+        assert_eq!(both.matches(sentence).count(), 1, "nSL only: {both}");
+        let unphased = said(&["--nsl", "--unphased", "--max-extend-nsl", "200"]);
+        assert!(unphased.contains(sentence), "{unphased}");
+        let default = said(&["--nsl"]);
+        assert!(!default.contains("site limit"), "{default}");
+        let pops = xp_lists(&d);
+        let xp = said(&[&["--xpnsl", "--max-extend-nsl", "200"][..], &pops].concat());
+        assert!(xp.contains("so such gaps are common."), "{xp}");
+        assert!(!xp.contains("site limit"), "{xp}");
+        // The suggested value is an option the command line takes.
+        let longer = both
+            .split_once("so such gaps are common. --max-gap ")
+            .and_then(|(_, after)| after.split(' ').next())
+            .unwrap();
+        assert!(longer.parse::<u64>().unwrap() > 200_000, "{both}");
+        said(&["--ihs", "--max-gap", longer]);
+    }
+}
+
 /// A gap over --max-gap ends every curve that reaches it, and those loci are
 /// not written: where that costs more than a hundredth of them, the run says
 /// so under Check.
@@ -144,15 +214,26 @@ fn many_loci_lost_to_a_long_gap_are_hinted_at() {
         count.is_some_and(|n| n > 2_735 / 100),
         "over a hundredth of the 2,735 scored loci: {tight}"
     );
+    // 20 mean gaps are longer than 5 kb.
     assert!(
-        tight.contains("--max-gap 0 integrates across them instead."),
+        tight.contains("--max-gap 15000 (20 times that)") && !tight.contains("--max-gap 0 "),
         "{tight}"
+    );
+    // A single hole of 300 kb leaves the loci dense for the default bound.
+    let hole = moved(&d, "hole.vcf", |pos| {
+        pos + if pos > 1_000_000 { 300_000 } else { 0 }
+    });
+    let (code, err) = run(&d, &[&hole, "--ihs", "--no-norm", "--out", "h"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        squash(&err).contains("--max-gap 0 integrates across them instead."),
+        "{err}"
     );
     // Every statistic that honours --max-gap is counted on its own, and one
     // that does not (H12 writes windows) is not.
     let both = said(&["--ihs", "--ihh12", "--h12", "--max-gap", "5000"]);
     assert_eq!(
-        both.matches("next to a gap over --max-gap were not written")
+        both.matches("next to a gap over --max-gap 5 kb were not written")
             .count(),
         2,
         "iHS and iHH12, not H12: {both}"
@@ -3773,11 +3854,6 @@ fn recommended_applies_the_setup_table_per_statistic() {
     assert!(log.contains("unphased false, cutoff 0.1, "), "{log}");
     assert!(log.contains("unphased false, cutoff 0.05, "), "{log}");
     assert!(log.contains("max-extend-nsl 200, "), "{log}");
-    assert!(
-        !err.contains("--max-extend-nsl 200, or"),
-        "no hint under the preset: {err}"
-    );
-
     // An option given overrides its entry, for every statistic.
     let (code, err) = run(
         &d,
@@ -3798,32 +3874,24 @@ fn recommended_applies_the_setup_table_per_statistic() {
         squash(&err).contains("recommended nothing for these statistics"),
         "{err}"
     );
-}
 
-#[test]
-fn a_default_the_setup_guide_advises_against_is_hinted() {
-    // nSL at the default site limit: a hint with its reach. Not with
-    // --recommended, nor when the limit is given, even at its default.
-    let d = dir("advice");
-    let vcf = fixture();
-    let hint = "nSL curves stop at 100 sites";
-    let (_, err) = run(&d, &[vcf.to_str().unwrap(), "--nsl", "--out", "a"]);
-    assert!(squash(&err).contains(hint), "{err}");
-    assert!(
-        squash(&err).contains(
-            "recommends 200 for data spaced like these (--max-extend-nsl 200, or --recommended)."
-        ),
-        "{err}"
+    // So does nSL's limit, given at its default.
+    houki(
+        &d,
+        &[
+            "--nsl",
+            "--recommended",
+            "--max-extend-nsl",
+            "100",
+            "--out",
+            "short",
+        ],
     );
-    for extra in [&["--recommended"][..], &["--max-extend-nsl", "100"]] {
-        let args = [&[vcf.to_str().unwrap(), "--nsl", "--out", "b"][..], extra].concat();
-        let (code, err) = run(&d, &args);
-        assert_eq!(code, Some(0), "{err}");
-        assert!(!squash(&err).contains(hint), "{extra:?}: {err}");
-    }
-    // Only a run with nSL is told.
-    let (_, err) = run(&d, &[vcf.to_str().unwrap(), "--ihs", "--out", "c"]);
-    assert!(!err.contains("nSL curves"), "{err}");
+    let r = record(&d.join("short.settings.json"));
+    assert_eq!(
+        r.at(&["statistics", "nsl", "scan", "max_extend_nsl"]),
+        Some(&Value::Num(100.0))
+    );
 }
 
 /// The sample names on a VCF's #CHROM line.
@@ -4386,10 +4454,6 @@ fn pops_report_has_one_table_per_statistic() {
         .collect();
     assert_eq!(same.len(), 1, "{err}");
     assert!(same[0].starts_with("! normalising within"), "{err}");
-    for p in ["A", "B", "C"] {
-        let hint = format!("· {p}: nSL curves stop at 100 sites");
-        assert!(check.iter().any(|l| l.starts_with(&hint)), "{p}: {err}");
-    }
 }
 
 /// A windows file as header and rows of fields.
