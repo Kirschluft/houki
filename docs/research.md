@@ -9691,6 +9691,578 @@ two-population panel at most 0.90%. With the mean as the score the rate is
   and Rsb take as their reference. H12 is not in the comparison, as its
   window is counted in sites (Table 20).
 
+### 3.54 Genotyping arrays on real genomes
+
+Arrays like those of Section 3.53 were thinned from two real panels and each
+array's scan was compared with the scan of all of the panel's sites
+(`prototype/evaluation/arrays_real.py`). The chicken panel is the Ixworth
+one, 49 samples and so 98 haplotypes, chromosomes 1–28 and 30–33, 11,943,353
+sites over 959 Mb (12,448 per Mb). The discovery haplotypes are 48 of the 50
+haplotypes of the red junglefowl panel, which is not scanned, and a site
+that panel does not list is not eligible. The human panel is YRI of the 1000
+Genomes high-coverage panel, with CEU as the reference of XP-EHH, XP-nSL and
+Rsb, chromosomes 1–22, 60,349,444 sites over 2,873 Mb (21,004 per Mb). YRI
+is 240 haplotypes and CEU 244. The discovery haplotypes are the first 48 of
+CEU, those of its first 24 samples, and they are among the reference's
+haplotypes. Sites are biallelic SNPs, a position with several rows is left
+out, and a chromosome's length is its last kept site. The designs (random,
+even and common), the densities (600, 250, 60, 20 and 10 sites per Mb) and
+the default and fitted settings are those of Section 3.53. The run took 855
+s with 6 jobs for the 54 chromosomes.
+
+Each scan's scores are normalised over the genome. A window of 500 kb has as
+its score the mean |z| of its loci (iHH12: of z). A window counts for a
+statistic when the whole panel's scan keeps at least 100 loci of it there.
+Two measures compare an array with the whole panel. The first is Spearman's
+rank correlation of the windows' scores, over the windows in which the array
+has a locus; it says nothing of the windows without one, so it is to be read
+with the share of windows that have one. The second is the share of the
+whole panel's top 1% of windows that the array has in its own top 1% and in
+its top 5%, a window without a locus ranking last. By chance that share is
+1% for the top 1% and 5% for the top 5%. The chicken panel has 1,920 to
+1,924 windows and the human one 5,453 to 5,509, by statistic. "Number" is
+the array's sites over the genome. The fitted settings equal the defaults at
+600 and 250 sites per Mb, which have one row. `nan` means that no window had
+a locus, so that no correlation exists. Tables 215 and 216 give the share of
+windows in which the array keeps a locus.
+
+**Reading rule.** A window without a locus has no score, so the rank
+correlation is computed only over the windows the array still reaches: where
+coverage is low it describes the windows that survive, not the genome. The
+top 1% recovery counts a lost window as missed, which is why chicken iHH12 on
+random sites at 20 per Mb has r 0.80 and a recovery of 0.00. At and below 20
+sites per Mb the recovery columns are the measure to read, and two cells'
+correlations are comparable only if their coverage is.
+
+*Table 211. Rank correlation of the windows' scores against the whole
+panel's, chicken.*
+
+| sites | settings | number | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|---|
+| random 600 | default | 576,145 | 0.71 | 0.75 | 0.89 | 0.76 | 0.76 |
+| random 250 | default | 240,061 | 0.68 | 0.64 | 0.87 | 0.70 | 0.67 |
+| random 60 | default | 57,614 | 0.57 | 0.40 | 0.83 | 0.58 | 0.49 |
+| random 60 | fitted | 57,614 | 0.58 | 0.45 | 0.86 | 0.59 | 0.51 |
+| random 20 | default | 19,203 | 0.35 | nan | 0.80 | 0.28 | nan |
+| random 20 | fitted | 19,203 | 0.45 | 0.33 | 0.81 | 0.42 | 0.34 |
+| random 10 | default | 9,602 | nan | nan | 0.81 | nan | nan |
+| random 10 | fitted | 9,602 | 0.31 | 0.22 | 0.68 | 0.32 | 0.25 |
+| even 600 | default | 552,237 | 0.72 | 0.78 | 0.89 | 0.74 | 0.78 |
+| even 250 | default | 234,101 | 0.67 | 0.67 | 0.87 | 0.68 | 0.67 |
+| even 60 | default | 56,882 | 0.57 | 0.46 | 0.85 | 0.58 | 0.50 |
+| even 60 | fitted | 56,882 | 0.57 | 0.50 | 0.87 | 0.58 | 0.53 |
+| even 20 | default | 19,034 | 0.37 | 0.23 | 0.80 | 0.37 | 0.24 |
+| even 20 | fitted | 19,034 | 0.41 | 0.34 | 0.84 | 0.43 | 0.36 |
+| even 10 | default | 9,526 | 0.18 | nan | 0.63 | 0.25 | nan |
+| even 10 | fitted | 9,526 | 0.25 | 0.23 | 0.74 | 0.30 | 0.25 |
+| common 600 | default | 552,237 | 0.64 | 0.65 | 0.89 | 0.71 | 0.72 |
+| common 250 | default | 234,101 | 0.57 | 0.52 | 0.87 | 0.65 | 0.62 |
+| common 60 | default | 56,882 | 0.47 | 0.34 | 0.86 | 0.57 | 0.47 |
+| common 60 | fitted | 56,882 | 0.47 | 0.37 | 0.87 | 0.57 | 0.49 |
+| common 20 | default | 19,034 | 0.34 | 0.23 | 0.82 | 0.40 | 0.25 |
+| common 20 | fitted | 19,034 | 0.37 | 0.29 | 0.85 | 0.42 | 0.35 |
+| common 10 | default | 9,526 | 0.17 | nan | 0.72 | 0.26 | nan |
+| common 10 | fitted | 9,526 | 0.27 | 0.21 | 0.76 | 0.32 | 0.26 |
+
+*Table 212. Share of the whole panel's top 1% of windows that the array has
+in its top 1% / top 5%, chicken.*
+
+| sites | settings | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|
+| random 600 | default | 0.37/0.95 | 0.53/1.00 | 0.53/0.84 | 0.53/0.58 | 0.68/0.89 |
+| random 250 | default | 0.32/0.89 | 0.58/0.95 | 0.53/0.74 | 0.37/0.63 | 0.47/0.74 |
+| random 60 | default | 0.21/0.89 | 0.32/0.79 | 0.37/0.47 | 0.26/0.53 | 0.32/0.63 |
+| random 60 | fitted | 0.21/0.89 | 0.26/0.68 | 0.53/0.79 | 0.26/0.53 | 0.37/0.63 |
+| random 20 | default | 0.05/0.05 | 0.00/0.00 | 0.00/0.00 | 0.00/0.11 | 0.00/0.00 |
+| random 20 | fitted | 0.21/0.74 | 0.26/0.74 | 0.63/0.79 | 0.21/0.58 | 0.26/0.68 |
+| random 10 | default | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 |
+| random 10 | fitted | 0.21/0.53 | 0.32/0.58 | 0.37/0.63 | 0.21/0.37 | 0.26/0.53 |
+| even 600 | default | 0.32/1.00 | 0.68/1.00 | 0.58/0.84 | 0.47/0.74 | 0.63/0.95 |
+| even 250 | default | 0.42/0.89 | 0.47/1.00 | 0.58/0.74 | 0.47/0.68 | 0.53/0.74 |
+| even 60 | default | 0.21/0.89 | 0.26/0.74 | 0.37/0.74 | 0.42/0.58 | 0.32/0.47 |
+| even 60 | fitted | 0.21/0.89 | 0.32/0.79 | 0.58/0.79 | 0.42/0.58 | 0.37/0.47 |
+| even 20 | default | 0.11/0.16 | 0.11/0.11 | 0.00/0.26 | 0.11/0.16 | 0.00/0.00 |
+| even 20 | fitted | 0.26/0.63 | 0.32/0.63 | 0.58/0.89 | 0.26/0.47 | 0.37/0.58 |
+| even 10 | default | 0.05/0.11 | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 |
+| even 10 | fitted | 0.21/0.68 | 0.21/0.63 | 0.37/0.74 | 0.21/0.37 | 0.26/0.32 |
+| common 600 | default | 0.42/0.95 | 0.63/1.00 | 0.63/0.79 | 0.42/0.68 | 0.63/0.89 |
+| common 250 | default | 0.42/1.00 | 0.42/1.00 | 0.63/0.79 | 0.37/0.63 | 0.58/0.74 |
+| common 60 | default | 0.26/0.89 | 0.26/0.84 | 0.47/0.79 | 0.37/0.58 | 0.32/0.47 |
+| common 60 | fitted | 0.32/0.89 | 0.42/0.84 | 0.63/0.89 | 0.37/0.58 | 0.47/0.63 |
+| common 20 | default | 0.21/0.68 | 0.16/0.32 | 0.42/0.74 | 0.26/0.63 | 0.26/0.32 |
+| common 20 | fitted | 0.21/0.74 | 0.16/0.74 | 0.47/0.79 | 0.26/0.63 | 0.47/0.53 |
+| common 10 | default | 0.00/0.05 | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 |
+| common 10 | fitted | 0.11/0.47 | 0.11/0.63 | 0.42/0.84 | 0.16/0.32 | 0.26/0.53 |
+
+*Table 213. As Table 211, human: the statistics of one population, then
+those of two.*
+
+| sites | settings | number | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|---|
+| random 600 | default | 1,724,424 | 0.60 | 0.56 | 0.91 | 0.56 | 0.53 |
+| random 250 | default | 718,510 | 0.49 | 0.43 | 0.88 | 0.47 | 0.41 |
+| random 60 | default | 172,443 | 0.26 | 0.16 | 0.71 | 0.29 | 0.22 |
+| random 60 | fitted | 172,443 | 0.26 | 0.17 | 0.74 | 0.29 | 0.23 |
+| random 20 | default | 57,483 | 0.09 | 0.02 | 0.39 | 0.12 | 0.03 |
+| random 20 | fitted | 57,483 | 0.13 | 0.05 | 0.53 | 0.16 | 0.14 |
+| random 10 | default | 28,740 | -0.01 | nan | 0.24 | 0.00 | nan |
+| random 10 | fitted | 28,740 | 0.08 | 0.02 | 0.39 | 0.09 | 0.08 |
+| even 600 | default | 1,443,152 | 0.59 | 0.52 | 0.90 | 0.53 | 0.48 |
+| even 250 | default | 657,431 | 0.50 | 0.41 | 0.87 | 0.47 | 0.38 |
+| even 60 | default | 162,242 | 0.29 | 0.17 | 0.72 | 0.31 | 0.23 |
+| even 60 | fitted | 162,242 | 0.29 | 0.17 | 0.69 | 0.31 | 0.23 |
+| even 20 | default | 54,544 | 0.12 | -0.01 | 0.37 | 0.16 | 0.09 |
+| even 20 | fitted | 54,544 | 0.13 | 0.01 | 0.39 | 0.17 | 0.11 |
+| even 10 | default | 27,404 | 0.13 | nan | 0.27 | 0.10 | nan |
+| even 10 | fitted | 27,404 | 0.08 | 0.00 | 0.19 | 0.10 | 0.06 |
+| common 600 | default | 1,443,152 | 0.54 | 0.47 | 0.89 | 0.47 | 0.41 |
+| common 250 | default | 657,431 | 0.39 | 0.32 | 0.85 | 0.33 | 0.23 |
+| common 60 | default | 162,242 | 0.16 | 0.05 | 0.71 | 0.23 | 0.12 |
+| common 60 | fitted | 162,242 | 0.17 | 0.05 | 0.70 | 0.22 | 0.12 |
+| common 20 | default | 54,544 | 0.12 | 0.01 | 0.48 | 0.18 | 0.09 |
+| common 20 | fitted | 54,544 | 0.13 | -0.00 | 0.50 | 0.18 | 0.10 |
+| common 10 | default | 27,404 | 0.10 | nan | 0.25 | 0.11 | 0.06 |
+| common 10 | fitted | 27,404 | 0.12 | -0.00 | 0.35 | 0.11 | 0.06 |
+
+| sites | settings | XP-EHH | XP-nSL | Rsb |
+|---|---|---|---|---|
+| random 600 | default | 0.58 | 0.56 | 0.54 |
+| random 250 | default | 0.48 | 0.46 | 0.46 |
+| random 60 | default | 0.24 | 0.24 | 0.24 |
+| random 60 | fitted | 0.25 | 0.24 | 0.24 |
+| random 20 | default | 0.11 | 0.11 | 0.10 |
+| random 20 | fitted | 0.12 | 0.12 | 0.10 |
+| random 10 | default | 0.07 | 0.07 | 0.05 |
+| random 10 | fitted | 0.08 | 0.08 | 0.04 |
+| even 600 | default | 0.57 | 0.55 | 0.51 |
+| even 250 | default | 0.48 | 0.45 | 0.44 |
+| even 60 | default | 0.26 | 0.25 | 0.22 |
+| even 60 | fitted | 0.26 | 0.25 | 0.22 |
+| even 20 | default | 0.12 | 0.13 | 0.08 |
+| even 20 | fitted | 0.12 | 0.12 | 0.08 |
+| even 10 | default | 0.06 | 0.07 | 0.06 |
+| even 10 | fitted | 0.06 | 0.06 | 0.06 |
+| common 600 | default | 0.45 | 0.41 | 0.40 |
+| common 250 | default | 0.22 | 0.19 | 0.24 |
+| common 60 | default | 0.03 | 0.04 | 0.05 |
+| common 60 | fitted | 0.03 | 0.03 | 0.05 |
+| common 20 | default | 0.03 | 0.04 | 0.02 |
+| common 20 | fitted | 0.03 | 0.04 | 0.02 |
+| common 10 | default | 0.04 | 0.04 | 0.03 |
+| common 10 | fitted | 0.04 | 0.03 | 0.03 |
+
+*Table 214. As Table 212, human: the statistics of one population, then
+those of two.*
+
+| sites | settings | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|
+| random 600 | default | 0.45/0.78 | 0.33/0.51 | 0.47/0.91 | 0.27/0.58 | 0.24/0.45 |
+| random 250 | default | 0.22/0.47 | 0.16/0.25 | 0.36/0.75 | 0.20/0.49 | 0.15/0.29 |
+| random 60 | default | 0.02/0.09 | 0.00/0.00 | 0.24/0.35 | 0.09/0.25 | 0.07/0.16 |
+| random 60 | fitted | 0.07/0.15 | 0.04/0.04 | 0.25/0.58 | 0.13/0.35 | 0.07/0.24 |
+| random 20 | default | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 | 0.00/0.05 | 0.00/0.00 |
+| random 20 | fitted | 0.04/0.11 | 0.04/0.05 | 0.15/0.36 | 0.05/0.18 | 0.05/0.15 |
+| random 10 | default | 0.00/0.00 | 0.00/0.00 | 0.00/0.00 | 0.02/0.07 | 0.00/0.00 |
+| random 10 | fitted | 0.04/0.04 | 0.02/0.04 | 0.07/0.22 | 0.05/0.16 | 0.05/0.09 |
+| even 600 | default | 0.44/0.78 | 0.36/0.55 | 0.36/0.91 | 0.24/0.44 | 0.20/0.36 |
+| even 250 | default | 0.36/0.64 | 0.24/0.38 | 0.36/0.87 | 0.22/0.42 | 0.20/0.31 |
+| even 60 | default | 0.04/0.09 | 0.04/0.05 | 0.29/0.71 | 0.09/0.25 | 0.09/0.13 |
+| even 60 | fitted | 0.09/0.22 | 0.04/0.05 | 0.25/0.76 | 0.09/0.27 | 0.07/0.16 |
+| even 20 | default | 0.00/0.02 | 0.00/0.00 | 0.15/0.20 | 0.04/0.15 | 0.02/0.09 |
+| even 20 | fitted | 0.02/0.11 | 0.05/0.07 | 0.11/0.44 | 0.05/0.24 | 0.05/0.15 |
+| even 10 | default | 0.00/0.00 | 0.00/0.00 | 0.05/0.05 | 0.00/0.05 | 0.00/0.00 |
+| even 10 | fitted | 0.00/0.05 | 0.04/0.07 | 0.09/0.22 | 0.02/0.11 | 0.04/0.07 |
+| common 600 | default | 0.40/0.76 | 0.36/0.56 | 0.38/0.93 | 0.20/0.45 | 0.18/0.35 |
+| common 250 | default | 0.29/0.56 | 0.22/0.36 | 0.35/0.82 | 0.13/0.31 | 0.11/0.18 |
+| common 60 | default | 0.07/0.18 | 0.00/0.07 | 0.18/0.64 | 0.07/0.13 | 0.09/0.13 |
+| common 60 | fitted | 0.09/0.18 | 0.05/0.15 | 0.24/0.60 | 0.07/0.16 | 0.09/0.16 |
+| common 20 | default | 0.05/0.09 | 0.00/0.00 | 0.13/0.42 | 0.04/0.11 | 0.02/0.02 |
+| common 20 | fitted | 0.09/0.16 | 0.09/0.15 | 0.05/0.35 | 0.00/0.15 | 0.04/0.07 |
+| common 10 | default | 0.02/0.05 | 0.00/0.00 | 0.00/0.05 | 0.02/0.02 | 0.00/0.04 |
+| common 10 | fitted | 0.13/0.20 | 0.13/0.24 | 0.05/0.20 | 0.02/0.15 | 0.07/0.16 |
+
+| sites | settings | XP-EHH | XP-nSL | Rsb |
+|---|---|---|---|---|
+| random 600 | default | 0.27/0.71 | 0.24/0.56 | 0.31/0.64 |
+| random 250 | default | 0.22/0.65 | 0.24/0.56 | 0.29/0.69 |
+| random 60 | default | 0.18/0.45 | 0.15/0.42 | 0.15/0.40 |
+| random 60 | fitted | 0.20/0.47 | 0.16/0.44 | 0.15/0.44 |
+| random 20 | default | 0.09/0.15 | 0.04/0.05 | 0.02/0.09 |
+| random 20 | fitted | 0.16/0.25 | 0.09/0.24 | 0.13/0.24 |
+| random 10 | default | 0.00/0.00 | 0.00/0.00 | 0.00/0.02 |
+| random 10 | fitted | 0.05/0.13 | 0.02/0.11 | 0.02/0.07 |
+| even 600 | default | 0.27/0.64 | 0.27/0.60 | 0.18/0.64 |
+| even 250 | default | 0.25/0.64 | 0.25/0.62 | 0.18/0.62 |
+| even 60 | default | 0.24/0.62 | 0.24/0.53 | 0.18/0.44 |
+| even 60 | fitted | 0.22/0.62 | 0.18/0.53 | 0.16/0.44 |
+| even 20 | default | 0.16/0.36 | 0.15/0.31 | 0.16/0.25 |
+| even 20 | fitted | 0.15/0.36 | 0.13/0.33 | 0.13/0.22 |
+| even 10 | default | 0.13/0.24 | 0.09/0.20 | 0.11/0.15 |
+| even 10 | fitted | 0.13/0.24 | 0.09/0.18 | 0.11/0.15 |
+| common 600 | default | 0.22/0.53 | 0.22/0.51 | 0.11/0.51 |
+| common 250 | default | 0.13/0.44 | 0.16/0.45 | 0.07/0.40 |
+| common 60 | default | 0.09/0.24 | 0.11/0.29 | 0.07/0.22 |
+| common 60 | fitted | 0.09/0.20 | 0.09/0.27 | 0.07/0.18 |
+| common 20 | default | 0.11/0.22 | 0.15/0.27 | 0.05/0.15 |
+| common 20 | fitted | 0.11/0.22 | 0.13/0.25 | 0.05/0.13 |
+| common 10 | default | 0.05/0.20 | 0.05/0.24 | 0.04/0.11 |
+| common 10 | fitted | 0.04/0.20 | 0.05/0.20 | 0.02/0.11 |
+
+*Table 215. Share of windows in which the array keeps a locus, chicken.*
+
+| sites | settings | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|
+| random 600 | default | 0.98 | 0.97 | 0.98 | 0.98 | 0.98 |
+| random 250 | default | 0.95 | 0.93 | 0.95 | 0.96 | 0.94 |
+| random 60 | default | 0.83 | 0.67 | 0.83 | 0.85 | 0.67 |
+| random 60 | fitted | 0.91 | 0.85 | 0.91 | 0.93 | 0.86 |
+| random 20 | default | 0.28 | 0.00 | 0.29 | 0.37 | 0.00 |
+| random 20 | fitted | 0.92 | 0.88 | 0.92 | 0.92 | 0.88 |
+| random 10 | default | 0.00 | 0.00 | 0.01 | 0.00 | 0.00 |
+| random 10 | fitted | 0.88 | 0.86 | 0.88 | 0.89 | 0.86 |
+| even 600 | default | 0.99 | 0.99 | 0.98 | 0.99 | 0.99 |
+| even 250 | default | 0.98 | 0.97 | 0.98 | 0.98 | 0.98 |
+| even 60 | default | 0.96 | 0.86 | 0.96 | 0.97 | 0.88 |
+| even 60 | fitted | 0.96 | 0.91 | 0.96 | 0.97 | 0.92 |
+| even 20 | default | 0.80 | 0.30 | 0.80 | 0.83 | 0.32 |
+| even 20 | fitted | 0.95 | 0.93 | 0.96 | 0.96 | 0.93 |
+| even 10 | default | 0.19 | 0.00 | 0.22 | 0.23 | 0.00 |
+| even 10 | fitted | 0.94 | 0.92 | 0.94 | 0.94 | 0.92 |
+| common 600 | default | 0.99 | 0.99 | 0.99 | 0.99 | 0.99 |
+| common 250 | default | 0.98 | 0.98 | 0.98 | 0.99 | 0.98 |
+| common 60 | default | 0.97 | 0.88 | 0.97 | 0.97 | 0.89 |
+| common 60 | fitted | 0.97 | 0.93 | 0.97 | 0.98 | 0.93 |
+| common 20 | default | 0.87 | 0.46 | 0.88 | 0.88 | 0.47 |
+| common 20 | fitted | 0.96 | 0.94 | 0.97 | 0.96 | 0.94 |
+| common 10 | default | 0.30 | 0.00 | 0.31 | 0.34 | 0.00 |
+| common 10 | fitted | 0.94 | 0.93 | 0.94 | 0.94 | 0.93 |
+
+*Table 216. As Table 215, human: the statistics of one population, then
+those of two.*
+
+| sites | settings | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|
+| random 600 | default | 0.99 | 0.98 | 0.99 | 1.00 | 0.99 |
+| random 250 | default | 0.98 | 0.96 | 0.98 | 0.99 | 0.97 |
+| random 60 | default | 0.92 | 0.66 | 0.92 | 0.95 | 0.85 |
+| random 60 | fitted | 0.96 | 0.91 | 0.96 | 0.97 | 0.94 |
+| random 20 | default | 0.39 | 0.05 | 0.42 | 0.56 | 0.22 |
+| random 20 | fitted | 0.97 | 0.94 | 0.97 | 0.97 | 0.95 |
+| random 10 | default | 0.03 | 0.00 | 0.06 | 0.12 | 0.00 |
+| random 10 | fitted | 0.93 | 0.91 | 0.93 | 0.93 | 0.91 |
+| even 600 | default | 1.00 | 0.99 | 0.99 | 1.00 | 0.99 |
+| even 250 | default | 0.99 | 0.98 | 0.99 | 1.00 | 0.98 |
+| even 60 | default | 0.98 | 0.92 | 0.98 | 0.98 | 0.95 |
+| even 60 | fitted | 0.99 | 0.96 | 0.99 | 0.99 | 0.97 |
+| even 20 | default | 0.76 | 0.27 | 0.78 | 0.85 | 0.62 |
+| even 20 | fitted | 0.98 | 0.96 | 0.98 | 0.99 | 0.97 |
+| even 10 | default | 0.04 | 0.00 | 0.09 | 0.18 | 0.00 |
+| even 10 | fitted | 0.97 | 0.96 | 0.97 | 0.98 | 0.96 |
+| common 600 | default | 1.00 | 0.99 | 1.00 | 1.00 | 0.99 |
+| common 250 | default | 0.99 | 0.98 | 0.99 | 1.00 | 0.99 |
+| common 60 | default | 0.98 | 0.90 | 0.98 | 0.98 | 0.95 |
+| common 60 | fitted | 0.99 | 0.96 | 0.99 | 0.99 | 0.97 |
+| common 20 | default | 0.82 | 0.37 | 0.83 | 0.88 | 0.70 |
+| common 20 | fitted | 0.99 | 0.97 | 0.99 | 0.99 | 0.98 |
+| common 10 | default | 0.32 | 0.00 | 0.35 | 0.49 | 0.14 |
+| common 10 | fitted | 0.98 | 0.97 | 0.98 | 0.98 | 0.97 |
+
+| sites | settings | XP-EHH | XP-nSL | Rsb |
+|---|---|---|---|---|
+| random 600 | default | 0.99 | 0.99 | 0.99 |
+| random 250 | default | 0.99 | 0.99 | 0.98 |
+| random 60 | default | 0.95 | 0.95 | 0.93 |
+| random 60 | fitted | 0.97 | 0.97 | 0.96 |
+| random 20 | default | 0.66 | 0.65 | 0.54 |
+| random 20 | fitted | 0.97 | 0.96 | 0.96 |
+| random 10 | default | 0.16 | 0.16 | 0.09 |
+| random 10 | fitted | 0.95 | 0.94 | 0.94 |
+| even 600 | default | 0.99 | 0.99 | 0.99 |
+| even 250 | default | 0.99 | 0.99 | 0.99 |
+| even 60 | default | 0.99 | 0.98 | 0.98 |
+| even 60 | fitted | 0.99 | 0.99 | 0.99 |
+| even 20 | default | 0.98 | 0.97 | 0.97 |
+| even 20 | fitted | 0.99 | 0.99 | 0.99 |
+| even 10 | default | 0.96 | 0.96 | 0.96 |
+| even 10 | fitted | 0.98 | 0.98 | 0.98 |
+| common 600 | default | 0.99 | 0.99 | 0.99 |
+| common 250 | default | 0.99 | 0.99 | 0.99 |
+| common 60 | default | 0.99 | 0.99 | 0.98 |
+| common 60 | fitted | 0.99 | 0.99 | 0.99 |
+| common 20 | default | 0.98 | 0.98 | 0.98 |
+| common 20 | fitted | 0.99 | 0.99 | 0.99 |
+| common 10 | default | 0.97 | 0.96 | 0.96 |
+| common 10 | fitted | 0.99 | 0.99 | 0.98 |
+
+- **iHH12 keeps the best agreement in the windows it reaches at every
+  density, but its coverage falls like iHS's: it is robust in rank, not in
+  reach.** On random sites its rank correlation on the human panel is 0.91
+  at 600 sites per Mb, 0.71 with the defaults at 60 and 0.39 to 0.53 at 20,
+  by the settings. On the chicken panel it is 0.89 at 600, 0.83 to 0.87 at
+  60, and 0.80 to 0.85 at 20 over the three designs and both settings
+  (Tables 211 and 213). No other statistic reaches 0.32 on the human panel
+  from 60 sites per Mb down, the highest being unphased iHS at 0.31 on 60
+  even sites. But iHH12's windows with a locus are, on random sites with the
+  defaults, 0.29 of the chicken panel's at 20 per Mb and 0.06 of the human
+  panel's at 10 (Tables 215 and 216).
+- **The default settings produce almost nothing below 20 sites per Mb on
+  random sites.** The share of windows with an iHS locus, random design, is
+  on the chicken panel 0.98 at 600 per Mb, 0.83 at 60, 0.28 at 20 and 0.00
+  at 10, and on the human one 0.99, 0.92, 0.39 and 0.03. nSL is worse: 0.67
+  on the chicken and 0.66 on the human panel at 60 per Mb, 0.00 and 0.05 at
+  20. This is the lost loci of Section 3.53 on real genomes.
+- **What the fitted settings mostly buy on the sparse designs is coverage,
+  not rank, and they recover the chicken panel more than the human one.**
+  Chicken iHH12 on 10 random sites per Mb goes from loci in 0.01 of windows
+  to 0.88, and its correlation falls from 0.81 to 0.68 because it is then
+  measured over most of the genome instead of a hundredth of it. A
+  correlation falling while coverage rises is not a loss. Human iHH12 on 20
+  random sites per Mb is the same effect the other way: 0.39 to 0.53 with
+  coverage 0.42 to 0.97. Chicken iHS on 20 random sites per Mb goes from
+  0.35 to 0.45 and its share of the top 1% kept in the top 1% from 0.05 to
+  0.21, and nSL from no loci at all to 0.33; on 10 random sites iHS goes
+  from no loci to 0.31. Human iHS on 20 random sites per Mb goes from 0.09
+  to 0.13 only, and on 10 even sites per Mb it falls, from 0.13 to 0.08,
+  with coverage 0.04 to 0.97 (Tables 211 to 216).
+- **Common sites are worse than random ones where sites are plentiful, and
+  the cross-population statistics lose most.** The rank correlation on
+  common sites less that on random ones, with the defaults, at 600 / 250 /
+  60 sites per Mb is -0.14 / -0.26 / -0.20 for human XP-EHH, -0.14 / -0.21 /
+  -0.19 for Rsb, -0.06 / -0.10 / -0.09 for human iHS and -0.07 / -0.11 /
+  -0.09 for chicken iHS (differences of the unrounded correlations). Common
+  sites less even ones, which have the same counts, give the same sign and
+  size: -0.13 / -0.26 / -0.23 for human XP-EHH.
+- **This measure favours a design that resembles the whole panel, so the
+  finding on common sites does not contradict Section 3.53.** Section 3.53
+  measured the power to find a sweep that was put there. This section
+  measures agreement with the scan of the whole panel, whose loci include
+  the rare sites that a common-site design leaves out. A design can
+  therefore lose agreement and keep power. It is a limit of the measure used
+  here.
+- **The human panel falls away faster than the chicken one at the same sites
+  per Mb.** On 60 random sites per Mb with the defaults iHS has 0.26 against
+  0.57. Counted in sites, the same density is a thinner slice of the human
+  panel: 2.9% of its sites at 600 per Mb against 4.8% of the chicken
+  panel's, and 0.29% against 0.48% at 60. Counted in scored loci it is the
+  other way round. The whole human scan keeps 8,676,176 iHS loci of 60.3
+  million sites (14%) and the whole chicken scan 9,601,817 of 11.9 million
+  (80%), so that at 600 random sites per Mb an array keeps 15.1% as many iHS
+  loci as the whole scan on the human panel and 5.0% on the chicken one. The
+  panels also differ in haplotypes, 240 of YRI against 98. This run does not
+  settle the cause.
+- **On the even and common designs the cross-population statistics keep
+  coverage where the single-population ones collapse; on the random design
+  they fall too, less far.** On the human panel, even design at 10 sites per
+  Mb with the defaults, XP-EHH, XP-nSL and Rsb keep a locus in 0.96 of
+  windows each, against iHS 0.04, nSL 0.00 and unphased iHS 0.18. At 20 per
+  Mb the three cross-population statistics are at 0.97 or better while iHS
+  is at 0.76 and nSL at 0.27. On the common design at 10 sites per Mb with
+  the defaults they keep a locus in 0.97, 0.96 and 0.96 of windows, against
+  iHS 0.32. On random sites with the defaults XP-EHH, XP-nSL and Rsb keep a
+  locus in 0.66, 0.65 and 0.54 of windows at 20 per Mb and in 0.16, 0.16 and
+  0.09 at 10, against iHS 0.39 and 0.03 (Table 216). This run does not say
+  why.
+
+Limits:
+
+- The chicken panel's top 1% is 19 windows, so that its shares move in steps
+  of about 0.05; the human panel's is 55. There is one array a design and
+  not repeated draws, so a design's own sampling is not measured. The human
+  panel is a correctness and performance fixture of two populations, not a
+  study panel.
+- A window counts as reached with one locus of the array, while the whole
+  panel's scan needs 100 there. At 10 sites per Mb on random sites with the
+  fitted settings, the chicken panel's covered windows hold a median of 4
+  iHS loci, and over half of them hold fewer than 5.
+- Sites per Mb on the human panel count the joint rows of YRI and CEU, of
+  which 14% get an iHS score, against 80% of the chicken panel's sites. The
+  densities of the two panels are therefore not comparable as coverage of
+  scored loci.
+- The random arrays are nested. One uniform number a site is drawn once per
+  chromosome, so that a sparser random array is a subset of a denser one,
+  and the trend over densities is one realisation.
+
+### 3.55 Which of the fitted settings does the work
+
+The fitted settings of Section 3.53 are three options at once. The arrays
+and panels of Section 3.54 were scanned again with each option set alone
+(`prototype/evaluation/arrays_real.py`), on the random and even designs at
+60, 20 and 10 sites per Mb. At 20 sites per Mb the three are:
+
+- `gap-scale`: `--gap-scale` 250,000, where the default is 20,000.
+- `max-gap`: `--max-gap` 1,000,000, where the default is 200,000.
+- `max-ext-nSL`: `--max-extend-nsl` 20, where the default is 100.
+
+`--max-extend-nsl` can move only nSL, unphased nSL and XP-nSL. For every
+other statistic the `max-ext-nSL` rows repeat the defaults. The run took
+362 s with 6 jobs for the 54 chromosomes.
+
+The reading was fixed before the run: a setting carries the fitted settings'
+gain in coverage where it alone recovers at least two thirds of it, and it is
+reported as general only where that holds on both panels. Coverage is the
+share of windows in which the array keeps a locus (Tables 217 and 218).
+
+*Table 217. Share of windows in which the array keeps a locus, by the
+settings taken apart, chicken.*
+
+| sites | settings | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|
+| random 60 | default | 0.83 | 0.67 | 0.83 | 0.85 | 0.67 |
+| random 60 | gap-scale | 0.83 | 0.67 | 0.83 | 0.85 | 0.67 |
+| random 60 | max-gap | 0.91 | 0.80 | 0.91 | 0.93 | 0.81 |
+| random 60 | max-ext-nSL | 0.83 | 0.76 | 0.83 | 0.85 | 0.76 |
+| random 60 | fitted | 0.91 | 0.85 | 0.91 | 0.93 | 0.86 |
+| random 20 | default | 0.28 | 0.00 | 0.29 | 0.37 | 0.00 |
+| random 20 | gap-scale | 0.28 | 0.00 | 0.29 | 0.37 | 0.00 |
+| random 20 | max-gap | 0.92 | 0.67 | 0.92 | 0.92 | 0.66 |
+| random 20 | max-ext-nSL | 0.28 | 0.30 | 0.29 | 0.37 | 0.30 |
+| random 20 | fitted | 0.92 | 0.88 | 0.92 | 0.92 | 0.88 |
+| random 10 | default | 0.00 | 0.00 | 0.01 | 0.00 | 0.00 |
+| random 10 | gap-scale | 0.00 | 0.00 | 0.01 | 0.00 | 0.00 |
+| random 10 | max-gap | 0.88 | 0.56 | 0.88 | 0.89 | 0.57 |
+| random 10 | max-ext-nSL | 0.00 | 0.00 | 0.01 | 0.00 | 0.00 |
+| random 10 | fitted | 0.88 | 0.86 | 0.88 | 0.89 | 0.86 |
+| even 60 | default | 0.96 | 0.86 | 0.96 | 0.97 | 0.88 |
+| even 60 | gap-scale | 0.96 | 0.86 | 0.96 | 0.97 | 0.88 |
+| even 60 | max-gap | 0.96 | 0.87 | 0.96 | 0.97 | 0.88 |
+| even 60 | max-ext-nSL | 0.96 | 0.91 | 0.96 | 0.97 | 0.92 |
+| even 60 | fitted | 0.96 | 0.91 | 0.96 | 0.97 | 0.92 |
+| even 20 | default | 0.80 | 0.30 | 0.80 | 0.83 | 0.32 |
+| even 20 | gap-scale | 0.80 | 0.30 | 0.80 | 0.83 | 0.32 |
+| even 20 | max-gap | 0.95 | 0.74 | 0.96 | 0.96 | 0.77 |
+| even 20 | max-ext-nSL | 0.80 | 0.76 | 0.80 | 0.83 | 0.77 |
+| even 20 | fitted | 0.95 | 0.93 | 0.96 | 0.96 | 0.93 |
+| even 10 | default | 0.19 | 0.00 | 0.22 | 0.23 | 0.00 |
+| even 10 | gap-scale | 0.19 | 0.00 | 0.22 | 0.23 | 0.00 |
+| even 10 | max-gap | 0.94 | 0.61 | 0.94 | 0.94 | 0.65 |
+| even 10 | max-ext-nSL | 0.19 | 0.18 | 0.22 | 0.23 | 0.18 |
+| even 10 | fitted | 0.94 | 0.92 | 0.94 | 0.94 | 0.92 |
+
+*Table 218. As Table 217, human: the statistics of one population, then
+those of two.*
+
+| sites | settings | iHS | nSL | iHH12 | unph. iHS | unph. nSL |
+|---|---|---|---|---|---|---|
+| random 60 | default | 0.92 | 0.66 | 0.92 | 0.95 | 0.85 |
+| random 60 | gap-scale | 0.92 | 0.66 | 0.92 | 0.95 | 0.85 |
+| random 60 | max-gap | 0.96 | 0.88 | 0.96 | 0.97 | 0.94 |
+| random 60 | max-ext-nSL | 0.92 | 0.74 | 0.92 | 0.95 | 0.86 |
+| random 60 | fitted | 0.96 | 0.91 | 0.96 | 0.97 | 0.94 |
+| random 20 | default | 0.39 | 0.05 | 0.42 | 0.56 | 0.22 |
+| random 20 | gap-scale | 0.39 | 0.05 | 0.42 | 0.56 | 0.22 |
+| random 20 | max-gap | 0.97 | 0.89 | 0.97 | 0.97 | 0.94 |
+| random 20 | max-ext-nSL | 0.39 | 0.17 | 0.42 | 0.56 | 0.23 |
+| random 20 | fitted | 0.97 | 0.94 | 0.97 | 0.97 | 0.95 |
+| random 10 | default | 0.03 | 0.00 | 0.06 | 0.12 | 0.00 |
+| random 10 | gap-scale | 0.03 | 0.00 | 0.06 | 0.12 | 0.00 |
+| random 10 | max-gap | 0.93 | 0.84 | 0.93 | 0.93 | 0.89 |
+| random 10 | max-ext-nSL | 0.03 | 0.02 | 0.06 | 0.12 | 0.02 |
+| random 10 | fitted | 0.93 | 0.91 | 0.93 | 0.93 | 0.91 |
+| even 60 | default | 0.98 | 0.92 | 0.98 | 0.98 | 0.95 |
+| even 60 | gap-scale | 0.98 | 0.92 | 0.98 | 0.98 | 0.95 |
+| even 60 | max-gap | 0.99 | 0.95 | 0.99 | 0.99 | 0.97 |
+| even 60 | max-ext-nSL | 0.98 | 0.93 | 0.98 | 0.98 | 0.96 |
+| even 60 | fitted | 0.99 | 0.96 | 0.99 | 0.99 | 0.97 |
+| even 20 | default | 0.76 | 0.27 | 0.78 | 0.85 | 0.62 |
+| even 20 | gap-scale | 0.76 | 0.27 | 0.78 | 0.85 | 0.62 |
+| even 20 | max-gap | 0.98 | 0.93 | 0.98 | 0.99 | 0.96 |
+| even 20 | max-ext-nSL | 0.76 | 0.55 | 0.78 | 0.85 | 0.63 |
+| even 20 | fitted | 0.98 | 0.96 | 0.98 | 0.99 | 0.97 |
+| even 10 | default | 0.04 | 0.00 | 0.09 | 0.18 | 0.00 |
+| even 10 | gap-scale | 0.04 | 0.00 | 0.09 | 0.18 | 0.00 |
+| even 10 | max-gap | 0.97 | 0.91 | 0.97 | 0.98 | 0.94 |
+| even 10 | max-ext-nSL | 0.04 | 0.00 | 0.09 | 0.18 | 0.00 |
+| even 10 | fitted | 0.97 | 0.96 | 0.97 | 0.98 | 0.96 |
+
+| sites | settings | XP-EHH | XP-nSL | Rsb |
+|---|---|---|---|---|
+| random 60 | default | 0.95 | 0.95 | 0.93 |
+| random 60 | gap-scale | 0.95 | 0.95 | 0.93 |
+| random 60 | max-gap | 0.97 | 0.97 | 0.96 |
+| random 60 | max-ext-nSL | 0.95 | 0.95 | 0.93 |
+| random 60 | fitted | 0.97 | 0.97 | 0.96 |
+| random 20 | default | 0.66 | 0.65 | 0.54 |
+| random 20 | gap-scale | 0.66 | 0.65 | 0.54 |
+| random 20 | max-gap | 0.97 | 0.96 | 0.96 |
+| random 20 | max-ext-nSL | 0.66 | 0.66 | 0.54 |
+| random 20 | fitted | 0.97 | 0.96 | 0.96 |
+| random 10 | default | 0.16 | 0.16 | 0.09 |
+| random 10 | gap-scale | 0.16 | 0.16 | 0.09 |
+| random 10 | max-gap | 0.95 | 0.94 | 0.94 |
+| random 10 | max-ext-nSL | 0.16 | 0.16 | 0.09 |
+| random 10 | fitted | 0.95 | 0.94 | 0.94 |
+| even 60 | default | 0.99 | 0.98 | 0.98 |
+| even 60 | gap-scale | 0.99 | 0.98 | 0.98 |
+| even 60 | max-gap | 0.99 | 0.99 | 0.99 |
+| even 60 | max-ext-nSL | 0.99 | 0.98 | 0.98 |
+| even 60 | fitted | 0.99 | 0.99 | 0.99 |
+| even 20 | default | 0.98 | 0.97 | 0.97 |
+| even 20 | gap-scale | 0.98 | 0.97 | 0.97 |
+| even 20 | max-gap | 0.99 | 0.99 | 0.99 |
+| even 20 | max-ext-nSL | 0.98 | 0.97 | 0.97 |
+| even 20 | fitted | 0.99 | 0.99 | 0.99 |
+| even 10 | default | 0.96 | 0.96 | 0.96 |
+| even 10 | gap-scale | 0.96 | 0.96 | 0.96 |
+| even 10 | max-gap | 0.98 | 0.98 | 0.98 |
+| even 10 | max-ext-nSL | 0.96 | 0.96 | 0.96 |
+| even 10 | fitted | 0.98 | 0.98 | 0.98 |
+
+- **`--max-gap` carries the coverage for every statistic but nSL and
+  unphased nSL, where it carries most of it in all but one cell and the
+  remainder comes with `--max-extend-nsl`.** Over every statistic there are
+  54 cells where the fitted settings gain at least 0.05 of coverage;
+  `--max-gap` alone carries two thirds of the gain in 50 of them and all of
+  it in 31 (over iHS, nSL and iHH12 alone, 26 of 29 and 18). The four
+  exceptions are all on the chicken panel: nSL on 10 random sites per Mb
+  (0.648 of the gain), nSL on 10 even sites (0.663), unphased nSL on 10
+  random sites (0.660) and nSL on 60 even sites, where `--max-gap` carries
+  0.111 and `--max-extend-nsl` alone 0.91. In the other three
+  `--max-extend-nsl` alone recovers none of the gain or little of it (0.000
+  for nSL and unphased nSL on 10 random sites, 0.192 for nSL on 10 even
+  sites), and the rest comes from the two flags together. Only for nSL on 60
+  even sites does `--max-extend-nsl` carry the gain by itself. With the
+  defaults, `--max-gap` alone and the fitted settings, human iHS on 20
+  random sites per Mb has a locus in 0.39, 0.97 and 0.97 of windows, chicken
+  iHS on 10 random sites per Mb in 0.00, 0.88 and 0.88, and human nSL on 10
+  even sites per Mb in 0.00, 0.91 and 0.96 (Tables 217 and 218).
+- **For iHS and nSL, `--max-gap` alone also reaches the fitted settings'
+  ranking, within 0.045.** On random sites at 20 and 10 per Mb the rank
+  correlation with `--max-gap` alone, against that with the fitted settings,
+  is 0.43 against 0.45 and 0.30 against 0.31 for chicken iHS, 0.29 against
+  0.33 and 0.23 against 0.22 for chicken nSL, 0.14 against 0.13 and 0.08
+  against 0.08 for human iHS, and 0.05 against 0.05 and 0.03 against 0.02
+  for human nSL. iHH12 misses the 0.045: on 20 random sites per Mb the
+  chicken panel has 0.622 with `--max-gap` alone against 0.807 (rank
+  correlations from `bench/results/arrays_real/agreement.csv`; those of the
+  part settings are not tabled).
+- **`--gap-scale` alone changes the coverage in no cell, but it does change
+  the scores.** Its coverage equals the defaults' in every cell of Tables
+  217 and 218. Its rank correlation or its recovery of the top 1% differs
+  from the defaults' in 48 of the 60 cells of the five statistics of one
+  population, over both panels. The effect on the ranking is small and
+  mixed, and clearly good only for iHH12 on the chicken panel: the rank
+  correlation goes from 0.832 to 0.865 on 60 random sites per Mb and from
+  0.805 to 0.874 on 10, and the share of the top 1% kept in the top 1% from
+  0.368 to 0.579 on 60 even sites per Mb and from 0.000 to 0.211 on 20 (from
+  `bench/results/arrays_real/agreement.csv`; the part settings' ranks and
+  recoveries are not tabled).
+- **`--max-extend-nsl` moves only the nSL statistics, as its definition says,
+  and adds to what `--max-gap` gives nSL.** On 20 random sites per Mb chicken
+  nSL has a locus in 0.00 of windows with the defaults, 0.67 with `--max-gap`
+  alone, 0.30 with `--max-extend-nsl` alone and 0.88 with the fitted
+  settings. It carries the gain of nSL or unphased nSL in three cells only,
+  all chicken and even: 0.91 of it for nSL at 60 sites per Mb, 0.73 for nSL
+  at 20 and 0.73 for unphased nSL at 20.
+
+Limits:
+
+- The measure is that of Section 3.54, agreement with the whole panel's scan
+  and not power. This says which setting restores loci and ranking, not which
+  finds a sweep.
+- `max-ext-nSL` repeats the defaults for the statistics it cannot move.
+- The fitted settings equal the defaults at 600 and 250 sites per Mb, so
+  those densities are not in this section.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.** In most

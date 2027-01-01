@@ -120,6 +120,7 @@ test-eval:
 	$(PY) -I prototype/evaluation/test_oldsweeps.py
 	$(PY) -I prototype/evaluation/test_oldsweeps_real.py
 	$(PY) -I prototype/evaluation/test_arrays.py $(CURDIR)/target/release/houki
+	$(PY) -I prototype/evaluation/test_arrays_real.py
 
 ## eval           docs/research.md 3.1–3.4, msprime: simulate + scan, metrics, work, plot, report
 #
