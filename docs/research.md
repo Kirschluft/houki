@@ -164,7 +164,7 @@ Neutral replicates use the same coordinates.
 | demography, constant | size *N* throughout |
 | demography, bottleneck | 1,000 from 8,500 to 8,000 generations ago |
 | sample size | 100 or 1,000 haplotypes |
-| replicates per panel | 2,000 neutral, 500 per sweep |
+| replicates per panel | 2,000 neutral, 500 per sweep, where a section gives no other count |
 | loci per region, human-like | about 3,000 |
 | loci per region, chicken-like | about 12,000 |
 
@@ -778,8 +778,9 @@ over mutation rates and sample sizes. Each sweep is given by its model,
 ### 3.7 The EHH cutoff in simulation
 
 *Table 16. Power and work by EHH cutoff, 100 / 1,000 haplotypes,
-constant size. Work and run time are relative to cutoff 0.05 (ranges over
-four panels). Run time is one thread, whole run.*
+constant size, 1,000 neutral replicates and 500 a sweep. Work and run time
+are relative to cutoff 0.05 (ranges over four panels). Run time is one
+thread, whole run.*
 
 | cutoff | iHS | nSL | iHH12 | iHS work | iHS time | iHH12 work |
 |---|---|---|---|---|---|---|
@@ -795,7 +796,9 @@ four panels). Run time is one thread, whole run.*
 - iHS gains power with a higher cutoff and does less work. Power levels
   off between 0.2 and 0.4. The gain comes from soft sweeps from 1% (0.51
   to 0.92 at 0.3) and old complete sweeps (0.40 to 0.57).
-- iHH12 is best at 0.05–0.1 and loses little up to 0.3 (0.79 / 0.79).
+- iHH12's power moves by at most 0.05 between 0.025 and 0.1: it is highest
+  at 0.1 with 100 haplotypes (0.83) and at 0.01–0.025 with 1,000 (0.86). It
+  loses little up to 0.3 (0.79 / 0.79).
   Higher cutoffs help completed sweeps (old sweeps from 0.64 to 0.88 at
   0.3, 100 haplotypes) and hurt soft sweeps (from 5%, 0.56 to 0.06). At
   0.01 it loses power at 100 haplotypes (0.66).
@@ -832,9 +835,9 @@ ago.*
 - The 0.05 values reproduce the replicates of Section 3.4 exactly.
 
 *Table 18. Power and work by EHH cutoff under an old bottleneck
-(msprime, all 16 sweeps, 1 Mb added on each side), 100 / 1,000 haplotypes.
-Work and run time are relative to cutoff 0.05 (ranges over four panels).
-Run time is one thread, whole run.*
+(msprime, all 16 sweeps, 1 Mb added on each side), 100 / 1,000 haplotypes,
+1,000 neutral replicates and 500 a sweep. Work and run time are relative to
+cutoff 0.05 (ranges over four panels). Run time is one thread, whole run.*
 
 | cutoff | iHS | nSL | iHH12 | iHS work | iHS time | iHH12 work |
 |---|---|---|---|---|---|---|
@@ -1607,8 +1610,11 @@ two-population statistics, the options `--alt`, `--keep-low-freq`,
 `--wagh` and H12's window for every statistic they apply to, the genetic
 map for XP-EHH and unphased iHS (Section 3.26), and the window summary (Section 3.27). Each
 setting was compared with the default on the same replicates, each against
-its own neutral reference. Before the runs, the panels were split into
-design panels and held-out panels, and four criteria were fixed.
+its own neutral reference. In Sections 3.20, 3.23, 3.24 and 3.27 the
+msprime panels had 2,000 neutral replicates and the SLiM `dom` model 1,000,
+in Section 3.22 the SLiM models had 1,000, and in Section 3.21 the panels
+had 500. Before the runs, the panels were split into design panels and
+held-out panels, and four criteria were fixed.
 
 1. **Design panels.** Power over all sweeps rises by more than 0.02 on at
    least half the design panels, or the EHH work falls by at least 20%.
@@ -10943,8 +10949,19 @@ Limits:
 - **Regions are 2 Mb.** Strong or old sweeps can reach the region's ends.
   The cutoff study (Section 3.7) added 1 Mb on each side to avoid this.
 - **Nulls of 500 replicates are noisy.** Single-panel powers from 500 neutral
-  replicates can be off by about 0.05 on a mean of seven and 0.09 on one
-  sweep group at short limits (Section 3.57, Table 234).
+  replicates can be off by about 0.05 on a mean of seven and 0.09 on one sweep
+  group at short limits (Section 3.57, Table 234). Of the 32 recommendations
+  and cited findings of `docs/setup.md`, 31 rest on margins outside that
+  noise, on a null of 1,000 replicates or more, on an interval that resamples
+  the null, or on no null (a margin counted as within the noise below about
+  0.03 on a mean or 0.06 on one sweep group, with a null of 500 or fewer and
+  no such interval). The one within it is unphased nSL's limit of 100: at 200
+  sites criterion 1 of Section 3.19 failed on the ongoing sweep (*s* 0.01, at
+  0.7; human rates, 100 haplotypes) by 0.005, against 500 neutral replicates
+  (Section 3.21), and in Section 3.57's condition without errors, against
+  2,000, that sweep reads −0.030 [−0.092, +0.013], open. Criterion 4 fails
+  there in any case: 200 sites keep 6 of the 10 top-1% windows of YRI
+  chromosome 22 (Section 3.21).
 - **Scenarios are weighted equally.** How often each kind of sweep occurs
   in nature is not modelled.
 - **The cutoff study used constant size and two bottlenecks.** The recent

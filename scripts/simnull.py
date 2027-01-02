@@ -45,8 +45,8 @@ MU_EXAMPLES = (
 # given. Chicken: the profile's chromosome classes (Elferink et al. 2010, as
 # used in docs/research.md 3.34). Neither profile carries a rate of its own.
 REC_EXAMPLES = (
-    "chicken 2.1e-8 (chromosomes 1-5), 3.4e-8 (6-10) and 1.0e-7 "
-    "(microchromosomes), human 1.0e-8 or a map such as deCODE's (Kong et al. 2010)"
+    "chicken 2.1e-8 (chromosomes 1-5), 3.4e-8 (6-20) and 9.9e-8 "
+    "(21-33), human 1.0e-8 or a map such as deCODE's (Kong et al. 2010)"
 )
 
 # Built-in demographies. Each profile carries its demes model as text, so
@@ -296,7 +296,7 @@ the output
 
 references
   msprime            Baumdicker et al. 2022, Genetics 220:iyab229
-  demes              Gower et al. 2022, Bioinformatics 38:2273 (the YAML
+  demes              Gower et al. 2022, Genetics 222:iyac131 (the YAML
                      format: https://popsim-consortium.github.io/demes-spec)
   stdpopsim          Adrion et al. 2020, eLife 9:e54967; Lauterbur et al.
                      2023, eLife 12:RP84874 (published models and maps)

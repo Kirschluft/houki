@@ -9,10 +9,11 @@ follow [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - The report no longer has a hint on nSL's site limit.
-- Where 20 times the mean spacing between loci is more than `--max-gap`, the
-  hint on loci lost next to long gaps suggests that length as `--max-gap`,
-  and not `0`. For nSL and unphased nSL with a limit above 100 sites, it
-  also says that the default of 100 keeps more loci.
+- Where 20 times the mean spacing between loci, rounded to two figures, is
+  more than `--max-gap`, the hint on loci lost next to long gaps suggests
+  that length as `--max-gap`, and not `0`. For nSL and unphased nSL with a
+  limit above 100 sites, it also says that the default of 100 keeps more
+  loci.
 - iHS, alone or with nSL, scans an input of 400,000 haplotypes and more on
   teams of threads where a scan by groups of haplotypes would have at most
   half as many tasks as threads and leave at least 11 threads without one.
@@ -26,11 +27,11 @@ follow [Semantic Versioning](https://semver.org/).
 
   Some inputs that 1.4.0 scanned on teams are slower by groups. Measured
   for iHS with nSL on simulated panels, most with one genotype in 1,000
-  flipped: 1,000,000 haplotypes and more take 9 to 37% longer than 1.4.0
+  flipped: 1,000,000 haplotypes and more take 15 to 37% longer than 1.4.0
   on 2 Mb at 22 threads and on 3 to 4 Mb at 44, and 1 to 9% on 3 Mb at 22.
   280,000 haplotypes on 1 Mb take 19% longer at 22 threads and 47% at 44
   (0.1 and 0.2 s). With one in 3,000 flipped, 2,000,000 haplotypes on 4 Mb
-  take 21% longer at 44 threads (1.7 s). The groups can also hold about 1.7
+  take 21% longer at 44 threads (1.6 s). The groups can also hold about 1.7
   times the memory (5.3 GB against 3.3 GB at 2,000,000 haplotypes on 4 Mb
   at 44 threads).
 
@@ -40,6 +41,12 @@ follow [Semantic Versioning](https://semver.org/).
   at 40 threads with one in 10,000. On 2 Mb with one cell in 33,000 flipped
   the teams take 1.18 to 1.71 times the groups' time, which the gain on the
   other panels of that length pays for.
+
+### Fixed
+
+- `--density-window` is accepted where `--recommended` turns on iHH12's
+  `--density-norm`, in a scan and in `houki norm`. It was refused unless
+  `--density-norm` was given as well.
 
 ## [1.4.0] - 2026-12-28
 

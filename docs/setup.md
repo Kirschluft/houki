@@ -56,10 +56,13 @@ recommendation, and the tables named on this page are its tables.
 Each setting links to its section below, which explains why. In short:
 
 - A cutoff of 0.1 for iHS saves work and keeps about 90% of the top
-  windows. iHH12 does best at 0.025 to 0.05.
-- nSL gains power with a limit of 200 sites, mostly on soft sweeps. On
-  dense data, also try 400. On sparse panels, such as genotyping arrays,
-  keep 100 (Section 3.56 tested 600 to 10 sites per Mb).
+  windows. Between cutoffs of 0.025 and 0.1, iHH12's power moves by at
+  most 0.05, and which is best depends on the panel size, so keep 0.05.
+- nSL gains power with a limit of 200 sites on sequence data, mostly on
+  soft sweeps. On dense data, also try 400. On genotyping arrays of 600 to
+  20 sites per Mb, 200 agrees less with the whole panel's scan than 100.
+  At 20 and 10 sites per Mb with the suggested `--max-gap`, a limit of the
+  number of sites in 1 Mb reaches more windows than 100.
 - Without `--density-norm`, about half of iHH12's top windows sit in the
   sparsest tenth of the genome.
 - A fine genetic map miscalibrates iHS (also unphased iHS). XP-EHH gains
@@ -76,9 +79,12 @@ Each setting links to its section below, which explains why. In short:
 - The other rows change few loci on typical data, lose power, or move the
   top windows of real genomes without a reliable gain.
 
-`--recommended` applies the rows that differ from the default, each to its
-own statistic. iHS then runs at cutoff 0.1 while iHH12 keeps 0.05 in the
-same run.
+`--recommended` applies five rows of the table, each to its own
+statistic: `--cutoff 0.1` for iHS, `--max-extend-nsl 200` for nSL,
+`--density-norm` and `--win-rank mean` for iHH12, and `--win-rank mean`
+for unphased iHS and nSL. It does not apply the normalisation row, which
+depends on how the run is split, or the rows that say "see section". iHS
+then runs at cutoff 0.1 while iHH12 keeps 0.05 in the same run.
 
 ```
 houki --ihs --nsl --ihh12 --recommended data.vcf.gz --out scan
@@ -93,7 +99,7 @@ statistic, so `--recommended --cutoff 0.05` keeps 0.05 for iHS too. The
 report lists what the preset changed.
 
 ```
-  recommended   iHS --cutoff 0.1, nSL --max-extend-nsl 200, iHH12 --density-norm, iHH12 --win-rank mean
+  recommended    iHS --cutoff 0.1, nSL --max-extend-nsl 200, iHH12 --density-norm, iHH12 --win-rank mean
 ```
 
 The other rows depend on the data and are left to you.
@@ -217,10 +223,14 @@ of the top-1% windows of 0.05 and saves 17–24% of the EHH work. A cutoff
 of 0.3 replaces about half of the list (Table 19). Real data cannot show
 which list is closer to the truth.
 
-*What to do.* Keep 0.05 to compare with published scans. 0.1 is a safe
-saving, since it refines the candidate list without replacing it. Treat
-0.2 and above as a different analysis. For iHH12, keep 0.05. Its power is
-highest at 0.05–0.1 and falls on soft sweeps at higher cutoffs
+*What to do.* Keep 0.05 to compare with published scans. 0.1 saves work
+and refines the candidate list without replacing it. In simulated
+chicken histories it lowered iHS's power once, by 0.10 (95% interval 0.04
+to 0.21), on the sweep at *s* 0.2 in the line of 200 founders, one of 333
+comparisons made without a correction for multiple testing (Table 102). Treat 0.2 and above as a different analysis. For
+iHH12, keep 0.05. From 0.025 to 0.1 its power moves by at most 0.05: at
+100 haplotypes it is highest at 0.1 (0.83, against 0.82 at 0.05), at 1,000
+at 0.025 (0.86, against 0.84). It falls on soft sweeps at higher cutoffs
 (Table 16). Run time falls less than the EHH work, because reading the
 file and sorting the haplotypes take the same time at any cutoff.
 
@@ -256,8 +266,9 @@ and count the loci whose values differ.
 ### nSL's limit in sites (`--max-extend-nsl`)
 
 **Default 100 sites. Recommended: 200 for nSL on sequence data, on dense
-data also try 400; 100 for nSL on sparse panels, and for unphased nSL and
-XP-nSL.**
+data also try 400; for nSL on arrays, 100, and at 20 and 10 sites per Mb
+the number of sites in 1 Mb with the suggested `--max-gap`; 100 for
+unphased nSL and XP-nSL.**
 
 *What it does.* nSL and XP-nSL count distance in sites, and a curve stops
 this many sites from its locus.
@@ -277,12 +288,22 @@ short limits. On real genomes, 200 sites keep 92 of 110 top-1% windows of
 100 sites on the chicken genome and 8 of 10 on human chromosome 22. 400
 sites keep 78 and 8 (Section 3.18).
 
-The limit of 200 sites was evaluated on sequence data. On sparse panels,
-such as genotyping arrays (Section 3.56 of [research.md](research.md)
-tested 600 to 10 sites per Mb), a curve of 200 sites crosses more long
-gaps, and 200 keeps fewer loci than 100. Keep 100 there. `--recommended`
-sets 200, so add `--max-extend-nsl 100` to it: an option given on the
-command line takes precedence over `--recommended`.
+The limit of 200 sites was evaluated on sequence data. Section 3.56 of
+[research.md](research.md) compared limits on arrays thinned from a
+chicken and a human panel, by how well an array's windows agree with the
+whole panel's scan. It did not measure power. On arrays of 600 to 20 sites
+per Mb, 200 sites agree less than 100 in 2 to 6 of each density's 10 cells
+(a panel, a design of array and a statistic), by the share of windows with
+a locus, the rank correlation or the top-1% windows recovered (Tables 219
+and 220). Keep 100 there, not 200. At 20 and 10 sites per Mb with the
+`--max-gap` the report suggests ([gaps](#gaps---gap-scale---max-gap)), a
+limit of the number of sites in 1 Mb (20 or 10) gives more windows a locus
+than 100, and in no cell loses more than one of the top-1% windows
+(Tables 222 and 223). At 60 sites per Mb it gains in only 5 of 10 cells,
+and 100 stays.
+`--recommended` sets 200, so give `--max-extend-nsl` with the limit you
+want: an option given on the command line takes precedence over
+`--recommended`.
 
 For unphased nSL, keep 100. A longer limit gains power only at 1,000
 haplotypes and loses on an ongoing sweep at 100. At 200 sites, it keeps 6
@@ -304,10 +325,10 @@ crosses a gap longer than `--max-gap` before it ends is not written.
 The report's gaps rows count the gaps over each limit. `--gap-scale`
 changes 1.5% of the iHS loci of a chicken genome and 2.2% of human
 chromosome 22. On the chicken Z chromosome, whose loci are half as dense,
-it changes 14% (Table 33). `--max-gap` drops 0.06% of the iHS loci of a
-chicken genome and 0.03–0.04% of its iHH12 loci. For unphased iHS,
-`--gap-scale` changes 0.7% of the loci and `--max-extend` none
-(Table 41).
+it changes 14% (Table 33). `--max-gap` drops 0.04% of the iHH12 loci of
+a chicken genome and 0.03% of those of human chromosome 22 (Table 33).
+For unphased iHS, `--gap-scale` changes 0.7% of the loci and
+`--max-extend` none (Table 41).
 
 A sweep is the one case where `--max-gap` can cost a whole signal. A
 complete sweep can leave a region with almost no variation, and so a gap
@@ -318,8 +339,8 @@ run says how many loci sit next to such a gap when they are more than a
 hundredth of a statistic's loci.
 
 On sparse loci, long gaps come from the spacing alone. Where 20 times the
-mean spacing between loci is more than `--max-gap`, that message suggests
-`--max-gap` of 20 times the mean spacing, rounded to two figures, and not
+mean spacing between loci, rounded to two figures, is more than
+`--max-gap`, that message suggests that length as `--max-gap`, and not
 `0`. The factor is that of the settings evaluated on genotyping arrays,
 which set `--max-gap` to 20 times the mean spacing, and 200 kb at least
 (Section 3.53). Most of what those settings gain in windows with a locus
@@ -441,8 +462,9 @@ correction for a varying recombination rate, but it is not a safe one
 - **Reading the map another way.** A constant added to both integrals, the
   smallest integrals left out, and standardising within classes of the
   local rate were all measured against base pairs. None finds more sweeps.
-  The best of them reaches the power of base pairs and still marks four
-  times as many neutral low-rate regions (Tables 88 and 89).
+  The best of them reaches the power of base pairs and still marks seven
+  times as many neutral low-rate regions with 100 haplotypes and almost
+  five times as many with 1,000 (Tables 88 and 89).
 - **A map estimated from linkage disequilibrium.** Such a map is itself
   lowered at sweeps, because a sweep increases linkage disequilibrium.
   Using it divides part of the signal away. A pedigree or cross-based map
@@ -492,9 +514,9 @@ populations do not read `--maf`.
 iHS and nSL are standardised within bins of the derived-allele frequency,
 and bins with fewer than 20 loci are left out. With 98 or 240 haplotypes
 and a whole genome or a large chromosome, no bin is that small. On the two
-smallest chicken chromosomes (1.8 and 0.7 Mb), 4 and 11 of 89 bins are
-(Table 33). On a single small region, bins do run short. 3–5% of the loci
-of a simulated 4 Mb region at human marker density fall in such bins.
+smallest chicken chromosomes, 30 and 32, up to 11 of 89 bins are
+(Table 33), and normalising each chromosome apart leaves 247 of their iHS
+loci out (Section 3.28). On a single small region, bins do run short.
 
 *What to do.* Normalise the whole genome together, in one run or by
 joining separate runs with `houki norm`. Use fewer bins (`--bins 20`) only
@@ -515,9 +537,9 @@ the window left at 400 sites, it loses power (Table 20). H12 has no
 normalisation, and like iHH12 it is raised by a low recombination rate
 (Table 27).
 
-In simulation, windows of 100–200 sites have more power than 400 on hard
-sweeps, but lose up to 0.67 on soft sweeps from 5%. Windows of 800 sites
-and more lose power everywhere (Table 40).
+In simulation, windows of 100–200 sites raise the mean power over the
+sweeps of most panels, by up to 0.12, but lose up to 0.67 on soft sweeps
+from 5%. Windows of 800 sites and more lose power everywhere (Table 40).
 
 *What to do.* Choose a window that spans a few times the distance at
 which your data's linkage disequilibrium has decayed, and state it.

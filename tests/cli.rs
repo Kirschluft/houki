@@ -3051,6 +3051,75 @@ fn density_norm_standardises_ihh12_with_the_local_density() {
 }
 
 #[test]
+fn density_window_goes_with_the_density_norm_of_the_preset() {
+    // --recommended turns on iHH12's --density-norm, and --density-window
+    // then sets its window as with the option given, in a scan and in houki
+    // norm. Where no density normalisation reads it, it is refused.
+    let d = dir("density_window_preset");
+    let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    let base = ["--ihh12", "--max-extend", "200000"];
+    let window = ["--density-window", "20000"];
+    let (given, preset) = (["--density-norm"], ["--recommended"]);
+    // The preset at the default window, to show that the window was read.
+    for (out, args) in [
+        ("given", &[&given[..], &window].concat()),
+        ("preset", &[&preset[..], &window].concat()),
+        ("wide", &preset.to_vec()),
+    ] {
+        houki(&d, &[&base[..], args, &["--out", out]].concat());
+    }
+    let norm = |out: &str| read(&format!("{out}.ihh12.out.density.norm"));
+    assert_eq!(norm("given"), norm("preset"));
+    assert_ne!(norm("preset"), norm("wide"));
+    // houki norm, on copies of one output.
+    for (q, args) in [
+        ("q1", &[&given[..], &window].concat()),
+        ("q2", &[&preset[..], &window].concat()),
+        ("q3", &preset.to_vec()),
+    ] {
+        let file = format!("{q}.ihh12.out");
+        std::fs::copy(d.join("given.ihh12.out"), d.join(&file)).unwrap();
+        let line = [&["norm", "--ihh12"][..], args, &["--files", &file]].concat();
+        let (code, err) = run(&d, &line);
+        assert_eq!(code, Some(0), "{line:?}: {err}");
+    }
+    assert_eq!(norm("q1"), norm("q2"));
+    assert_ne!(norm("q2"), norm("q3"));
+    // Refused where nothing reads the window: no --density-norm, or the
+    // preset without iHH12.
+    let vcf = fixture();
+    let vcf = vcf.to_str().unwrap();
+    for args in [
+        &[vcf, "--ihh12", "--density-window", "5"][..],
+        &[vcf, "--ihs", "--recommended", "--density-window", "5"],
+        &[
+            "norm",
+            "--ihh12",
+            "--density-window",
+            "5",
+            "--files",
+            "q1.ihh12.out",
+        ],
+        &[
+            "norm",
+            "--ihs",
+            "--recommended",
+            "--density-window",
+            "5",
+            "--files",
+            "q1.ihh12.out",
+        ],
+    ] {
+        let (code, err) = run(&d, args);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(
+            err.contains("--density-window sets the window"),
+            "{args:?}: {err}"
+        );
+    }
+}
+
+#[test]
 fn trunc_ok_reports_curves_that_reach_an_end() {
     // Unlimited extension: many iHS curves reach tiny's ends. With
     // --trunc-ok those loci are written as well, the others unchanged; the

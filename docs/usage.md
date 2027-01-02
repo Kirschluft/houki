@@ -208,8 +208,12 @@ and writes no log. A prefix needs a file name, so `--out results/` is an
 error, and so is an `--out` that would write onto the VCF, the map or a
 sample list.
 
-**`--gzip`** compresses the outputs as `.out.gz` in bgzip format. They can
-be read with `zcat` and indexed with `tabix -s1 -b3 -e3 -S1`.
+**`--gzip`** compresses the outputs in bgzip format: the statistics'
+files as `.out.gz`, and the normalised files and the window files with
+`.gz` after their names, as in `.ihs.out.100bins.norm.gz` and
+`.ihs.out.100bins.norm.100kb.windows.gz`. They can be read with `zcat`.
+The `.out.gz` and normalised files can be indexed with
+`tabix -s1 -b3 -e3 -S1`, the window files with `tabix -s1 -b2 -e3 -S1`.
 
 **`--layout <detail|plain>`** (default `detail`) chooses the columns.
 `plain` writes only the standard ones (see [Outputs](#outputs)).
@@ -235,8 +239,9 @@ houki --ihs big.vcf.gz --threads 44 --team 1
 
 **`--recommended`** applies the settings that
 [setup.md](setup.md#recommendations) recommends for each statistic. It
-sets iHS `--cutoff 0.1`, nSL `--max-extend-nsl 200` and iHH12
-`--density-norm`, and leaves the other statistics at the defaults, so iHS
+sets iHS `--cutoff 0.1`, nSL `--max-extend-nsl 200`, iHH12
+`--density-norm` and `--win-rank mean`, and unphased iHS and nSL
+`--win-rank mean`. It leaves the other statistics at the defaults, so iHS
 and iHH12 can use different cutoffs in the same run. An option given on
 the command line overrides the preset for every statistic. The report's
 header lists what the preset changed, and the log lists every value per
@@ -354,9 +359,11 @@ Reading from the region instead of the top changes three things.
 
 - **`id` counts from the first site read**, not from the chromosome's
   first site. Join outputs on `chr` and `pos` instead of `id`. The other
-  columns are identical. When the whole chromosome is read anyway (with
-  `--chrom`, or a region with `--nsl`, `--unphased` or `--max-extend 0`),
-  `id` is identical too.
+  columns are identical. When the whole chromosome is read anyway, `id` is
+  identical too. That is so with `--chrom`, with `--max-extend 0`, and in
+  a region for nSL and XP-nSL, phased or unphased, whose reach counts
+  sites. A run's other one-population statistics share nSL's read, and its
+  other two-population statistics share XP-nSL's.
 - **The filter counts** in the report cover only the rows read.
 - **Rows before the region are not checked**, so an unsorted file or bad
   genotypes there go unnoticed.
@@ -567,11 +574,15 @@ largest score, not the largest absolute value, and the peak is its locus.
 
 The XP statistics and Rsb have one set of columns per tail instead: `frac_top`,
 `frac_bottom`, `perc_top`, `perc_bottom`, `top_score` and `bottom_score`.
-`--layout detail` adds the count of extreme loci, the positive and
-negative shares with their ranks, the mean, the standard deviation, the
-mean absolute value, the minimum and maximum of the normalised score, and
-the position of the peak. The peak is the locus of `score`: the first one,
-in position order, among those whose score prints as it does.
+For the one-population statistics, `--layout detail` adds the count of
+extreme loci, the positive and negative shares with their ranks, the mean,
+the standard deviation, the mean absolute value, the minimum and maximum of
+the normalised score, and the position of the peak. The peak is the locus
+of `score`: the first one, in position order, among those whose score
+prints as it does. For the XP statistics and Rsb, it adds the count of
+extreme loci in each tail (`n_top`, `n_bottom`), the mean, the standard
+deviation and the mean absolute value of the normalised score, and the
+position of the peak, the locus of the largest \|normalised score\|.
 
 | Option | Default | Effect |
 |---|---|---|
@@ -603,8 +614,9 @@ the smallest score.
 The columns of the window file do not change, only which number `perc`
 ranks, and the file name does not either, so two runs that differ only in
 `--win-rank` overwrite each other's files. `--layout detail` has the values in the
-same row: `mean_abs_norm`, `mean_norm`, `max_norm`, `min_norm`, and
-`score`. The settings record names the measure (`windows.win_rank`), and so does
+same row: `mean_abs_norm`, `mean_norm`, `max_norm`, `min_norm` and
+`score`, and for the XP statistics and Rsb `mean_norm`, `top_score` and
+`bottom_score`. The settings record names the measure (`windows.win_rank`), and so does
 the report. A window with fewer than `--min-snps` loci is not ranked under
 any measure, and the ranking within `--qbins` groups of locus count is the
 same. `--win-rank` is one setting for the run, applied to every statistic in
@@ -717,6 +729,9 @@ Time and memory
   ...
   total          0.16 s
   peak memory  12.2 MiB
+
+Sign: iHS and nSL above 0 mean the derived allele (1) has the longer
+  haplotypes. rehh and Voight et al. (2006) use the opposite sign
 ```
 
 **Input** shows why rows were dropped and how the loci are spaced. The

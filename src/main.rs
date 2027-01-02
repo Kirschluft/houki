@@ -898,7 +898,10 @@ struct NormOptions {
     #[arg(long, requires = "ihh12")]
     density_norm: bool,
     /// --density-norm counts loci within this many bp on each side
-    #[arg(long, value_name = "BP", default_value_t = DensitySpec::DEFAULT_HALF_WINDOW, requires = "density_norm")]
+    ///
+    /// With --density-norm, or with --recommended and --ihh12, which turn it
+    /// on.
+    #[arg(long, value_name = "BP", default_value_t = DensitySpec::DEFAULT_HALF_WINDOW)]
     density_window: u64,
     /// Centre each bin's scores on their mean or their median
     ///
@@ -1320,6 +1323,11 @@ fn start_error(e: StartError) -> ! {
     std::process::exit(code);
 }
 
+/// --density-window where no density normalisation reads it, in a scan and
+/// in houki norm.
+const DENSITY_WINDOW_OFF: &str = "--density-window sets the window of iHH12's density \
+     normalisation, so it needs --density-norm, or --recommended with --ihh12";
+
 /// The default --maf for iHS and nSL.
 const DEFAULT_MAF: f64 = 0.05;
 
@@ -1619,6 +1627,9 @@ impl Args {
         // genome-wide bin, as selscan norm --xpehh, named <file>.norm.
         if self.norm.options.density().is_some() && !stats.ihh12 {
             return Err("--density-norm standardises iHH12, so it needs --ihh12".into());
+        }
+        if self.given.has("density_window") && !(stats.ihh12 && self.density().is_some()) {
+            return Err(DENSITY_WINDOW_OFF.into());
         }
         let output = |file: String, single: bool, density: Option<DensitySpec>, key: Key| {
             let encoding = if is_gzip_name(&file, self.output.gzip) {
@@ -2365,6 +2376,9 @@ fn norm_spec(cmd: NormCommand, given: &Given, threads: usize) -> Result<NormFile
         density = Some(DensitySpec {
             half_window: cmd.norm.density_window,
         });
+    }
+    if given.has("density_window") && density.is_none() {
+        return Err(DENSITY_WINDOW_OFF.to_string());
     }
     let windows = cmd.windows.parse()?;
     let norm_file = norm_file(&cmd.files[0], bins, density);

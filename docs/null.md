@@ -148,8 +148,8 @@ human profile is the out-of-Africa model that stdpopsim holds as
 
 Neither profile sets a recombination rate, so `--rec` or `--map` stays with
 you. For the chicken, Elferink et al. (2010) give 2.1 × 10⁻⁸ for chromosomes
-1 to 5, 3.4 × 10⁻⁸ for 6 to 10 and 1.0 × 10⁻⁷ for the microchromosomes. For
-the human, 1.0 × 10⁻⁸ or a map such as deCODE's.
+1 to 5, 3.4 × 10⁻⁸ for 6 to 20 and 9.9 × 10⁻⁸ for 21 to 33. For the human,
+1.0 × 10⁻⁸ or a map such as deCODE's.
 
 With the chicken profile the command of this step is shorter:
 
@@ -165,10 +165,13 @@ run with another demography into `null/` stops and says so.
 
 The panel's size, its marker density, the rows it loses to missing calls and
 its genotype error rate all come from the VCF, so that the simulated regions
-look like the data. It reads the genotypes of at most 200,000 rows, taken
-from twenty stretches with an equal number of rows each. It also reads the
-position of every row, which is fast because it needs no genotypes. The run
-prints what it found and how much the rates vary between those stretches.
+look like the data. It reads the genotypes of at most 200,000 rows of the
+chromosome. When the VCF has a `.tbi` or `.csi` index beside it and the
+chromosome has more rows than that, they are taken from twenty stretches
+spread along it, with an equal number of rows each, and the script also
+reads the position of every row, which is fast because it needs no
+genotypes. Without an index, they are the chromosome's first rows. The run
+prints what it found and how much the rates vary between the stretches.
 
 - **The error rate** is the mean 10^(−GQ/10) over the genotypes it reads.
   Each simulated genotype is then called as another genotype with that
@@ -301,8 +304,8 @@ which compared the script's cutoffs with two real panels.
 
 - **A locus cutoff needs little sequence, a window cutoff much more.** Five
   regions of 10 Mb already give a stable 1% locus cutoff. A window cutoff is
-  still moving at ten, and 0.1% levels need about ten times as much again.
-  The run says when too few values sit beyond a cutoff.
+  still moving at ten. The run says when too few values sit beyond a
+  cutoff.
 - **A window cutoff is one number for every locus count.** Among neutral
   windows the ones with the fewest loci pass it more often than the nominal
   rate and the ones with the most almost never, for the mean as for the
@@ -332,11 +335,11 @@ which compared the script's cutoffs with two real panels.
 ## References
 
 - msprime: Baumdicker et al. 2022, *Genetics* 220:iyab229.
-- demes: Gower et al. 2022, *Bioinformatics* 38:2273, and the
+- demes: Gower et al. 2022, *Genetics* 222:iyac131, and the
   [format](https://popsim-consortium.github.io/demes-spec).
 - stdpopsim: Adrion et al. 2020, *eLife* 9:e54967; Lauterbur et al. 2023,
   *eLife* 12:RP84874.
 - The chicken profile: Wang et al. 2021, *BMC Biology* 19:118, with the
-  recombination classes of Elferink et al. 2010, *BMC Genomics* 11:11.
+  recombination classes of Elferink et al. 2010, *BMC Genetics* 11:11.
 - The human profile: Gutenkunst et al. 2009, *PLoS Genetics* 5:e1000695.
 - The deCODE map: Kong et al. 2010, *Nature* 467:1099.
