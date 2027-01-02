@@ -586,6 +586,10 @@ they use.*
   600 to 10 sites per Mb, and against the fitted settings' limit on the
   sparse ones. Data: the panels and arrays of Section 3.54 (chicken, and YRI
   with CEU).
+- **3.57, Tables 224–234.** nSL's and unphased nSL's site limits of 25 to 400
+  sites with genotype errors and phase switches, 200 against 100. Data: the
+  sweep types of Table 34 at constant size with the errors of Table 4 and the
+  two realistic ones together, 2,000 neutral replicates and 400 a sweep.
 
 ## 3. Results
 
@@ -10472,6 +10476,450 @@ Limits:
 - The top-1% recovery moves in steps of one window, 1/19 on chicken and 1/55
   on human.
 
+### 3.57 nSL's site limit with data errors
+
+`--recommended` sets nSL's limit, `--max-extend-nsl`, to 200 sites. Section
+3.18 evaluated that limit on simulations without errors (Table 34). Two
+questions, and a check of the false-positive rate:
+
+- **Question 1.** With each kind of error, do 200 sites beat or equal 100 on
+  the mean power of the seven sweep types at 1% FPR, per rates and panel
+  size? It decides for phased nSL only. Unphased nSL is reported.
+- **Question 2.** Under errors, do 50 sites still beat 100 on the old sweep,
+  and 200 beat 100 on soft sweeps from 1% (the mean of the two)? How do errors
+  move each, at 50 and at 200 sites?
+- **The false-positive rate.** Each cell's cutoff is the 0.99 quantile of its
+  own null, so the rate is 1% by construction. What is checked is whether that
+  cutoff is stable, and what a null without phase switches gives on data with
+  them.
+
+The design is Table 34's (`prototype/tune.py nsl`): regions at constant size
+with 1 Mb added on each side, human and chicken rates, 100 and 1,000
+haplotypes, a neutral set and seven sweeps. These are the ongoing hard sweep
+to 0.7 with *s* 0.01, the complete hard sweep with *s* 0.05, the old complete
+sweep with *s* 0.01 and age 2,000, and soft sweeps from 1% and from 5% to 0.9
+and to fixation. Each panel has 2,000 neutral replicates and 400 of each
+sweep. The first 500 and 200 of them are those of Tables 34 and 37.
+
+The errors are those of Section 3.6 (Table 4), injected into the simulated
+panel as there, and the two realistic ones together (Table 224). They can fall
+at any polymorphic site of the region and its flanks, and at no monomorphic
+one. They are drawn from the scenario, the error and the replicate number. So
+every limit of a replicate sees the same errors and every condition the same
+genealogy, and all differences are paired by replicate. nSL ran under the six
+conditions at 25, 50, 100, 200 and 400 sites. Unphased nSL ran under none,
+g0.001 and g0.01. Under both (Table 224) it is read as g0.001, because phase
+switches leave the genotypes, and so unphased nSL, as they were (a test of the
+runner asserts this). 1,600 sites were left out: at 1,000 haplotypes they take
+6.6–7.0 times the EHH work of 100 (Table 34).
+
+The score is Table 34's. nSL is standardised in 100 frequency bins (loci in
+bins of fewer than 20 are dropped) of the null with the same errors, at the
+same limit, rates and panel size. A replicate's score is the share of loci
+with |z| ≥ 2 within 250 kb of the site, and 0 without loci. The cutoff is the
+null's 0.99 quantile, and power is the share of a sweep's replicates strictly
+above it. A cell is a statistic, condition, rates and panel size. The 95%
+intervals are percentile intervals from 4,000 bootstrap resamples of the
+null's and each sweep's replicates, with one set of indices per panel shared
+by every limit, condition and statistic. The cutoff is recomputed in each
+resample and the frequency bins are not. Recomputing the bins as well, in
+three cells, moves an interval's ends by at most 0.0021 and changes its width
+by −2% to +5% (`bench/results/nsl_errors/audit1/bootbins_*.out`). It used a
+development build after houki 1.4.0, and msprime 1.4.4.
+
+*Table 224. Error conditions. The rates are those of Table 4; both is
+g0.001+p0.01 in the run's files.*
+
+| label | errors | kind |
+|---|---|---|
+| none | none | |
+| g0.001 | genotype errors at 0.1% | realistic |
+| p0.01 | phase switches at 1% of heterozygous sites | realistic |
+| both | the errors of g0.001, then the switches of p0.01, each drawn as alone | realistic |
+| g0.01 | genotype errors at 1% | stress test |
+| p0.05 | phase switches at 5% | stress test |
+
+The reading was fixed before the run. A paired difference reads as the first
+of these that applies:
+
+1. **no evidence**: both powers at or below 0.02, or both at or above 0.98;
+2. **unmoved**: the region scores of the null and of the sweeps compared are
+   the same at both limits in every replicate;
+3. **worse**: the interval's upper end is below −0.02;
+4. **slightly worse**: the upper end is below 0;
+5. **beats**: the lower end is above 0;
+6. **equal**: the interval lies within ±0.03;
+7. **not worse**: the lower end is at −0.03 or above;
+8. **open**: otherwise.
+
+The margin of 0.03 was set above the expected half-width of the interval of
+the mean of seven, about 0.02, so that "equal" can be reached. 200 sites hold
+in a cell if it reads beats, equal, not worse or slightly worse. For Question
+1 a statistic and condition have four cells, and the answer is the first that
+applies: no evidence (fewer than three cells with evidence), no (a cell reads
+worse), keeps gain (200 beats 100 in all four cells), yes (every cell with
+evidence holds), or open. Requiring all four cells keeps a single cell read as
+beats by chance from giving "keeps gain"; a single cell that reads worse still
+gives "no". The action rule, for phased nSL: `--recommended`'s 200 stands if
+Question 1 reads yes or keeps gain at each realistic condition (g0.001, p0.01,
+both). A no at a realistic condition reopens it, for the user. A no under
+stress only is a finding and changes nothing. Any other answer at a realistic
+condition goes to the user, with the recommendation unchanged meanwhile. For
+Question 2, a statistic, condition and sweep group read no evidence with fewer
+than two cells with evidence, no if a cell reads worse, yes if more than half
+of the cells with evidence beat, and at least two, and open otherwise. If a
+condition's mean hold-out false-positive rate (the cutoff from one half of the
+null, the share of the other half above it, both ways averaged) exceeded 0.02,
+its answers would be open. Beside each difference under errors the tables give
+the same difference minus that without errors. It decides nothing, and neither
+do 400 against 100 sites at chicken rates, the ongoing sweep alone or the
+nulls with switches against the clean null's cutoff.
+
+The check passed. The clean condition, recomputed on the first 500 neutral
+and 200 sweep replicates alone, matches Tables 34 and 37 exactly in all 40
+rows compared (two statistics, four panels, five limits). The null's own
+false-positive rate is 0.010 in every cell. The mean hold-out rate of a
+statistic and condition is 0.0108 to 0.0122, the largest cell's 0.018 (nSL,
+p0.01, chicken rates, 100 haplotypes, 25 sites). No cell's null has fewer than
+0.005 of its replicates above its cutoff, so no cell is conservative from
+ties. An independent recomputation from the stored chunks
+(`bench/results/nsl_errors/audit1/analyse.py`) gives the same powers, null
+and hold-out rates in all 120 nSL cells and the same 24 cells of Table 225,
+its own bootstrap within 0.0016 of each interval's ends and every reading the
+same. Fresh houki runs on two replicates (`audit1/fresh.py`: a neutral one at
+human rates and 100 haplotypes under none, p0.01 and both, and a soft sweep at
+chicken rates and 100 haplotypes under none and g0.01) are bit-identical to
+the stored chunks. One replicate of the 19,200 (the complete hard sweep,
+human rates, 1,000 haplotypes) keeps fewer loci at each longer limit, from a
+gap or the data's end near the site. It has no loci within 250 kb at 100 to
+400 sites and scores 0 there under every condition, which is negligible here.
+Every table of the run is in `bench/results/nsl_errors/tables.md`, and
+its powers per sweep in `power.tsv` there.
+
+*Table 225. nSL's mean power over the seven sweep types at 1% FPR with 100
+and 200 sites, their paired difference with its 95% interval and its reading,
+and that difference minus the same without errors ("minus none"). Without
+errors 200 sites beat 100 in every cell.*
+
+| errors | rates | n | 100 | 200 | 200 − 100 | reading | minus none |
+|---|---|---|---|---|---|---|---|
+| none | human | 100 | 0.423 | 0.458 | +0.035 [+0.017, +0.052] | beats |  |
+|  |  | 1,000 | 0.405 | 0.454 | +0.049 [+0.030, +0.067] | beats |  |
+|  | chicken | 100 | 0.430 | 0.463 | +0.033 [+0.021, +0.058] | beats |  |
+|  |  | 1,000 | 0.430 | 0.458 | +0.027 [+0.014, +0.046] | beats |  |
+| g0.001 | human | 100 | 0.416 | 0.454 | +0.038 [+0.016, +0.050] | beats | +0.003 [−0.020, +0.019] |
+|  |  | 1,000 | 0.409 | 0.453 | +0.043 [+0.029, +0.059] | beats | −0.006 [−0.020, +0.007] |
+|  | chicken | 100 | 0.424 | 0.463 | +0.039 [+0.017, +0.059] | beats | +0.006 [−0.018, +0.021] |
+|  |  | 1,000 | 0.430 | 0.461 | +0.031 [+0.014, +0.044] | beats | +0.004 [−0.012, +0.010] |
+| p0.01 | human | 100 | 0.419 | 0.440 | +0.021 [+0.010, +0.041] | beats | −0.014 [−0.029, +0.011] |
+|  |  | 1,000 | 0.410 | 0.444 | +0.034 [+0.019, +0.048] | beats | −0.015 [−0.032, +0.003] |
+|  | chicken | 100 | 0.419 | 0.443 | +0.023 [+0.013, +0.043] | beats | −0.010 [−0.033, +0.008] |
+|  |  | 1,000 | 0.429 | 0.456 | +0.027 [+0.004, +0.040] | beats | −0.000 [−0.033, +0.016] |
+| both | human | 100 | 0.407 | 0.435 | +0.028 [+0.010, +0.046] | beats | −0.007 [−0.031, +0.017] |
+|  |  | 1,000 | 0.406 | 0.436 | +0.030 [+0.013, +0.042] | beats | −0.020 [−0.041, −0.001] |
+|  | chicken | 100 | 0.416 | 0.444 | +0.028 [+0.007, +0.043] | beats | −0.005 [−0.034, +0.012] |
+|  |  | 1,000 | 0.427 | 0.454 | +0.027 [+0.005, +0.036] | beats | −0.000 [−0.033, +0.012] |
+| g0.01 | human | 100 | 0.399 | 0.404 | +0.004 [−0.009, +0.022] | equal | −0.030 [−0.052, −0.007] |
+|  |  | 1,000 | 0.406 | 0.422 | +0.016 [+0.008, +0.029] | beats | −0.033 [−0.051, −0.011] |
+|  | chicken | 100 | 0.405 | 0.411 | +0.006 [−0.000, +0.020] | equal | −0.027 [−0.051, −0.009] |
+|  |  | 1,000 | 0.432 | 0.439 | +0.006 [−0.003, +0.021] | equal | −0.021 [−0.037, −0.004] |
+| p0.05 | human | 100 | 0.401 | 0.420 | +0.019 [+0.002, +0.033] | beats | −0.016 [−0.039, +0.006] |
+|  |  | 1,000 | 0.396 | 0.415 | +0.018 [+0.005, +0.025] | beats | −0.031 [−0.054, −0.014] |
+|  | chicken | 100 | 0.417 | 0.436 | +0.019 [+0.003, +0.036] | beats | −0.014 [−0.044, +0.005] |
+|  |  | 1,000 | 0.422 | 0.442 | +0.019 [+0.009, +0.029] | beats | −0.008 [−0.031, +0.008] |
+
+*Table 226. Question 1 by statistic and condition: the readings of the four
+cells, the range of 200 − 100 over them, and the answer. No cell reads
+slightly worse, open, worse, no evidence or unmoved. Unphased nSL under both
+is its g0.001 cells, and decides nothing.*
+
+| statistic | errors | kind | beats | equal | not worse | 200 − 100 | Q1 |
+|---|---|---|---|---|---|---|---|
+| nSL | none | | 4 | 0 | 0 | +0.027 to +0.049 | keeps gain |
+| | g0.001 | realistic | 4 | 0 | 0 | +0.031 to +0.043 | keeps gain |
+| | p0.01 | realistic | 4 | 0 | 0 | +0.021 to +0.034 | keeps gain |
+| | both | realistic | 4 | 0 | 0 | +0.027 to +0.030 | keeps gain |
+| | g0.01 | stress test | 1 | 3 | 0 | +0.004 to +0.016 | yes |
+| | p0.05 | stress test | 4 | 0 | 0 | +0.018 to +0.019 | keeps gain |
+| unph. nSL | none | | 2 | 1 | 1 | +0.006 to +0.034 | yes |
+| | g0.001 | realistic | 3 | 1 | 0 | +0.012 to +0.039 | yes |
+| | both | realistic | 3 | 1 | 0 | +0.012 to +0.039 | yes |
+| | g0.01 | stress test | 1 | 3 | 0 | +0.002 to +0.011 | yes |
+
+*Table 227. Question 2: 50 − 100 sites on the old sweep and 200 − 100 on
+soft sweeps from 1%, the range over the cells with evidence, how many of them
+beat, and the answer. The cells that do not beat read not worse or equal.
+Unphased nSL's old sweep has no evidence at 100 haplotypes without errors
+(both cells) and at human rates and 100 haplotypes with errors (power at or
+below 0.02 at both limits).*
+
+| statistic | errors | old, 50 − 100 | beats | Q2 | soft 1%, 200 − 100 | beats | Q2 |
+|---|---|---|---|---|---|---|---|
+| nSL | none | +0.072 to +0.087 | 4 of 4 | yes | +0.109 to +0.166 | 4 of 4 | yes |
+| | g0.001 | +0.068 to +0.085 | 4 of 4 | yes | +0.113 to +0.151 | 4 of 4 | yes |
+| | p0.01 | +0.062 to +0.075 | 4 of 4 | yes | +0.076 to +0.123 | 4 of 4 | yes |
+| | both | +0.055 to +0.067 | 4 of 4 | yes | +0.084 to +0.104 | 4 of 4 | yes |
+| | g0.01 | +0.020 to +0.080 | 3 of 4 | yes | +0.025 to +0.060 | 3 of 4 | yes |
+| | p0.05 | +0.035 to +0.060 | 3 of 4 | yes | +0.051 to +0.074 | 4 of 4 | yes |
+| unph. nSL | none | +0.032 to +0.050 | 1 of 2 | open | +0.027 to +0.122 | 4 of 4 | yes |
+| | g0.001, both | +0.002 to +0.048 | 1 of 3 | open | +0.036 to +0.125 | 4 of 4 | yes |
+| | g0.01 | −0.008 to +0.002 | 0 of 3 | open | +0.007 to +0.027 | 2 of 4 | open |
+
+*Table 228. Power at 1% FPR on the old sweep at 50 sites / on soft sweeps
+from 1% at 200 sites, by condition, rates and haplotypes.*
+
+| statistic | errors | human, 100 | human, 1,000 | chicken, 100 | chicken, 1,000 |
+|---|---|---|---|---|---|
+| nSL | none | 0.125 / 0.536 | 0.122 / 0.556 | 0.150 / 0.559 | 0.188 / 0.546 |
+| | g0.001 | 0.110 / 0.525 | 0.128 / 0.549 | 0.145 / 0.559 | 0.193 / 0.550 |
+| | p0.01 | 0.125 / 0.489 | 0.142 / 0.509 | 0.188 / 0.477 | 0.225 / 0.509 |
+| | both | 0.120 / 0.469 | 0.142 / 0.482 | 0.177 / 0.479 | 0.215 / 0.499 |
+| | g0.01 | 0.083 / 0.381 | 0.138 / 0.434 | 0.138 / 0.387 | 0.235 / 0.459 |
+| | p0.05 | 0.135 / 0.416 | 0.200 / 0.389 | 0.212 / 0.435 | 0.268 / 0.439 |
+| unph. nSL | none | 0.013 / 0.254 | 0.147 / 0.414 | 0.015 / 0.139 | 0.203 / 0.427 |
+| | g0.001, both | 0.018 / 0.240 | 0.138 / 0.401 | 0.022 / 0.138 | 0.200 / 0.415 |
+| | g0.01 | 0.018 / 0.212 | 0.092 / 0.216 | 0.028 / 0.189 | 0.160 / 0.250 |
+
+*Table 229. 400 sites against 100 at chicken rates, mean of seven, read by
+Question 1's rule; it decides nothing. Columns as in Table 225. Unphased nSL
+under both is as under g0.001.*
+
+| statistic | errors | n | 100 | 400 | 400 − 100 | reading | minus none |
+|---|---|---|---|---|---|---|---|
+| nSL | none | 100 | 0.430 | 0.490 | +0.059 [+0.038, +0.088] | beats |  |
+|  |  | 1,000 | 0.430 | 0.508 | +0.078 [+0.058, +0.100] | beats |  |
+|  | g0.001 | 100 | 0.424 | 0.485 | +0.060 [+0.036, +0.091] | beats | +0.001 [−0.019, +0.030] |
+|  |  | 1,000 | 0.430 | 0.500 | +0.070 [+0.049, +0.089] | beats | −0.008 [−0.020, +0.003] |
+|  | p0.01 | 100 | 0.419 | 0.464 | +0.045 [+0.032, +0.068] | beats | −0.014 [−0.040, +0.014] |
+|  |  | 1,000 | 0.429 | 0.466 | +0.037 [+0.019, +0.061] | beats | −0.040 [−0.062, −0.014] |
+|  | both | 100 | 0.416 | 0.465 | +0.049 [+0.027, +0.059] | beats | −0.010 [−0.045, +0.007] |
+|  |  | 1,000 | 0.427 | 0.465 | +0.039 [+0.017, +0.050] | beats | −0.039 [−0.066, −0.021] |
+|  | g0.01 | 100 | 0.405 | 0.419 | +0.014 [+0.003, +0.026] | beats | −0.046 [−0.076, −0.023] |
+|  |  | 1,000 | 0.432 | 0.445 | +0.013 [+0.001, +0.026] | beats | −0.065 [−0.086, −0.045] |
+|  | p0.05 | 100 | 0.417 | 0.451 | +0.034 [+0.017, +0.054] | beats | −0.025 [−0.056, +0.004] |
+|  |  | 1,000 | 0.422 | 0.456 | +0.034 [+0.022, +0.050] | beats | −0.044 [−0.069, −0.016] |
+| unph. nSL | none | 100 | 0.237 | 0.231 | −0.006 [−0.032, +0.019] | open |  |
+|  |  | 1,000 | 0.395 | 0.462 | +0.067 [+0.050, +0.086] | beats |  |
+|  | g0.001 | 100 | 0.232 | 0.251 | +0.019 [+0.000, +0.033] | beats | +0.025 [−0.002, +0.051] |
+|  |  | 1,000 | 0.395 | 0.450 | +0.055 [+0.047, +0.075] | beats | −0.012 [−0.025, +0.007] |
+|  | g0.01 | 100 | 0.275 | 0.284 | +0.010 [−0.000, +0.021] | equal | +0.015 [−0.010, +0.045] |
+|  |  | 1,000 | 0.367 | 0.375 | +0.008 [−0.000, +0.016] | equal | −0.059 [−0.081, −0.042] |
+
+*Table 230. The share of the replicates of a null with phase switches that lie
+above the 0.99 quantile of the null without errors, nSL, by limit. Each null
+is standardised in its own frequency bins, as with a simulated null without
+switches.*
+
+| errors | rates | n | 25 | 50 | 100 | 200 | 400 |
+|---|---|---|---|---|---|---|---|
+| p0.01 | human | 100 | 0.0095 | 0.0110 | 0.0080 | 0.0065 | 0.0085 |
+| p0.01 | human | 1,000 | 0.0100 | 0.0090 | 0.0085 | 0.0080 | 0.0070 |
+| p0.01 | chicken | 100 | 0.0075 | 0.0060 | 0.0075 | 0.0075 | 0.0050 |
+| p0.01 | chicken | 1,000 | 0.0095 | 0.0095 | 0.0095 | 0.0075 | 0.0100 |
+| p0.05 | human | 100 | 0.0055 | 0.0080 | 0.0060 | 0.0040 | 0.0035 |
+| p0.05 | human | 1,000 | 0.0105 | 0.0095 | 0.0045 | 0.0050 | 0.0045 |
+| p0.05 | chicken | 100 | 0.0050 | 0.0040 | 0.0040 | 0.0025 | 0.0020 |
+| p0.05 | chicken | 1,000 | 0.0100 | 0.0085 | 0.0080 | 0.0060 | 0.0060 |
+| both | human | 100 | 0.0065 | 0.0090 | 0.0060 | 0.0065 | 0.0075 |
+| both | human | 1,000 | 0.0090 | 0.0095 | 0.0075 | 0.0080 | 0.0070 |
+| both | chicken | 100 | 0.0070 | 0.0055 | 0.0055 | 0.0060 | 0.0045 |
+| both | chicken | 1,000 | 0.0085 | 0.0100 | 0.0090 | 0.0075 | 0.0075 |
+
+*Table 231. Power of nSL at 1% FPR by `--max-extend-nsl` without errors, on
+2,000 neutral replicates and 400 a sweep, 100 / 1,000 haplotypes. EHH work is
+relative to 100 sites under the same condition. Columns as in Table 34.*
+
+| rates | sites | EHH work | hard | old | soft from 1% | soft from 5% | mean of seven |
+|---|---|---|---|---|---|---|---|
+| human | 25 | 0.41/0.31 | 0.944/0.955 | 0.168/0.203 | 0.195/0.179 | 0.018/0.010 | 0.354/0.356 |
+|  | 50 | 0.66/0.56 | 0.973/0.980 | 0.125/0.122 | 0.305/0.281 | 0.036/0.018 | 0.393/0.383 |
+|  | 100 | 1.00/1.00 | 0.975/0.981 | 0.045/0.050 | 0.427/0.390 | 0.056/0.020 | 0.423/0.405 |
+|  | 200 | 1.41/1.74 | 0.969/0.985 | 0.028/0.035 | 0.536/0.556 | 0.084/0.030 | 0.458/0.454 |
+|  | 400 | 1.84/2.92 | 0.948/0.985 | 0.015/0.022 | 0.566/0.666 | 0.105/0.073 | 0.465/0.496 |
+| chicken | 25 | 0.46/0.37 | 0.960/0.959 | 0.247/0.273 | 0.209/0.216 | 0.022/0.016 | 0.376/0.379 |
+|  | 50 | 0.69/0.61 | 0.976/0.972 | 0.150/0.188 | 0.305/0.306 | 0.026/0.019 | 0.395/0.397 |
+|  | 100 | 1.00/1.00 | 0.985/0.991 | 0.075/0.100 | 0.440/0.434 | 0.044/0.031 | 0.430/0.430 |
+|  | 200 | 1.41/1.65 | 0.986/0.994 | 0.035/0.052 | 0.559/0.546 | 0.059/0.036 | 0.463/0.458 |
+|  | 400 | 1.92/2.71 | 0.981/0.994 | 0.013/0.043 | 0.639/0.688 | 0.087/0.075 | 0.490/0.508 |
+
+*Table 232. As Table 231, with both (g0.001 and p0.01).*
+
+| rates | sites | EHH work | hard | old | soft from 1% | soft from 5% | mean of seven |
+|---|---|---|---|---|---|---|---|
+| human | 25 | 0.38/0.26 | 0.939/0.954 | 0.177/0.220 | 0.200/0.189 | 0.014/0.011 | 0.355/0.361 |
+|  | 50 | 0.63/0.52 | 0.961/0.979 | 0.120/0.142 | 0.290/0.275 | 0.024/0.020 | 0.381/0.384 |
+|  | 100 | 1.00/1.00 | 0.971/0.984 | 0.055/0.080 | 0.385/0.379 | 0.042/0.020 | 0.407/0.406 |
+|  | 200 | 1.40/1.85 | 0.969/0.988 | 0.045/0.062 | 0.469/0.482 | 0.062/0.025 | 0.435/0.436 |
+|  | 400 | 1.63/3.02 | 0.964/0.985 | 0.040/0.060 | 0.514/0.538 | 0.066/0.029 | 0.447/0.452 |
+| chicken | 25 | 0.38/0.27 | 0.959/0.963 | 0.247/0.287 | 0.228/0.220 | 0.030/0.018 | 0.383/0.384 |
+|  | 50 | 0.63/0.52 | 0.971/0.974 | 0.177/0.215 | 0.290/0.307 | 0.030/0.020 | 0.394/0.402 |
+|  | 100 | 1.00/1.00 | 0.980/0.981 | 0.110/0.160 | 0.383/0.405 | 0.038/0.028 | 0.416/0.427 |
+|  | 200 | 1.47/1.84 | 0.983/0.990 | 0.080/0.125 | 0.479/0.499 | 0.051/0.037 | 0.444/0.454 |
+|  | 400 | 1.88/3.07 | 0.980/0.991 | 0.065/0.095 | 0.549/0.546 | 0.065/0.044 | 0.465/0.465 |
+
+*Table 233. As Table 231, with g0.01.*
+
+| rates | sites | EHH work | hard | old | soft from 1% | soft from 5% | mean of seven |
+|---|---|---|---|---|---|---|---|
+| human | 25 | 0.37/0.25 | 0.938/0.961 | 0.142/0.198 | 0.199/0.198 | 0.020/0.015 | 0.351/0.364 |
+|  | 50 | 0.64/0.51 | 0.958/0.981 | 0.083/0.138 | 0.269/0.290 | 0.035/0.018 | 0.372/0.388 |
+|  | 100 | 1.00/1.00 | 0.963/0.982 | 0.062/0.090 | 0.356/0.374 | 0.048/0.020 | 0.399/0.406 |
+|  | 200 | 1.27/1.90 | 0.961/0.984 | 0.045/0.072 | 0.381/0.434 | 0.048/0.024 | 0.404/0.422 |
+|  | 400 | 1.32/2.83 | 0.959/0.985 | 0.045/0.077 | 0.396/0.454 | 0.051/0.022 | 0.408/0.429 |
+| chicken | 25 | 0.36/0.25 | 0.958/0.969 | 0.188/0.312 | 0.225/0.246 | 0.026/0.025 | 0.372/0.399 |
+|  | 50 | 0.62/0.50 | 0.979/0.984 | 0.138/0.235 | 0.290/0.325 | 0.030/0.030 | 0.391/0.416 |
+|  | 100 | 1.00/1.00 | 0.981/0.991 | 0.087/0.155 | 0.354/0.414 | 0.039/0.030 | 0.405/0.432 |
+|  | 200 | 1.35/1.92 | 0.979/0.992 | 0.055/0.110 | 0.387/0.459 | 0.044/0.029 | 0.411/0.439 |
+|  | 400 | 1.46/3.03 | 0.981/0.992 | 0.060/0.107 | 0.405/0.478 | 0.049/0.033 | 0.419/0.445 |
+
+*Table 234. nSL without errors, by the replicates used: (a) 500 neutral and
+200 a sweep, as in Table 34; (b) 2,000 and 200; (c) 500 and 400; (d) 2,000 and
+400, as in Table 231. Mean of seven at 1% FPR, the cutoff of (a) and (b), and
+over four disjoint blocks of 500 neutral replicates (400 a sweep) the range of
+the mean of seven and of the old sweep. From
+`bench/results/nsl_errors/audit1/subsets.out` (`subsets.py`).*
+
+| panel | sites | mean (a) / (b) / (c) / (d) | cutoff (a) / (b) | blocks: mean | blocks: old |
+|---|---|---|---|---|---|
+| human, 100 | 50 | 0.421 / 0.399 / 0.415 / 0.393 | 0.118 / 0.128 | 0.049 | 0.057 |
+|  | 100 | 0.450 / 0.434 / 0.438 / 0.423 | 0.140 / 0.146 | 0.030 | 0.017 |
+|  | 200 | 0.476 / 0.469 / 0.466 / 0.458 | 0.153 / 0.157 | 0.010 | 0.000 |
+| human, 1,000 | 50 | 0.335 / 0.381 / 0.339 / 0.383 | 0.179 / 0.141 | 0.055 | 0.092 |
+|  | 100 | 0.397 / 0.406 / 0.395 / 0.405 | 0.178 / 0.164 | 0.029 | 0.018 |
+|  | 200 | 0.442 / 0.456 / 0.441 / 0.454 | 0.188 / 0.176 | 0.033 | 0.025 |
+| chicken, 100 | 50 | 0.409 / 0.391 / 0.411 / 0.395 | 0.110 / 0.117 | 0.041 | 0.087 |
+|  | 100 | 0.434 / 0.428 / 0.436 / 0.430 | 0.125 / 0.129 | 0.029 | 0.048 |
+|  | 200 | 0.491 / 0.464 / 0.485 / 0.463 | 0.129 / 0.140 | 0.033 | 0.030 |
+| chicken, 1,000 | 50 | 0.399 / 0.399 / 0.397 / 0.397 | 0.121 / 0.122 | 0.031 | 0.068 |
+|  | 100 | 0.435 / 0.431 / 0.435 / 0.430 | 0.127 / 0.134 | 0.035 | 0.070 |
+|  | 200 | 0.452 / 0.454 / 0.456 / 0.458 | 0.149 / 0.153 | 0.015 | 0.007 |
+
+- **At every realistic condition 200 sites beat 100 in all four cells, so
+  Question 1 reads "keeps gain", and by the action rule fixed before the run
+  `--recommended`'s 200 stands.** On the mean of seven at 1% FPR, 200 − 100 is
+  +0.031 to +0.043 with g0.001, +0.021 to +0.034 with p0.01 and +0.027 to
+  +0.030 with both, against +0.027 to +0.049 without errors. Under stress,
+  Question 1 reads "keeps gain" with p0.05 (+0.018 to +0.019) and "yes" with
+  g0.01, where one cell beats and three are equal (+0.004 to +0.016) (Tables
+  225 and 226). Some cells beat narrowly: the lower ends are +0.004 with p0.01
+  and +0.005 with both at chicken rates and 1,000 haplotypes, and +0.002,
+  +0.003 and +0.005 with p0.05. One such cell read as equal would turn its condition's
+  answer into "yes", and the action would be the same.
+- **1% genotype errors shrink the gain.** With g0.01 the difference minus
+  that without errors is −0.033 to −0.021, every interval below 0. At the
+  realistic conditions it is −0.020 to +0.006, with one interval below 0
+  (both, human rates, 1,000 haplotypes: −0.020 [−0.041, −0.001]). With p0.05
+  it is −0.031 to −0.008, with one interval below 0 (Table 225). With g0.01 at
+  100 haplotypes, 400 sites take 1.32 and 1.46 times the EHH work of 100,
+  against 1.84 and 1.92 without errors (Tables 231 and 233).
+- **Unphased nSL reads "yes" under every condition and agrees with Table 37 in
+  direction; it decides nothing.** At 1,000 haplotypes 200 sites beat 100
+  without errors and with g0.001 (+0.031 to +0.039) and are equal with g0.01
+  (+0.005 and +0.007). At 100 haplotypes 200 − 100 is +0.002 to +0.024, read
+  as equal in three cells, not worse in one and beats in two (Table 226; the
+  cells are in `tables.md`).
+- **Question 2 reads "yes" for phased nSL under every condition.** 50 sites
+  beat 100 on the old sweep in 22 of 24 cells (+0.020 to +0.087 over all 24).
+  The other two, at human rates and 100 haplotypes with g0.01 and with p0.05,
+  are not worse. 200 sites beat 100 on soft sweeps from 1% in 23 of 24 cells
+  (+0.025 to +0.166 over all 24), and the other (g0.01, human rates, 100
+  haplotypes) is not worse (Table 227). The difference minus that without
+  errors has its interval wholly below 0 in 3 of the 20 cells with errors on
+  the old sweep (g0.01, human rates, 100 haplotypes; both and p0.05, chicken
+  rates, 1,000 haplotypes), and in 9 of 20 on soft sweeps from 1% (every cell
+  with g0.01 and with p0.05, and both at human rates and 1,000 haplotypes).
+  These cells are in `tables.md`. For unphased nSL the old sweep reads open
+  under every condition: at most one cell with evidence beats, and with g0.01
+  none (−0.008 to +0.002). Its soft sweeps from 1% read yes except with g0.01,
+  open, where two of four cells beat.
+- **At 100 sites, phase switches and 1% genotype errors raise the old
+  sweep's power, and they lower that of soft sweeps from 1% at 200 sites, the
+  direction Section 3.6 reports for iHS and iHH12. 0.1% genotype errors move
+  either little.** At 100 sites the old sweep has 0.045 to 0.100 without
+  errors, 0.055 to 0.160 with p0.01 or both, 0.062 to 0.155 with g0.01 and
+  0.100 to 0.230 with p0.05, so 50 − 100 narrows, as the cells with intervals
+  below 0 above show (Tables 231 to 233; p0.01 and p0.05 are in `tables.md`).
+  At 50 sites it has 0.122 to 0.188 without errors, 0.110 to 0.193 with
+  g0.001, 0.125 to 0.225 with p0.01, 0.120 to 0.215 with both, 0.083 to 0.235
+  with g0.01 and 0.135 to 0.268 with p0.05. There g0.001 lowers it at human
+  rates and 100 haplotypes (0.110 against 0.125), and g0.01 at 100 haplotypes
+  at both rates (0.083 against 0.125, 0.138 against 0.150). On soft sweeps from
+  1% at 200 sites power is 0.536 to 0.559 without errors, 0.525 to 0.559 with
+  g0.001, 0.469 to 0.509 with p0.01 or both, and 0.381 to 0.459 under stress
+  (Table 228).
+- **At chicken rates 400 sites beat 100 in every phased cell.** 400 − 100 is
+  +0.059 and +0.078 without errors, +0.037 to +0.070 at the realistic
+  conditions, +0.034 with p0.05 and +0.013 to +0.014 with g0.01. The
+  difference minus that without errors is −0.046 and −0.065 with g0.01, and at
+  1,000 haplotypes −0.044 to −0.039 with switches, all with intervals below 0
+  (Table 229). 400 against 200 was not read. With g0.01 the mean of seven is
+  0.411 / 0.439 at 200 sites and 0.419 / 0.445 at 400 (Table 233). For
+  unphased nSL, 400 sites beat 100 at 1,000 haplotypes without errors and with
+  g0.001 (+0.067, +0.055) and are equal with g0.01. At 100 haplotypes they are
+  open without errors (−0.006), beat with g0.001 (+0.019) and are equal with
+  g0.01.
+- **On the ongoing hard sweep (0.7, *s* 0.01), no phased cell reads worse or
+  slightly worse at 200 sites against 100.** 16 of 24 cells are equal, two
+  not worse (chicken rates, 1,000 haplotypes, with p0.01 and with both:
+  +0.017) and three have no evidence (the same panel under none, g0.001 and
+  g0.01, power 0.983 to 0.990). The three open cells are at human rates and
+  100 haplotypes, without errors (−0.015), with g0.001 (−0.012) and with p0.01
+  (−0.020). Unphased nSL's cells at human rates and 100 haplotypes are open
+  under every condition (−0.045 to −0.012). These cells are in `tables.md`.
+- **Against a null without phase switches, a null with them is at or below
+  1% in 58 of 60 cells (point estimates), lowest with p0.05 at 200 to 400
+  sites and 100 haplotypes.** The share of a switched null's replicates above
+  the clean null's cutoff is 0.0050 to 0.0110 with p0.01, 0.0045 to 0.0100
+  with both and 0.0020 to 0.0105 with p0.05. The two cells above 0.010 are
+  0.0105 and 0.0110; there are no intervals. At 100 haplotypes with p0.05 and
+  200 or 400 sites it is 0.0020 to 0.0040 (Table 230). `scripts/simnull.py`
+  injects no phase switches (it injects genotype errors and missing calls), so
+  its null is of this kind, though with genotype errors, which the reference
+  null of Table 230 lacks.
+- **Genotype errors add loci and phase switches do not.** At 100 sites a null
+  replicate's region keeps 1.005 to 1.007 times the loci of no errors with
+  g0.001 and 1.054 to 1.078 times with g0.01, the larger ratios at 100
+  haplotypes. With switches alone it keeps the same loci. Without errors it
+  keeps 2,952 to 3,049 loci at human rates and 11,792 to 12,153 at chicken
+  rates.
+- **The null's size moves single-panel powers, most at short limits.**
+  Without errors, the full 2,000 / 400 replicates differ from Table 34 by up
+  to 0.091 on a sweep group (soft sweeps from 1%, human rates, 1,000
+  haplotypes, 50 sites) and 0.049 on the mean of seven, and from Table 37 by
+  up to 0.061 on unphased nSL's mean (`power.tsv` against the stored tables).
+  The first 500 / 200 replicates reproduce both tables exactly. The shift
+  comes from the null, not the sweeps (Table 234). 1,500 more neutral
+  replicates with the same 200 per sweep move the mean of seven by up to
+  +0.046 (human rates, 1,000 haplotypes, 50 sites: the old sweep from 0.050 to
+  0.115, soft sweeps from 1% from 0.190 to 0.282). 200 more per sweep with the
+  same 500 neutral move it by at most 0.012. The first 500 neutral replicates
+  of that panel have a heavy upper tail: their cutoff at 50 sites is 0.179,
+  against 0.136 to 0.143 in the other three blocks of 500. Across four
+  disjoint blocks of 500 neutral replicates, with the 400 per sweep fixed, a
+  cell's mean of seven spans 0.010 to 0.055, its old sweep up to 0.092 and its
+  soft sweeps from 1% up to 0.100, the most at short limits. Question 2's
+  "still" compares with Table 34, where 50 − 100 on the old sweep at human
+  rates and 1,000 haplotypes was +0.01. Here it is +0.072, and the difference
+  comes from the null.
+- **The run took 11,787 s at 40 jobs.** It ran 3,840 chunks of five
+  replicates, 19,200 replicates with 45 houki runs each (30 of nSL and 15 of
+  unphased nSL), and its largest process held 1.3 GB (sampled each minute).
+  The tables took 3 min 14 s.
+
+Limits:
+
+- Only constant size was run with errors. The bottleneck panels of Table 37
+  and the real genomes were not.
+- The errors are uniform and independent, as in Section 3.6. Real errors
+  cluster.
+- The frequency bins are not refitted in the bootstrap. Refitting them moves
+  an interval's ends by at most 0.0021 and its width by −2% to +5%, in the
+  three cells measured.
+- 400 sites were compared with 100 only, and at chicken rates only. 1,600
+  sites were not run.
+- The panels are sequence data. The sparse arrays of Section 3.56 were not
+  run with errors.
+
 ## 4. Limitations
 
 - **Simulations favour statistics without an allele contrast.** In most
@@ -10494,6 +10942,9 @@ Limits:
   affected.
 - **Regions are 2 Mb.** Strong or old sweeps can reach the region's ends.
   The cutoff study (Section 3.7) added 1 Mb on each side to avoid this.
+- **Nulls of 500 replicates are noisy.** Single-panel powers from 500 neutral
+  replicates can be off by about 0.05 on a mean of seven and 0.09 on one
+  sweep group at short limits (Section 3.57, Table 234).
 - **Scenarios are weighted equally.** How often each kind of sweep occurs
   in nature is not modelled.
 - **The cutoff study used constant size and two bottlenecks.** The recent
@@ -10873,6 +11324,10 @@ and its run time at 64 parallel jobs unless stated.*
   `tables_nsl.md`. It needs the chicken and 1000 Genomes panels and bcftools,
   and takes 14 minutes with the full scans and arrays of Section 3.54 already
   in the directory.
+- **3.57, Tables 224–234.** `prototype/tune.py nsl-errors --jobs 40`, then
+  `prototype/tune.py nsl-errors-table`, which writes `tables.md` and
+  `power.tsv` into `bench/results/nsl_errors/` (3.3 h at 40 jobs, the tables 3
+  minutes). Table 234 is `bench/results/nsl_errors/audit1/subsets.py`.
 
 The real-genome comparisons of Sections 3.20–3.23 take 4 minutes together
 at 80 jobs.
@@ -10912,8 +11367,12 @@ every power value with its confidence interval, AUC and localisation, at
   replicates.
 - **nSL's site limit.** A longer limit gains on soft sweeps and loses an
   old one (Table 34), and on real genomes it keeps most of the top windows
-  at 200 sites. It was not tested with errors. Unphased nSL behaves the same
-  way, also under a bottleneck (Table 37).
+  at 200 sites. Unphased nSL behaves the same way, also under a bottleneck
+  (Table 37). For phased nSL, with realistic genotype errors and phase
+  switches 200 sites still beat 100 in every cell, and with 1% genotype errors
+  they gain less (Section 3.57, Tables 225 and 226). Unphased nSL under 0.1%
+  genotype errors beats in 3 of 4 cells and is equal in the fourth. Errors
+  were run at constant size only.
 - **Settings that change real-genome rankings.** iHH12 with
   `--keep-low-freq` and unphased nSL with `--alt` gain power in
   simulation and on YRI chromosome 22 share almost none of the default's

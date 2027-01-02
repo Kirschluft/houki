@@ -13,6 +13,10 @@ null with the same errors, so power is judged at the FPR the errors leave.
              probability rate, its two haplotypes swap from that site on.
              Genotypes are unchanged, so unphased statistics are too.
 
+    a+b      several specs joined by "+" ("g0.001+p0.01"): applied in order, each
+             drawn as when alone, so the genotype errors of g0.001+p0.01 are
+             those of g0.001.
+
 Errors fall on the simulated (polymorphic) sites only: an error at a
 monomorphic site would make a singleton, which the MAF filter drops.
 """
@@ -73,7 +77,16 @@ def rewrite_vcf(vcf: bytes, h: np.ndarray) -> bytes:
     return ("\n".join(out) + "\n").encode()
 
 
+def matrix(h: np.ndarray, sc, rep: int) -> np.ndarray:
+    """h with sc.errors injected, each "+"-joined spec in order with the
+    generator it has alone."""
+    import dataclasses
+
+    for spec in sc.errors.split("+"):
+        h = inject(h, spec, rng_for(dataclasses.replace(sc, errors=spec), rep))
+    return h
+
+
 def apply(vcf: bytes, ts, sc, rep: int) -> bytes:
     """The replicate's VCF with sc.errors injected."""
-    h = ts.genotype_matrix()
-    return rewrite_vcf(vcf, inject(h, sc.errors, rng_for(sc, rep)))
+    return rewrite_vcf(vcf, matrix(ts.genotype_matrix(), sc, rep))
