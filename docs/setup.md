@@ -119,7 +119,7 @@ houki --ihs --nsl data.vcf.gz --out first
 ```
 
 ```
-houki 1.4.0
+houki 1.4.1
   statistics    iHS, nSL
   input         data.vcf.gz
   output        first.*  (log: first.log)
